@@ -96,7 +96,7 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun dismiss(id: String) = viewModelScope.launch { c.capture.dismiss(id) }
-    suspend fun backfill(context: android.content.Context) = c.capture.backfill(context)
+    suspend fun backfill(context: android.content.Context, days: Int = 30) = c.capture.backfill(context, days)
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { InboxViewModel(container()) } }
@@ -123,10 +123,11 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, vm: InboxViewMod
         lifecycle.addObserver(obs); onDispose { lifecycle.removeObserver(obs) }
     }
 
-    fun runBackfill() = scope.launch {
-        status = "Reading last 30 days…"
-        val n = vm.backfill(context)
-        status = if (n == 0) "No new bank messages found." else "Found $n bank messages."
+    var scanMenu by remember { mutableStateOf(false) }
+    fun runBackfill(days: Int = 30) = scope.launch {
+        status = "Reading the last $days days of SMS…"
+        val n = vm.backfill(context, days)
+        status = if (n == 0) "No new bank messages in the last $days days." else "Found $n bank messages from the last $days days."
     }
 
     // Asked right after SMS access so new bank messages can raise a "tap to review" notification.
@@ -149,7 +150,16 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, vm: InboxViewMod
         TopAppBar(
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             title = { Text("SMS inbox") },
-            actions = { if (hasPermission) TextButton(onClick = { runBackfill() }) { Text("Scan") } },
+            actions = {
+                if (hasPermission) androidx.compose.foundation.layout.Box {
+                    TextButton(onClick = { scanMenu = true }) { Text("Scan") }
+                    androidx.compose.material3.DropdownMenu(expanded = scanMenu, onDismissRequest = { scanMenu = false }) {
+                        listOf(7 to "Last 7 days", 30 to "Last 30 days", 90 to "Last 3 months", 180 to "Last 6 months", 365 to "Last year").forEach { (n, label) ->
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { scanMenu = false; runBackfill(n) })
+                        }
+                    }
+                }
+            },
         )
     }) { inner ->
         LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

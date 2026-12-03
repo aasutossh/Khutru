@@ -11,6 +11,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +34,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -59,6 +65,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -67,6 +74,8 @@ import java.time.ZoneId
 
 data class ActivityState(
     val monthAnchor: LocalDate = LocalDate.now(),
+    /** A chosen day or date range; null = the month of [monthAnchor]. */
+    val range: Pair<LocalDate, LocalDate>? = null,
     val query: String = "",
     val days: List<Pair<LocalDate, List<TxnWithLines>>> = emptyList(),
     val income: Long = 0,
@@ -86,6 +95,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
     private val zone = ZoneId.systemDefault()
     private val anchor = MutableStateFlow(LocalDate.now(zone))
     private val query = MutableStateFlow("")
+    private val range = MutableStateFlow<Pair<LocalDate, LocalDate>?>(null)
     private val personFilter = MutableStateFlow<String?>(null)
     /** Entries picked with a long press, for bulk actions. */
     val selected = MutableStateFlow<Set<String>>(emptySet())
@@ -98,13 +108,18 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
             b.firstDayOfMonth().toLocalDate() to b.lastDayOfMonth().toLocalDate()
         } else anchor.withDayOfMonth(1) to anchor.withDayOfMonth(anchor.lengthOfMonth())
 
-    private val txns = combine(anchor, c.settings.display) { a, d -> monthRange(a, d.calendar) }
+    private val txns = combine(anchor, c.settings.display, range, query) { a, d, r, q ->
+        // Searching looks through every entry; otherwise the chosen range, or the month.
+        if (q.isNotBlank()) LocalDate.of(1900, 1, 1) to LocalDate.of(2200, 1, 1) else r ?: monthRange(a, d.calendar)
+    }.distinctUntilChanged()
         .flatMapLatest { (from, to) ->
             c.txns.observeRange(null, from.atStartOfDay(zone).toInstant().toEpochMilli(),
                 to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1)
         }
 
-    val state: StateFlow<ActivityState> = combine(txns, filters, anchor, c.accounts.accounts, c.categories.categories) { list, f, a, accs, cats ->
+    private val period = combine(anchor, range) { a, r -> a to r }
+    val state: StateFlow<ActivityState> = combine(txns, filters, period, c.accounts.accounts, c.categories.categories) { list, f, per, accs, cats ->
+        val (a, r) = per
         val (q, pf, people) = f
         val catMap = cats.associateBy { it.id }
         val names = accs.associate { it.id to it.name }
@@ -120,7 +135,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
                 .any { it.contains(q, ignoreCase = true) }
         }
         ActivityState(
-            monthAnchor = a, query = q,
+            monthAnchor = a, range = r, query = q,
             days = filtered.groupBy { java.time.Instant.ofEpochMilli(it.txn.date).atZone(zone).toLocalDate() }
                 .toSortedMap(compareByDescending { it }).map { it.key to it.value },
             income = filtered.filter { it.txn.type == TxnType.INCOME }.sumOf { it.txn.amount },
@@ -130,6 +145,17 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityState())
 
+    fun setRange(from: LocalDate, to: LocalDate) {
+        range.value = from to to
+    }
+    fun clearRange() { range.value?.let { anchor.value = it.second }; range.value = null }
+    /** Arrows: the next month, or the next range of the same length. */
+    fun shift(delta: Long, mode: CalendarMode) {
+        val r = range.value
+        if (r == null) return shiftMonth(delta, mode)
+        val len = java.time.temporal.ChronoUnit.DAYS.between(r.first, r.second) + 1
+        range.value = r.first.plusDays(delta * len) to r.second.plusDays(delta * len)
+    }
     fun shiftMonth(delta: Long, mode: CalendarMode) = anchor.update {
         if (mode == CalendarMode.BS) BsDate.fromLocalDate(it).firstDayOfMonth().plusMonths(delta).toLocalDate()
         else it.withDayOfMonth(1).plusMonths(delta)
@@ -162,6 +188,8 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
     val bulkMessage by vm.bulkMessage.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     var pickPerson by remember { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var pickRange by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { vm.clearSelection() }
     val personNames = s.people.associate { it.id to it.name }
@@ -174,23 +202,40 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                 TextButton(onClick = vm::selectAllShown) { Text("All") }
                 TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" Spent by") }
             },
-        ) else TopAppBar(title = { Text("Activity", fontWeight = FontWeight.Bold) })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.shiftMonth(-1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(d.month(s.monthAnchor), style = MaterialTheme.typography.titleMedium)
+        ) else if (searching) TopAppBar(
+            navigationIcon = { IconButton(onClick = { searching = false; vm.setQuery("") }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close search") } },
+            title = { SearchField(s.query, vm::setQuery) },
+        ) else TopAppBar(
+            title = { Text("Activity", fontWeight = FontWeight.Bold) },
+            actions = {
+                IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
+                IconButton(onClick = { pickRange = true }) { Icon(Icons.Filled.DateRange, "Pick dates") }
+            },
+        )
+        if (searching) Text(
+            if (s.query.isBlank()) "Search every entry by title, note, category, account or person." else "${s.days.sumOf { it.second.size }} found in all entries",
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { vm.shift(-1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous") }
+            Column(
+                Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable { pickRange = true }.padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(periodLabel(s, d), style = MaterialTheme.typography.titleMedium)
+                    Icon(Icons.Filled.ArrowDropDown, null)
+                }
                 Row {
                     Text("In " + d.money(s.income, compact = true), color = MoneyColors.income(), style = MaterialTheme.typography.labelMedium)
                     Text("   Out " + d.money(s.expense, compact = true), color = MoneyColors.expense(), style = MaterialTheme.typography.labelMedium)
                 }
             }
-            IconButton(onClick = { vm.shiftMonth(1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month") }
+            IconButton(onClick = { vm.shift(1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next") }
         }
-        OutlinedTextField(
-            value = s.query, onValueChange = vm::setQuery, singleLine = true, placeholder = { Text("Search title, note, category") },
-            leadingIcon = { Icon(Icons.Filled.Search, null) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+        if (s.range != null && !searching) Row(Modifier.padding(horizontal = 16.dp)) {
+            androidx.compose.material3.InputChip(selected = true, onClick = vm::clearRange, label = { Text("Back to whole month") },
+                trailingIcon = { Icon(Icons.Filled.Close, "Clear dates", Modifier.padding(0.dp)) })
+        }
         if (s.people.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(s.personFilter == null, { vm.setPersonFilter(null) }, label = { Text("Everyone") })
@@ -205,13 +250,16 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
             androidx.compose.runtime.LaunchedEffect(it) { kotlinx.coroutines.delay(3000); vm.bulkMessage.value = null }
         }
         if (s.days.isEmpty()) {
-            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing here", "No entries this month. Tap + to add one.")
+            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing here",
+                if (searching && s.query.isNotBlank()) "No entry matches \"${s.query}\"." else "No entries for these dates. Tap + to add one.")
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
             s.days.forEach { (day, list) ->
                 item(key = "h-$day") {
                     val net = list.sumOf { when (it.txn.type) { TxnType.INCOME -> it.txn.amount; TxnType.EXPENSE -> -it.txn.amount; else -> 0 } }
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
+                    Row(Modifier.fillMaxWidth().clickable(enabled = s.range?.let { it.first == day && it.second == day } != true) {
+                        searching = false; vm.setQuery(""); vm.setRange(day, day)
+                    }.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
                         Text(d.dayHeader(day), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         if (net != 0L) Text(d.money(net, compact = true), style = MaterialTheme.typography.labelLarge,
                             color = if (net > 0) MoneyColors.income() else MoneyColors.expense())
@@ -226,6 +274,10 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                 }
             }
         }
+    }
+    if (pickRange) {
+        val (a, b) = s.range ?: d.monthBounds(s.monthAnchor)
+        app.khutru.ui.components.KDateRangePickerDialog(a, b, onDismiss = { pickRange = false }) { from, to -> pickRange = false; vm.setRange(from, to) }
     }
     if (pickPerson) androidx.compose.material3.AlertDialog(
         onDismissRequest = { pickPerson = false },
@@ -247,5 +299,34 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = { pickPerson = false }) { Text("Cancel") } },
+    )
+}
+
+private fun periodLabel(s: ActivityState, d: app.khutru.ui.components.Display): String {
+    val r = s.range ?: return d.month(s.monthAnchor)
+    return d.range(r.first, r.second)
+}
+
+/** Rounded, borderless search box for the app bar. */
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
+    androidx.compose.material3.TextField(
+        value = query, onValueChange = onChange, singleLine = true,
+        placeholder = { Text("Search entries") },
+        leadingIcon = { Icon(Icons.Filled.Search, null) },
+        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Filled.Close, "Clear") } },
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+        colors = androidx.compose.material3.TextFieldDefaults.colors(
+            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { fm.clearFocus() }),
+        modifier = Modifier.fillMaxWidth().padding(end = 12.dp).focusRequester(focus),
     )
 }

@@ -49,6 +49,13 @@ data class SalaryProfile(
     val healthInsurance: Long = 0,
     /** Bonuses still expected this fiscal year (e.g. Dashain), so the tax is spread over the year, not hit at once. */
     val expectedBonus: Long = 0,
+    /**
+     * Salary and tax from this fiscal year's months that are not recorded in Khutru (e.g. started using it mid-year),
+     * for the fiscal year [priorFy]. When not given, those months are assumed at the current salary with tax withheld evenly.
+     */
+    val priorFy: String? = null,
+    val priorIncome: Long? = null,
+    val priorTds: Long? = null,
     /** Day of the Nepali month from which Home asks whether the salary came. */
     val payDay: Int = 1,
     /** Home doesn't ask again before this day (epoch day), after "Not yet". */
@@ -59,6 +66,9 @@ data class SalaryProfile(
 data class TaxEstimate(
     val schedule: app.khutru.core.tax.TaxSchedule,
     val monthsReceived: Int,
+    /** Earlier months of the year not recorded here, and whether their figures were entered or assumed. */
+    val monthsEarlier: Int,
+    val earlierEntered: Boolean,
     val monthsLeft: Int,
     val incomeSoFar: Long,
     val withheldSoFar: Long,
@@ -131,22 +141,28 @@ class SalaryRepository(
         val monthsLeft = 12 - (date.toBsDate().month - 4 + 12) % 12
         val perMonthRetire = s.lines.filter { it.kind == SalaryLineKind.TRANSFER }.sumOf { it.amount }
         val bonusLeft = (p.expectedBonus - extraThisMonth).coerceAtLeast(0)
+        // Months of this year before today that have no salary here: entered from payslips, or assumed like now.
+        val earlier = (12 - monthsLeft - months).coerceAtLeast(0)
+        val entered = p.priorFy == fy.label && p.priorIncome != null
+        val earlierIncome = if (entered) p.priorIncome!! else earlier * s.totalIncome
+        val earlierRetire = if (entered) 0L else earlier * perMonthRetire
         val result = app.khutru.core.tax.NepalTax.compute(app.khutru.core.tax.TaxInput(
-            annualIncome = income + monthsLeft * s.totalIncome + extraThisMonth + bonusLeft,
-            retirementContributions = retirement + monthsLeft * perMonthRetire,
+            annualIncome = income + earlierIncome + monthsLeft * s.totalIncome + extraThisMonth + bonusLeft,
+            retirementContributions = retirement + earlierRetire + monthsLeft * perMonthRetire,
             lifeInsurancePremium = p.lifeInsurance, healthInsurancePremium = p.healthInsurance,
             ssfContributor = p.ssf, female = p.female,
         ), schedule)
         // Tax on a bonus paid now is withheld now; the rest of the year's tax is spread over the months left.
         val bonusShare = if (extraThisMonth > 0 && result.annualIncome > 0) {
             val without = app.khutru.core.tax.NepalTax.compute(app.khutru.core.tax.TaxInput(
-                annualIncome = result.annualIncome - extraThisMonth, retirementContributions = retirement + monthsLeft * perMonthRetire,
+                annualIncome = result.annualIncome - extraThisMonth, retirementContributions = retirement + earlierRetire + monthsLeft * perMonthRetire,
                 lifeInsurancePremium = p.lifeInsurance, healthInsurancePremium = p.healthInsurance, ssfContributor = p.ssf, female = p.female,
             ), schedule).annualTax
             (result.annualTax - without).coerceAtLeast(0)
         } else 0L
-        val regular = app.khutru.core.tax.NepalTax.monthlyWithholding(result.annualTax - bonusShare, withheld, monthsLeft)
-        return TaxEstimate(schedule, months, monthsLeft, income, withheld, result, regular + bonusShare)
+        val earlierTds = if (entered) p.priorTds ?: 0 else (result.annualTax - bonusShare) * earlier / 12
+        val regular = app.khutru.core.tax.NepalTax.monthlyWithholding(result.annualTax - bonusShare, withheld + earlierTds, monthsLeft)
+        return TaxEstimate(schedule, months, earlier, entered, monthsLeft, income + earlierIncome, withheld + earlierTds, result, regular + bonusShare)
     }
 
     /** The tax to withhold for [date]'s salary: from the slabs, or the manual amount. */

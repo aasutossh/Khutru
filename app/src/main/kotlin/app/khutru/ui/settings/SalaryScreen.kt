@@ -172,6 +172,15 @@ fun SalaryScreen(onBack: () -> Unit, vm: SalaryViewModel = viewModel(factory = S
                 MoneyField("Life insurance premium per year (up to 40,000)", p.lifeInsurance) { v -> vm.update { it.copy(lifeInsurance = v) } }
                 MoneyField("Health insurance premium per year (up to 20,000)", p.healthInsurance) { v -> vm.update { it.copy(healthInsurance = v) } }
                 MoneyField("Bonuses still expected this fiscal year", p.expectedBonus) { v -> vm.update { it.copy(expectedBonus = v) } }
+                if ((est?.monthsEarlier ?: 0) > 0) {
+                    val fy = est!!.schedule.fiscalYear
+                    Text("Started mid-year? For exact tax, enter this year's figures before Khutru from your last payslip (blank = assume same salary).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    MoneyField("Salary received earlier this year", if (p.priorFy == fy) p.priorIncome ?: 0 else 0) { v ->
+                        vm.update { it.copy(priorFy = fy, priorIncome = v.takeIf { x -> x > 0 }) } }
+                    MoneyField("Tax (TDS) deducted earlier this year", if (p.priorFy == fy) p.priorTds ?: 0 else 0) { v ->
+                        vm.update { it.copy(priorFy = fy, priorTds = v) } }
+                }
                 est?.let { e -> TaxCard(e, ccy) }
             } else {
                 MoneyField("Income tax withheld (TDS) per month", p.tds) { v -> vm.update { it.copy(tds = v) } }
@@ -226,7 +235,12 @@ private fun TaxCard(e: app.khutru.data.TaxEstimate, ccy: app.khutru.core.money.C
                 Text(label, Modifier.weight(1f), fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium)
                 Text(d.money(v, ccy), fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium)
             }
-            line("Year's income (${e.monthsReceived} received + ${e.monthsLeft} to come)", r.annualIncome)
+            line("Year's income", r.annualIncome)
+            Text(listOfNotNull(
+                e.monthsEarlier.takeIf { it > 0 }?.let { "$it earlier month${if (it == 1) "" else "s"} " + if (e.earlierEntered) "(from your payslips)" else "(assumed same salary)" },
+                e.monthsReceived.takeIf { it > 0 }?.let { "$it recorded here" },
+                "${e.monthsLeft} to come",
+            ).joinToString(" + "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (r.retirementDeduction > 0) line("  − SSF / CIT (max 5 lakh or ⅓)", -r.retirementDeduction)
             if (r.insuranceDeduction > 0) line("  − Insurance", -r.insuranceDeduction)
             line("Taxable income", r.taxableIncome, bold = true)

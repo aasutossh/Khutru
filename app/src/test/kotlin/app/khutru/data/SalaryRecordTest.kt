@@ -62,6 +62,16 @@ class SalaryRecordTest {
         assertEquals(40_000_00L, salary.taxFor(p, LocalDate.of(2026, 9, 1), extra = 100_000_00))
     }
 
+    @Test fun startingMidYearAssumesEarlierMonthsOrUsesPayslipFigures() = runBlocking {
+        val p = SalaryProfile(gross = 150_000_00, bankAccountId = "bank")
+        val mangsir = LocalDate.of(2026, 12, 3) // 8 months left, 4 earlier with nothing recorded
+        // Assumed: 18 lakh year, 1,20,000 tax, 40,000 already withheld for the 4 earlier months -> 10,000.
+        assertEquals(10_000_00L, salary.taxFor(p, mangsir))
+        // Payslip says only 4 lakh was earned (joined late) and 2,000 tax withheld: year 16L -> 80,000 tax; 78,000 / 8.
+        val q = p.copy(priorFy = "2083/84", priorIncome = 400_000_00, priorTds = 2_000_00)
+        assertEquals(9_750_00L, salary.taxFor(q, mangsir))
+    }
+
     @Test fun incompleteProfileIsRejected() {
         try { salary.split(SalaryProfile(gross = 1000, ssf = true)); fail() } catch (e: SalaryException) { assertEquals("Choose the SSF account", e.message) }
         try { salary.split(SalaryProfile(gross = 0)); fail() } catch (_: SalaryException) {}

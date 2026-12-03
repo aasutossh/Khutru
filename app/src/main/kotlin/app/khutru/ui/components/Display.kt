@@ -48,6 +48,29 @@ class Display(val settings: DisplaySettings) {
     fun date(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsLong.format(d.toBsDate()) else adLong.format(d)
     fun shortDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsShort.format(d.toBsDate()) else adShort.format(d)
     fun month(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsMonth.format(d.toBsDate()) else adMonth.format(d)
+
+    private val bsDayMonth = BsDateFormatter.ofPattern("d MMMM", lang, digits)
+    private val bsDayOnly = BsDateFormatter.ofPattern("d", lang, digits)
+    private val adDayMonth = DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH)
+
+    /** "10 – 25 Mangsir 2083", "28 Kartik – 5 Mangsir 2083", or the single date. */
+    fun range(a: LocalDate, b: LocalDate): String {
+        if (a == b) return date(a)
+        val bs = settings.calendar == CalendarMode.BS
+        val sameMonth = month(a) == month(b)
+        val sameYear = if (bs) a.toBsDate().year == b.toBsDate().year else a.year == b.year
+        val first = when {
+            sameMonth -> if (bs) bsDayOnly.format(a.toBsDate()) else a.dayOfMonth.toString()
+            sameYear -> if (bs) bsDayMonth.format(a.toBsDate()) else adDayMonth.format(a)
+            else -> date(a)
+        }
+        return "$first – " + date(b)
+    }
+
+    /** First and last day of the month containing [d], in the display calendar. */
+    fun monthBounds(d: LocalDate): Pair<LocalDate, LocalDate> =
+        if (settings.calendar == CalendarMode.BS) d.toBsDate().let { it.firstDayOfMonth().toLocalDate() to it.lastDayOfMonth().toLocalDate() }
+        else d.withDayOfMonth(1) to d.withDayOfMonth(d.lengthOfMonth())
     fun dayHeader(d: LocalDate): String {
         val today = LocalDate.now(zone)
         return when (d) {
