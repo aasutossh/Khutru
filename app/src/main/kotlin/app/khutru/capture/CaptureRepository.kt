@@ -9,6 +9,9 @@ import app.khutru.data.db.AccountEntity
 import app.khutru.data.db.AccountKind
 import app.khutru.data.db.AccountSubtype
 import app.khutru.data.db.InboxItemEntity
+import app.khutru.core.sms.Direction
+import app.khutru.data.db.TxnType
+import app.khutru.data.db.TxnEntity
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.data.db.TxnSource
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +94,27 @@ class CaptureRepository(private val db: KhutruDatabase) {
                 pool.filter(::digitsMatch).singleOrNull()?.let { return it }
             }
             return atBank.singleOrNull()
+        }
+
+        /**
+         * An existing posted entry that already records this message: same amount, moving money the same way on
+         * [accountId] (as expense/income or either side of a transfer), dated within [windowDays]. Catches a card bill
+         * paid from the bank whose "payment posted" SMS arrives from the card side, in either order.
+         */
+        fun alreadyRecorded(p: ParsedTxn, accountId: String?, txns: List<TxnEntity>, windowDays: Long = 3): TxnEntity? {
+            if (accountId == null) return null
+            val window = windowDays * 86_400_000L
+            val out = p.direction == Direction.DEBIT
+            return txns.filter { kotlin.math.abs(it.date - p.occurredAt) <= window }
+                .firstOrNull { t ->
+                    when (t.type) {
+                        TxnType.EXPENSE -> out && t.accountId == accountId && t.amount == p.amountMinor
+                        TxnType.INCOME -> !out && t.accountId == accountId && t.amount == p.amountMinor
+                        TxnType.TRANSFER -> if (out) t.accountId == accountId && t.amount == p.amountMinor
+                            else t.toAccountId == accountId && (t.toAmount ?: t.amount) == p.amountMinor
+                        TxnType.ADJUSTMENT -> false
+                    }
+                }
         }
 
         /** Where a transfer probably goes, from the remark hint. */

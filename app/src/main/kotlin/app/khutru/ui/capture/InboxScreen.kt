@@ -67,6 +67,7 @@ import app.khutru.core.money.Currencies
 import app.khutru.core.sms.Direction
 import app.khutru.core.sms.HintKind
 import app.khutru.data.db.AccountEntity
+import app.khutru.data.db.TxnEntity
 import app.khutru.ui.components.EmptyState
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
@@ -79,11 +80,19 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 
-data class InboxRow(val entry: InboxEntry, val account: AccountEntity?)
+data class InboxRow(val entry: InboxEntry, val account: AccountEntity?, val existing: TxnEntity? = null)
 
 class InboxViewModel(private val c: AppContainer) : ViewModel() {
-    val rows: StateFlow<List<InboxRow>> = combine(c.capture.inbox, c.accounts.accounts) { items, accs ->
-        items.mapNotNull { i -> c.capture.decode(i)?.let { p -> InboxRow(InboxEntry(i, p), CaptureRepository.matchAccount(p, accs)) } }
+    // Entries from the last 60 days, to flag messages that are already recorded (e.g. both sides of a card bill).
+    private val recent = c.db.txns().observePostedSince(System.currentTimeMillis() - 60 * 86_400_000L)
+
+    val rows: StateFlow<List<InboxRow>> = combine(c.capture.inbox, c.accounts.accounts, recent) { items, accs, txns ->
+        items.mapNotNull { i ->
+            c.capture.decode(i)?.let { p ->
+                val acc = CaptureRepository.matchAccount(p, accs)
+                InboxRow(InboxEntry(i, p), acc, CaptureRepository.alreadyRecorded(p, acc?.id, txns))
+            }
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun dismiss(id: String) = viewModelScope.launch { c.capture.dismiss(id) }
@@ -206,11 +215,21 @@ private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit) 
                     color = if (debit) MoneyColors.expense() else MoneyColors.income(), fontWeight = FontWeight.SemiBold)
             }
             p.hint?.let { h -> AssistChip(onClick = onReview, label = { Text(hintLabel(h.kind, h.counterparty)) }) }
+            r.existing?.let { t ->
+                Text("Looks already recorded: \"${t.title.ifBlank { "entry" }}\" on " +
+                    d.shortDate(Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate()),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
+            }
             Text(r.entry.item.raw, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onReview) { Text("Review & add") }
-                TextButton(onClick = onDismiss) { Text("Dismiss") }
+                if (r.existing != null) {
+                    Button(onClick = onDismiss) { Text("Dismiss duplicate") }
+                    TextButton(onClick = onReview) { Text("Add anyway") }
+                } else {
+                    Button(onClick = onReview) { Text("Review & add") }
+                    TextButton(onClick = onDismiss) { Text("Dismiss") }
+                }
             }
         }
     }

@@ -157,6 +157,9 @@ interface TxnDao {
     @Query("SELECT * FROM txn WHERE deleted = 1 AND updatedAt > :since ORDER BY updatedAt DESC")
     fun observeTrash(since: Long): Flow<List<TxnEntity>>
 
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' AND date >= :since ORDER BY date")
+    fun observePostedSince(since: Long): Flow<List<TxnEntity>>
+
     @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' AND loanId IS NOT NULL ORDER BY date")
     fun observeLoanTxns(): Flow<List<TxnEntity>>
 

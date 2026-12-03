@@ -53,4 +53,24 @@ class AccountMatchTest {
         val p = parse("GBIME_ALERT", "Payment successful to Khalti with amount 550.00 and remarks MOS/Khalti/9800000002/taxi dai \nFrom a/c : ###1234\nTxn ID : X1")
         assertNull(CaptureRepository.matchCounterAccount(p, accounts, "gibl"))
     }
+
+    private fun txn(id: String, type: app.khutru.data.db.TxnType, from: String, to: String?, amount: Long, at: Long) =
+        app.khutru.data.db.TxnEntity(id = id, type = type, accountId = from, toAccountId = to, amount = amount, date = at,
+            createdAt = 0, updatedAt = 0, createdBy = "u", updatedBy = "u")
+
+    @Test fun cardBillPairIsRecognisedInEitherOrder() {
+        val bankDebit = parse("NICA_ALERT", "Your 001###12345 has been Debited by NPR 700.00 on 09/11/2026 12:36:37, Remarks: Credit Card PMT:4000XXXXXXXX1234. Survey: https://bit.ly/xxxxxxx ,Help us impro")
+        val cardCredit = parse("NICA_ALERT", "Dear Cardholder, Payment of NPR 700 is posted  to your Credit Card. Thank you. NIC ASIA")
+        val transfer = txn("t", app.khutru.data.db.TxnType.TRANSFER, "nic", "niccard", 700_00, bankDebit.occurredAt)
+
+        // Bank debit was posted as a transfer; the card's message is the same payment.
+        assertEquals("niccard", CaptureRepository.matchAccount(cardCredit, accounts)?.id)
+        assertEquals("t", CaptureRepository.alreadyRecorded(cardCredit.copy(occurredAt = bankDebit.occurredAt + 3_600_000), "niccard", listOf(transfer))?.id)
+        // Card side posted first: the bank debit is the same transfer.
+        assertEquals("t", CaptureRepository.alreadyRecorded(bankDebit, "nic", listOf(transfer))?.id)
+        // Different amount, wrong direction or too far apart: no match.
+        assertNull(CaptureRepository.alreadyRecorded(bankDebit.copy(amountMinor = 701_00), "nic", listOf(transfer)))
+        assertNull(CaptureRepository.alreadyRecorded(cardCredit, "nic", listOf(transfer)))
+        assertNull(CaptureRepository.alreadyRecorded(bankDebit.copy(occurredAt = bankDebit.occurredAt + 5 * 86_400_000L), "nic", listOf(transfer)))
+    }
 }
