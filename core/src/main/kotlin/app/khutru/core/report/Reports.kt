@@ -1,0 +1,222 @@
+package app.khutru.core.report
+
+import app.khutru.core.calendar.DateRange
+import app.khutru.core.calendar.Period
+import app.khutru.core.calendar.PeriodCalculator
+import app.khutru.core.calendar.PeriodType
+import java.time.LocalDate
+import kotlin.math.abs
+
+// ---------- results ----------
+
+data class CashbookRow(val entry: Entry, val delta: Long, val balance: Long)
+data class Cashbook(val opening: Long, val rows: List<CashbookRow>, val closing: Long, val totalIn: Long, val totalOut: Long)
+
+data class FlowBucket(val period: Period, val income: Long, val expense: Long) {
+    val net: Long get() = income - expense
+    /** Share of income kept; null when there was no income. */
+    val savingsRate: Double? get() = if (income > 0) net.toDouble() / income else null
+}
+
+data class FlowTotals(val income: Long, val expense: Long, val adjustments: Long) {
+    val net: Long get() = income - expense
+    val savingsRate: Double? get() = if (income > 0) net.toDouble() / income else null
+}
+
+data class Slice(val categoryId: String?, val name: String, val amount: Long, val share: Double, val count: Int)
+
+data class TrendSeries(val key: String?, val name: String, val values: List<Long>) {
+    val total: Long get() = values.sum()
+    val average: Long get() = if (values.isEmpty()) 0 else total / values.size
+}
+data class Trend(val periods: List<Period>, val series: List<TrendSeries>)
+
+data class WorthPoint(val date: LocalDate, val assets: Long, val liabilities: Long, val locked: Long) {
+    val net: Long get() = assets - liabilities
+    /** Net worth minus locked savings: money you can actually use. */
+    val liquid: Long get() = net - locked
+}
+
+data class PayeeTotal(val name: String, val amount: Long, val count: Int)
+
+data class DuplicatePair(val a: Entry, val b: Entry)
+data class DataQuality(
+    val uncategorised: List<Entry>,
+    val possibleDuplicates: List<DuplicatePair>,
+    val skippedOtherCurrency: Int,
+)
+
+data class YearSummary(
+    val range: DateRange,
+    val totals: FlowTotals,
+    val previous: FlowTotals,
+    val months: List<FlowBucket>,
+    val topCategories: List<Slice>,
+    val largestExpenses: List<Entry>,
+    val averageMonthlyExpense: Long,
+    val bestMonth: FlowBucket?,
+    val worstMonth: FlowBucket?,
+)
+
+/** Pure report calculations. Calculation rules: docs/research-2026-12-03.md "Calculation rules". */
+class Reports(private val ledger: Ledger, private val periods: PeriodCalculator) {
+
+    private fun Entry.inRange(r: DateRange) = date in r
+
+    /** Daybook with running balance, for one account or (null) all included accounts. */
+    fun cashbook(accountId: String?, range: DateRange): Cashbook {
+        val ids = accountId?.let { listOf(it) } ?: ledger.accounts.keys.toList()
+        val before = range.start.minusDays(1)
+        val opening = ids.sumOf { ledger.balance(it, before) }
+        var bal = opening
+        var tin = 0L; var tout = 0L
+        val rows = ledger.entries.filter { e -> e.inRange(range) && (e.accountId in ids || e.toAccountId in ids) }.mapNotNull { e ->
+            val d = ledger.delta(e, ids)
+            if (d == 0L && e.type == EntryType.TRANSFER) return@mapNotNull null // internal transfer in an all-accounts view
+            bal += d
+            if (d >= 0) tin += d else tout -= d
+            CashbookRow(e, d, bal)
+        }
+        return Cashbook(opening, rows, bal, tin, tout)
+    }
+
+    fun totals(range: DateRange): FlowTotals {
+        var inc = 0L; var exp = 0L; var adj = 0L
+        ledger.entries.filter { it.inRange(range) && it.accountId in ledger.accounts }.forEach {
+            when (it.type) {
+                EntryType.INCOME -> inc += it.amount
+                EntryType.EXPENSE -> exp += it.amount
+                EntryType.ADJUSTMENT -> adj += it.amount
+                EntryType.TRANSFER -> Unit
+            }
+        }
+        return FlowTotals(inc, exp, adj)
+    }
+
+    fun incomeExpense(range: DateRange, bucket: PeriodType): List<FlowBucket> =
+        periods.buckets(range, bucket, clip = true).map { p ->
+            val t = totals(p.range)
+            FlowBucket(p, t.income, t.expense)
+        }
+
+    /**
+     * Category totals. With [parentId] null, subcategories roll up into their top-level category; otherwise only the
+     * parent and its children are listed (the parent's own lines appear as "<name> (general)").
+     */
+    fun categoryBreakdown(range: DateRange, income: Boolean, parentId: String? = null): List<Slice> {
+        val type = if (income) EntryType.INCOME else EntryType.EXPENSE
+        val sums = LinkedHashMap<String?, Pair<Long, Int>>()
+        ledger.flows().filter { it.type == type && it.inRange(range) }.forEach { e ->
+            e.lines.forEach { l ->
+                val key: String? = if (parentId == null) ledger.topOf(l.categoryId) else when {
+                    l.categoryId == parentId -> parentId
+                    l.categoryId != null && ledger.categories[l.categoryId]?.parentId == parentId -> l.categoryId
+                    else -> return@forEach
+                }
+                val (a, n) = sums[key] ?: (0L to 0)
+                sums[key] = (a + l.amount) to (n + 1)
+            }
+        }
+        val total = sums.values.sumOf { it.first }.takeIf { it != 0L } ?: 1L
+        return sums.map { (k, v) ->
+            val name = if (parentId != null && k == parentId) ledger.name(k) + " (general)" else ledger.name(k)
+            Slice(k, name, v.first, v.first.toDouble() / total, v.second)
+        }.sortedByDescending { it.amount }
+    }
+
+    /** Top [topN] categories per period; the rest are summed into "Other". */
+    fun categoryTrend(range: DateRange, bucket: PeriodType, income: Boolean = false, topN: Int = 5): Trend {
+        val ps = periods.buckets(range, bucket, clip = true)
+        val ranked = categoryBreakdown(range, income).map { it.categoryId }
+        val top = ranked.take(topN).toSet()
+        val keys: List<String?> = ranked.take(topN) + if (ranked.size > topN) listOf(OTHER) else emptyList()
+        val series = keys.map { key ->
+            TrendSeries(key, if (key == OTHER) "Other" else ledger.name(key), ps.map { p ->
+                categoryBreakdown(p.range, income).filter { s ->
+                    if (key == OTHER) s.categoryId !in top else s.categoryId == key
+                }.sumOf { it.amount }
+            })
+        }
+        return Trend(ps, series)
+    }
+
+    /** Net worth at the end of each bucket (or at [range] end for a single point). */
+    fun netWorth(range: DateRange, bucket: PeriodType): List<WorthPoint> =
+        periods.buckets(range, bucket, clip = true).map { worthAt(it.endInclusive) }
+
+    fun worthAt(date: LocalDate): WorthPoint {
+        var assets = 0L; var liab = 0L; var locked = 0L
+        ledger.accounts.values.forEach { a ->
+            val b = ledger.balance(a.id, date)
+            if (b >= 0) assets += b else liab += -b
+            if (a.locked && b > 0) locked += b
+        }
+        return WorthPoint(date, assets, liab, locked)
+    }
+
+    fun balanceHistory(accountId: String, range: DateRange, bucket: PeriodType): List<Pair<LocalDate, Long>> =
+        periods.buckets(range, bucket, clip = true).map { it.endInclusive to ledger.balance(accountId, it.endInclusive) }
+
+    /** Expense per day, for the calendar heatmap. Days without spend are absent. */
+    fun dailySpend(range: DateRange): Map<LocalDate, Long> =
+        ledger.flows().filter { it.type == EntryType.EXPENSE && it.inRange(range) }
+            .groupBy { it.date }.mapValues { (_, v) -> v.sumOf { it.amount } }.toSortedMap()
+
+    /** Spend by payee/title, case- and space-insensitive. */
+    fun topPayees(range: DateRange, limit: Int = 20, income: Boolean = false): List<PayeeTotal> {
+        val type = if (income) EntryType.INCOME else EntryType.EXPENSE
+        return ledger.flows().filter { it.type == type && it.inRange(range) && it.title.isNotBlank() }
+            .groupBy { it.title.trim().lowercase().replace(Regex("""\s+"""), " ") }
+            .map { (_, v) -> PayeeTotal(v.first().title.trim(), v.sumOf { it.amount }, v.size) }
+            .sortedByDescending { it.amount }.take(limit)
+    }
+
+    fun tagTotals(range: DateRange): Map<String, Long> {
+        val out = HashMap<String, Long>()
+        ledger.flows().filter { it.type == EntryType.EXPENSE && it.inRange(range) }.forEach { e ->
+            e.tags.forEach { t -> out[t] = (out[t] ?: 0) + e.amount }
+        }
+        return out
+    }
+
+    /**
+     * Uncategorised income/expense and likely duplicates: same account, type and amount within [windowDays] days
+     * (e.g. one SMS entered by hand and again from the inbox).
+     */
+    fun dataQuality(range: DateRange, windowDays: Long = 1): DataQuality {
+        val flows = ledger.flows().filter { it.inRange(range) }.toList()
+        val uncategorised = flows.filter { e -> e.lines.any { it.categoryId == null } }
+        val dups = mutableListOf<DuplicatePair>()
+        flows.groupBy { Triple(it.accountId, it.type, it.amount) }.values.forEach { group ->
+            val sorted = group.sortedBy { it.date }
+            for (i in sorted.indices) for (j in i + 1 until sorted.size) {
+                if (abs(sorted[j].date.toEpochDay() - sorted[i].date.toEpochDay()) <= windowDays) dups += DuplicatePair(sorted[i], sorted[j])
+                else break
+            }
+        }
+        return DataQuality(uncategorised, dups, ledger.skippedOtherCurrency)
+    }
+
+    /** Year in review for a fiscal (or any) year range. */
+    fun yearSummary(range: DateRange): YearSummary {
+        val months = incomeExpense(range, PeriodType.MONTH)
+        val activeMonths = months.filter { it.income != 0L || it.expense != 0L }
+        return YearSummary(
+            range = range,
+            totals = totals(range),
+            previous = totals(periods.previousPeriod(range)),
+            months = months,
+            topCategories = categoryBreakdown(range, income = false).take(5),
+            largestExpenses = ledger.flows().filter { it.type == EntryType.EXPENSE && it.inRange(range) }
+                .sortedByDescending { it.amount }.take(5).toList(),
+            averageMonthlyExpense = if (activeMonths.isEmpty()) 0 else activeMonths.sumOf { it.expense } / activeMonths.size,
+            bestMonth = activeMonths.maxByOrNull { it.net },
+            worstMonth = activeMonths.minByOrNull { it.net },
+        )
+    }
+
+    companion object {
+        /** Key of the "Other" series in a trend. */
+        const val OTHER = "\u0000other"
+    }
+}
