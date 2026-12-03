@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Khutru" parent="android:Theme.Material.NoActionBar" />
+</resources>
