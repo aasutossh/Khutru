@@ -12,6 +12,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -148,7 +150,9 @@ fun KhutruNav(
     Scaffold { inner ->
         // No top padding: each tab screen's TopAppBar already makes room for the status bar.
         val tabPadding = PaddingValues(bottom = inner.calculateBottomPadding() + NavBarHeight)
-        Box(Modifier.fillMaxSize()) {
+        // Tapping anywhere that is not a field or button drops focus, which also hides the keyboard.
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }) {
         NavHost(
             nav, startDestination = Routes.HOME,
             enterTransition = {

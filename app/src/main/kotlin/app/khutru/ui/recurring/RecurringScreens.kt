@@ -69,6 +69,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.khutru.AppContainer
 import app.khutru.core.calendar.CalendarMode
+import app.khutru.core.calendar.toBsDate
 import app.khutru.core.money.AmountExpression
 import app.khutru.core.money.Currencies
 import app.khutru.core.money.ExprResult
@@ -343,10 +344,9 @@ fun EditRecurringScreen(onDone: () -> Unit, vm: EditRecurringViewModel = viewMod
                             shape = SegmentedButtonDefaults.itemShape(i, cals.size)) { Text(l) }
                     }
                 }
-                Text(if (f.calendar == CalendarMode.BS) "Follows Nepali months: rent due on 1 Poush, 1 Magh…" else "Follows English months: 15 Jan, 15 Feb…",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(repeatHint(f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            DateRow("First payment", d.date(f.start)) { pickDate = "start" }
+            DateRow("First payment (sets the day it repeats on)", dateIn(f.start, f.calendar)) { pickDate = "start" }
             DateRow("Ends", f.end?.let { d.date(it) } ?: "Never") { pickDate = "end" }
             if (f.end != null) TextButton(onClick = { vm.update { it.copy(end = null) } }) { Text("Remove end date") }
 
@@ -371,7 +371,8 @@ fun EditRecurringScreen(onDone: () -> Unit, vm: EditRecurringViewModel = viewMod
         onPick = { id -> vm.update { it.copy(categoryId = id) }; pickCategory = false },
     )
     pickDate?.let { which ->
-        KDatePickerDialog(if (which == "start") f.start else (f.end ?: f.start), onDismiss = { pickDate = null }) { date ->
+        KDatePickerDialog(if (which == "start") f.start else (f.end ?: f.start), onDismiss = { pickDate = null },
+            calendar = if (f.freq == Frequency.MONTHLY || f.freq == Frequency.YEARLY) f.calendar else null) { date ->
             vm.update { if (which == "start") it.copy(start = date) else it.copy(end = date) }
             pickDate = null
         }
@@ -390,3 +391,24 @@ private fun DateRow(label: String, value: String, onClick: () -> Unit) {
     }
 }
 
+/** A date in the rule's own calendar, e.g. "15 Poush 2082" or "15 Jan 2026", whatever the display setting. */
+private fun dateIn(d: LocalDate, cal: CalendarMode): String =
+    if (cal == CalendarMode.BS) d.toBsDate().let { b -> "${b.day} ${app.khutru.core.calendar.BsNames.monthName(b.month)} ${b.year}" }
+    else d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
+
+/** "Repeats on day 15 of each Nepali month: 15 Poush, 15 Magh, 15 Falgun…" for the chosen start date. */
+private fun repeatHint(f: RecurringForm): String {
+    val next = (0 until 3).map { i ->
+        if (f.calendar == CalendarMode.BS) {
+            val b = f.start.toBsDate()
+            val m = (b.month - 1 + i * (if (f.freq == Frequency.YEARLY) 12 else 1)) % 12 + 1
+            "${b.day} ${app.khutru.core.calendar.BsNames.monthName(m)}"
+        } else {
+            val d = if (f.freq == Frequency.YEARLY) f.start.plusYears(i.toLong()) else f.start.plusMonths(i.toLong())
+            d.format(java.time.format.DateTimeFormatter.ofPattern(if (f.freq == Frequency.YEARLY) "d MMM yyyy" else "d MMM", java.util.Locale.ENGLISH))
+        }
+    }
+    val day = if (f.calendar == CalendarMode.BS) f.start.toBsDate().day else f.start.dayOfMonth
+    val unit = if (f.freq == Frequency.YEARLY) "year" else (if (f.calendar == CalendarMode.BS) "Nepali month" else "English month")
+    return "Repeats on day $day of each $unit: ${next.joinToString(", ")}… Change the first payment date to pick another day."
+}

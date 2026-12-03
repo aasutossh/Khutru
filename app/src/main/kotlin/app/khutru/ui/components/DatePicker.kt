@@ -43,12 +43,12 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-/** Date picker that follows the BS/AD display setting. */
+/** Date picker in the BS/AD display setting, or in [calendar] when given (e.g. a rule that follows AD months). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KDatePickerDialog(initial: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+fun KDatePickerDialog(initial: LocalDate, onDismiss: () -> Unit, calendar: CalendarMode? = null, onPick: (LocalDate) -> Unit) {
     val d = LocalDisplay.current
-    if (d.settings.calendar == CalendarMode.BS) {
+    if ((calendar ?: d.settings.calendar) == CalendarMode.BS) {
         BsDatePickerDialog(initial, onDismiss, onPick)
     } else {
         val state = rememberDatePickerState(initialSelectedDateMillis = initial.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
