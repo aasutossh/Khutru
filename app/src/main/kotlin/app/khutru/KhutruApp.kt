@@ -7,6 +7,7 @@ import app.khutru.data.BudgetRepository
 import app.khutru.data.CategoryRepository
 import app.khutru.data.LoanRepository
 import app.khutru.data.BackupManager
+import app.khutru.data.CashewImporter
 import app.khutru.data.RecurringRepository
 import app.khutru.data.Session
 import app.khutru.data.TxnRepository
@@ -47,4 +48,5 @@ class AppContainer(app: Application) {
     val budgets = BudgetRepository(db, session, settings)
     val loans = LoanRepository(db, session, accounts, txns)
     val backup = BackupManager(db)
+    val cashew = CashewImporter(app, db, accounts, categories, txns, settings, session)
 }
