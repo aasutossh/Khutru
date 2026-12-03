@@ -114,6 +114,10 @@ interface TxnDao {
     fun observeRange(accountId: String?, from: Long, to: Long): Flow<List<TxnWithLines>>
 
     @Transaction
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' ORDER BY date")
+    fun observePosted(): Flow<List<TxnWithLines>>
+
+    @Transaction
     @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'DUE' ORDER BY date")
     fun observeDue(): Flow<List<TxnWithLines>>
 

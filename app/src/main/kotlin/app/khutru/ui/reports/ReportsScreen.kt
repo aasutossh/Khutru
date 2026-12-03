@@ -1,25 +1,384 @@
 package app.khutru.ui.reports
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import app.khutru.ui.components.EmptyState
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.khutru.AppContainer
+import app.khutru.core.calendar.DateRange
+import app.khutru.core.calendar.PeriodCalculator
+import app.khutru.core.calendar.PeriodType
+import app.khutru.core.calendar.RangePreset
+import app.khutru.core.money.Currencies
+import app.khutru.core.report.Cashbook
+import app.khutru.core.report.DataQuality
+import app.khutru.core.report.FlowBucket
+import app.khutru.core.report.FlowTotals
+import app.khutru.core.report.Ledger
+import app.khutru.core.report.PayeeTotal
+import app.khutru.core.report.ReportTable
+import app.khutru.core.report.Reports
+import app.khutru.core.report.Slice
+import app.khutru.core.report.WorthPoint
+import app.khutru.ui.components.Display
+import app.khutru.ui.components.KDatePickerDialog
+import app.khutru.ui.components.LocalDisplay
+import app.khutru.ui.components.MoneyColors
+import app.khutru.ui.container
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 
-/** Entry point of the Reports tab. The report catalogue is implemented in this package. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ReportsScreen(contentPadding: PaddingValues) {
-    Column(Modifier.fillMaxSize().padding(contentPadding)) {
-        TopAppBar(title = { Text("Reports", fontWeight = FontWeight.Bold) })
-        EmptyState(Icons.Filled.Insights, "Reports are being built", "Cashbook, category, budget, net worth and more.")
+enum class RangeChoice(val label: String) {
+    THIS_MONTH("This month"), LAST_MONTH("Last month"), LAST_12("Last 12 months"),
+    THIS_FY("This fiscal year"), LAST_FY("Last fiscal year"), CUSTOM("Custom"),
+}
+
+data class ReportsState(
+    val ready: Boolean = false,
+    val range: DateRange? = null,
+    val bucket: PeriodType = PeriodType.MONTH,
+    val totals: FlowTotals = FlowTotals(0, 0, 0),
+    val previous: FlowTotals = FlowTotals(0, 0, 0),
+    val lastYear: FlowTotals = FlowTotals(0, 0, 0),
+    val flow: List<FlowBucket> = emptyList(),
+    val expenseSlices: List<Slice> = emptyList(),
+    val incomeSlices: List<Slice> = emptyList(),
+    val drillParent: String? = null,
+    val drillName: String? = null,
+    val worth: List<WorthPoint> = emptyList(),
+    val daily: Map<LocalDate, Long> = emptyMap(),
+    val payees: List<PayeeTotal> = emptyList(),
+    val quality: DataQuality? = null,
+    val cashbook: Cashbook? = null,
+    val accountNames: Map<String, String> = emptyMap(),
+    val currency: String = "NPR",
+)
+
+class ReportsViewModel(private val c: AppContainer) : ViewModel() {
+    private val zone = ZoneId.systemDefault()
+    val choice = MutableStateFlow(RangeChoice.THIS_MONTH)
+    val custom = MutableStateFlow(LocalDate.now(zone).minusDays(29) to LocalDate.now(zone))
+    private val drill = MutableStateFlow<Pair<String, String>?>(null)
+
+    private data class Inputs(val choice: RangeChoice, val custom: Pair<LocalDate, LocalDate>, val drill: Pair<String, String>?)
+
+    private fun rangeFor(ch: RangeChoice, custom: Pair<LocalDate, LocalDate>, p: PeriodCalculator, today: LocalDate): DateRange = when (ch) {
+        RangeChoice.THIS_MONTH -> p.resolve(RangePreset.THIS_MONTH, today)
+        RangeChoice.LAST_MONTH -> p.resolve(RangePreset.LAST_MONTH, today)
+        RangeChoice.THIS_FY -> p.resolve(RangePreset.THIS_FISCAL_YEAR, today)
+        RangeChoice.LAST_FY -> p.resolve(RangePreset.LAST_FISCAL_YEAR, today)
+        RangeChoice.LAST_12 -> {
+            var m = p.periodContaining(today, PeriodType.MONTH)
+            repeat(11) { m = p.previous(m) }
+            DateRange(m.start, p.periodContaining(today, PeriodType.MONTH).endInclusive)
+        }
+        RangeChoice.CUSTOM -> p.custom(custom.first, custom.second)
+    }
+
+    private val inputs = combine(choice, custom, drill) { a, b, d -> Inputs(a, b, d) }
+
+    val state: StateFlow<ReportsState> = combine(
+        c.accounts.accounts, c.categories.categories, c.db.txns().observePosted(), c.settings.display, inputs,
+    ) { accs, cats, txns, disp, inp ->
+        val ledger = Ledger(accs.map(LedgerMapper::account), cats.map(LedgerMapper::category), txns.map { LedgerMapper.entry(it, zone) }, disp.homeCurrency)
+        val periods = PeriodCalculator(disp.calendar)
+        val r = Reports(ledger, periods)
+        val today = LocalDate.now(zone)
+        val range = rangeFor(inp.choice, inp.custom, periods, today)
+        val bucket = when {
+            range.days <= 1 -> PeriodType.DAY
+            range.days <= 35 -> PeriodType.WEEK
+            range.days <= 800 -> PeriodType.MONTH
+            else -> PeriodType.YEAR
+        }
+        val worthRange = if (range.days < 90) DateRange(periods.resolve(RangePreset.THIS_MONTH, today).start.minusMonths(11), range.endInclusive) else range
+        ReportsState(
+            ready = true, range = range, bucket = bucket,
+            totals = r.totals(range), previous = r.totals(periods.previousPeriod(range)), lastYear = r.totals(periods.samePeriodLastYear(range)),
+            flow = r.incomeExpense(range, bucket),
+            expenseSlices = r.categoryBreakdown(range, income = false, parentId = inp.drill?.first),
+            incomeSlices = r.categoryBreakdown(range, income = true),
+            drillParent = inp.drill?.first, drillName = inp.drill?.second,
+            worth = r.netWorth(worthRange, PeriodType.MONTH),
+            daily = r.dailySpend(range),
+            payees = r.topPayees(range, 10),
+            quality = r.dataQuality(range),
+            cashbook = r.cashbook(null, range),
+            accountNames = accs.associate { it.id to it.name },
+            currency = disp.homeCurrency,
+        )
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReportsState())
+
+    fun drillInto(categoryId: String?, name: String) { if (categoryId != null && drill.value == null) drill.value = categoryId to name }
+    fun drillUp() { drill.value = null }
+
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { ReportsViewModel(container()) } }
     }
 }
+
+/** Every exportable table for the current state. */
+fun exportTables(s: ReportsState, d: Display): List<ReportTable> {
+    val range = s.range ?: return emptyList()
+    val t = TableBuilder(d, Currencies.find(s.currency) ?: Currencies.NPR, range)
+    return listOfNotNull(
+        t.incomeExpense(s.flow),
+        t.categories(if (s.drillName != null) "Expenses: ${s.drillName}" else "Expenses by category", s.expenseSlices),
+        t.categories("Income by category", s.incomeSlices),
+        s.cashbook?.let { t.cashbook("Cashbook (all accounts)", it, s.accountNames) },
+        t.netWorth(s.worth),
+        t.payees(s.payees),
+        t.daily(s.daily),
+        s.quality?.let { t.quality(it) },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    val choice by vm.choice.collectAsStateWithLifecycle()
+    val custom by vm.custom.collectAsStateWithLifecycle()
+    val d = LocalDisplay.current
+    var exporting by remember { mutableStateOf(false) }
+    var pick by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize().padding(contentPadding)) {
+        TopAppBar(
+            title = { Text("Reports", fontWeight = FontWeight.Bold) },
+            actions = { IconButton(onClick = { exporting = true }, enabled = s.ready) { Icon(Icons.Filled.IosShare, "Export") } },
+        )
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RangeChoice.entries.forEach { c -> FilterChip(choice == c, { vm.choice.value = c }, label = { Text(c.label) }) }
+        }
+        if (choice == RangeChoice.CUSTOM) Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton(onClick = { pick = "from" }) { Text("From " + d.date(custom.first)) }
+            TextButton(onClick = { pick = "to" }) { Text("To " + d.date(custom.second)) }
+        }
+        val range = s.range
+        if (!s.ready || range == null) return@Column
+        Text(d.date(range.start) + " – " + d.date(range.endInclusive), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { SummarySection(s) }
+            item {
+                Section("Income vs expense") {
+                    val labels = s.flow.map { b ->
+                        when (s.bucket) {
+                            PeriodType.WEEK, PeriodType.DAY -> d.shortDate(b.period.start)
+                            else -> d.month(b.period.start).take(3)
+                        }
+                    }
+                    IncomeExpenseBars(s.flow, labels)
+                }
+            }
+            item { CategorySection(s, onDrill = vm::drillInto, onUp = vm::drillUp) }
+            item {
+                Section("Net worth") {
+                    val last = s.worth.lastOrNull()
+                    if (last != null) {
+                        Text(d.money(last.net), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("Assets ${d.money(last.assets, compact = true)} · Owed ${d.money(last.liabilities, compact = true)} · Locked ${d.money(last.locked, compact = true)}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        WorthLine(s.worth)
+                        Text("Solid: net worth · dashed: without locked savings", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (range.days <= 400) item { Section("Daily spending") { SpendHeatmap(range.start, range.endInclusive, s.daily) } }
+            if (s.payees.isNotEmpty()) item {
+                Section("Top payees") {
+                    val max = s.payees.first().amount.coerceAtLeast(1)
+                    s.payees.forEach { p ->
+                        Column(Modifier.padding(vertical = 4.dp)) {
+                            Row { Text(p.name, Modifier.weight(1f), maxLines = 1); Text(d.money(p.amount)) }
+                            ShareBar(p.amount.toFloat() / max, MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            s.quality?.let { q ->
+                if (q.uncategorised.isNotEmpty() || q.possibleDuplicates.isNotEmpty() || q.skippedOtherCurrency > 0) item {
+                    Section("Data check") {
+                        if (q.uncategorised.isNotEmpty()) Text("${q.uncategorised.size} entries without a category")
+                        if (q.possibleDuplicates.isNotEmpty()) Text("${q.possibleDuplicates.size} possible duplicates (same amount, account and day)")
+                        if (q.skippedOtherCurrency > 0) Text("${q.skippedOtherCurrency} entries in other currencies are not included")
+                        Text("Export \"Data check\" for the list.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+
+    if (exporting) ExportDialog(exportTables(s, d), onDismiss = { exporting = false })
+    pick?.let { which ->
+        KDatePickerDialog(if (which == "from") custom.first else custom.second, onDismiss = { pick = null }) { date ->
+            vm.custom.value = if (which == "from") date to custom.second else custom.first to date
+            pick = null
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SummarySection(s: ReportsState) {
+    val d = LocalDisplay.current
+    Section("Summary") {
+        Row {
+            Metric("Income", d.money(s.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f))
+            Metric("Expense", d.money(s.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
+            Metric("Net", d.money(s.totals.net, compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+        }
+        s.totals.savingsRate?.let { Text("Saved %.0f%% of income".format(it * 100), style = MaterialTheme.typography.bodyMedium) }
+        Text("Expense vs previous period: " + change(s.totals.expense, s.previous.expense) +
+            " · vs same period last year: " + change(s.totals.expense, s.lastYear.expense),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (s.totals.adjustments != 0L) Text("Balance corrections: " + d.money(s.totals.adjustments) + " (not counted as income or expense)",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun change(now: Long, before: Long): String = when {
+    before == 0L && now == 0L -> "no change"
+    before == 0L -> "new"
+    else -> "%+.0f%%".format((now - before) * 100.0 / before)
+}
+
+@Composable
+private fun Metric(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun CategorySection(s: ReportsState, onDrill: (String?, String) -> Unit, onUp: () -> Unit) {
+    val d = LocalDisplay.current
+    Section(if (s.drillName != null) "Spending: ${s.drillName}" else "Spending by category") {
+        if (s.drillName != null) TextButton(onClick = onUp) { Text("‹ All categories") }
+        if (s.expenseSlices.isEmpty()) { Text("No expenses in this period."); return@Section }
+        val shown = s.expenseSlices.take(ChartPalette.size - 1)
+        val rest = s.expenseSlices.drop(ChartPalette.size - 1).sumOf { it.amount }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Donut(shown.map { it.amount } + listOfNotNull(rest.takeIf { it > 0 }))
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text("Total", style = MaterialTheme.typography.labelMedium)
+                Text(d.money(s.expenseSlices.sumOf { it.amount }), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+        }
+        shown.forEachIndexed { i, sl ->
+            Row(Modifier.fillMaxWidth().clickable(enabled = s.drillParent == null && sl.categoryId != null) { onDrill(sl.categoryId, sl.name) }
+                .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                LegendDot(ChartPalette[i % ChartPalette.size]); Spacer(Modifier.width(8.dp))
+                Text(sl.name, Modifier.weight(1f), maxLines = 1)
+                Text("%.0f%%".format(sl.share * 100), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Text(d.money(sl.amount))
+            }
+        }
+        if (rest > 0) Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            LegendDot(ChartPalette.last()); Spacer(Modifier.width(8.dp)); Text("Other", Modifier.weight(1f)); Text(d.money(rest))
+        }
+        if (s.drillParent == null) Text("Tap a category to see its subcategories.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ExportDialog(tables: List<ReportTable>, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export report") },
+        text = {
+            Column {
+                tables.forEachIndexed { i, t ->
+                    Row(Modifier.fillMaxWidth().clickable { selected = i }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected == i, { selected = i }); Text("${t.title} (${t.rows.size} rows)")
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExportFormat.entries.forEach { f ->
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                try { Exporter.share(context, tables[selected], f); onDismiss() }
+                                catch (e: Exception) { error = "Export failed: ${e.message}" }
+                            }
+                        }) { Text(f.label) }
+                    }
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
