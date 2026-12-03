@@ -26,7 +26,8 @@ class BackupException(message: String) : Exception(message)
 
 /**
  * Full JSON backup of every table, schema-agnostic: `{"app":"khutru","format":1,"schemaVersion":N,"createdAt":ms,
- * "tables":{"name":[{"col":value,...}]}}`. Blobs are `{"b64":"..."}`. Receipts and app settings are not included.
+ * "tables":{"name":[{"col":value,...}]}}`. Blobs are `{"b64":"..."}`. Receipts, app settings and the SMS inbox
+ * ([EXCLUDED]: raw bank SMS with balances and account digits) are not included, because backups often go to cloud drives.
  * Restore replaces all data in one transaction; columns unknown to this version are ignored.
  */
 class BackupManager(private val db: KhutruDatabase) {
@@ -54,6 +55,7 @@ class BackupManager(private val db: KhutruDatabase) {
                 w.name("createdAt").value(now)
                 w.name("tables").beginObject()
                 for (t in tables(s)) {
+                    if (t in EXCLUDED) continue
                     w.name(t).beginArray()
                     var n = 0
                     s.query("SELECT * FROM `$t`").use { c ->
@@ -179,5 +181,7 @@ class BackupManager(private val db: KhutruDatabase) {
 
     companion object {
         const val FORMAT = 1
+        /** Never written to a backup file. */
+        val EXCLUDED = setOf("inbox_item")
     }
 }

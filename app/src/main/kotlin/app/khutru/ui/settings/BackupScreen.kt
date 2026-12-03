@@ -118,7 +118,8 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Save a backup", style = MaterialTheme.typography.titleMedium)
                     Text("One JSON file with all accounts, entries, categories, budgets, loans, recurring payments and rules. " +
-                        "Save it to Downloads or Google Drive. Receipt photos and app settings are not included.")
+                        "Save it to Downloads or Google Drive. Receipt photos, app settings and unreviewed bank SMS are not included. " +
+                        "The file is not encrypted: anyone who gets it can read your entries.")
                     Button(enabled = !ui.busy, onClick = { create.launch("khutru-backup-${LocalDate.now()}.json") }) { Text("Save backup") }
                 }
             }

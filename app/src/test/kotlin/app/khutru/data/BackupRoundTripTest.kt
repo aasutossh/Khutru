@@ -54,6 +54,7 @@ class BackupRoundTripTest {
         val bytes = backup(a)
         val info = BackupManager(b).inspect(ByteArrayInputStream(bytes))
         assertEquals(2, info.rows["account"]); assertEquals(1, info.rows["txn"])
+        assertTrue("raw SMS must not be backed up", "inbox_item" !in info.rows)
         BackupManager(b).restore(ByteArrayInputStream(bytes))
         assertNull(b.accounts().get("zz"))
         assertEquals("Bank ‘नेपाल’ \"quoted\"", b.accounts().get("a1")?.name)
