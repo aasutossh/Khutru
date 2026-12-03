@@ -248,7 +248,7 @@ private fun AmountDisplay(label: String, expr: String, preview: String?, color: 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AccountChips(accounts: List<AccountEntity>, selected: String?, onPick: (String) -> Unit) {
+internal fun AccountChips(accounts: List<AccountEntity>, selected: String?, onPick: (String) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         accounts.forEach { a ->
             FilterChip(
@@ -261,7 +261,7 @@ private fun AccountChips(accounts: List<AccountEntity>, selected: String?, onPic
 }
 
 @Composable
-private fun CategoryField(cat: CategoryEntity?, all: Map<String, CategoryEntity>, onClick: () -> Unit) {
+internal fun CategoryField(cat: CategoryEntity?, all: Map<String, CategoryEntity>, onClick: () -> Unit) {
     val parent = cat?.parentId?.let { all[it] }
     Surface(onClick = onClick, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()) {

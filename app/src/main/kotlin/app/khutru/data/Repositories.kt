@@ -97,6 +97,8 @@ data class TxnDraft(
     /** Where a NEW entry came from; ignored when editing (the original source is kept). */
     val source: app.khutru.data.db.TxnSource = app.khutru.data.db.TxnSource.MANUAL,
     val sourceRef: String? = null,
+    /** Recurring rule that produced this entry (new entries only). */
+    val recurringId: String? = null,
 )
 
 class TxnValidationException(message: String) : IllegalArgumentException(message)
@@ -123,7 +125,7 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
             id = draft.id, type = draft.type, accountId = draft.accountId, toAccountId = draft.toAccountId,
             amount = draft.amount, toAmount = draft.toAmount, date = draft.date, title = draft.title.trim(),
             payeeId = draft.payeeId, note = draft.note?.trim()?.ifEmpty { null }, status = draft.status,
-            cleared = existing?.txn?.cleared ?: false, recurringId = existing?.txn?.recurringId,
+            cleared = existing?.txn?.cleared ?: false, recurringId = existing?.txn?.recurringId ?: draft.recurringId,
             loanId = existing?.txn?.loanId, source = existing?.txn?.source ?: draft.source,
             sourceRef = existing?.txn?.sourceRef ?: draft.sourceRef, fxRateToHome = existing?.txn?.fxRateToHome,
             createdAt = existing?.txn?.createdAt ?: t, updatedAt = t,

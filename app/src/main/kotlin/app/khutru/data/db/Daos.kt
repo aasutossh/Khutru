@@ -172,6 +172,7 @@ interface BudgetDao {
 interface RecurringDao {
     @Query("SELECT * FROM recurring_rule WHERE deleted = 0 ORDER BY name") fun observeAll(): Flow<List<RecurringRuleEntity>>
     @Query("SELECT * FROM recurring_rule WHERE deleted = 0 AND active = 1") suspend fun active(): List<RecurringRuleEntity>
+    @Query("SELECT * FROM recurring_rule WHERE id = :id") suspend fun get(id: String): RecurringRuleEntity?
     @Upsert suspend fun upsert(rule: RecurringRuleEntity)
 }
 

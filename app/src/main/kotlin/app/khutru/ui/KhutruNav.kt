@@ -27,6 +27,8 @@ import app.khutru.ui.accounts.AccountDetailScreen
 import app.khutru.ui.accounts.EditAccountScreen
 import app.khutru.ui.capture.InboxScreen
 import app.khutru.ui.home.HomeScreen
+import app.khutru.ui.recurring.EditRecurringScreen
+import app.khutru.ui.recurring.RecurringListScreen
 import app.khutru.ui.more.MoreScreen
 import app.khutru.ui.reports.ReportsScreen
 import app.khutru.ui.settings.AppearanceScreen
@@ -41,6 +43,9 @@ object Routes {
     const val MORE = "more"
     const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}&inboxId={inboxId}"
     const val INBOX = "inbox"
+    const val RECURRING = "recurring"
+    const val EDIT_RECURRING = "recurring/edit?id={id}"
+    fun editRecurring(id: String?) = "recurring/edit" + (id?.let { "?id=$it" } ?: "")
     const val EDIT_ACCOUNT = "account/edit?id={id}"
     const val ACCOUNT = "account/{id}"
     const val APPEARANCE = "settings/appearance"
@@ -124,6 +129,12 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
             }
             composable(Routes.INBOX) {
                 InboxScreen(onBack = { nav.popBackStack() }, onReview = { nav.navigate(Routes.editTxn(inboxId = it)) })
+            }
+            composable(Routes.RECURRING) {
+                RecurringListScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editRecurring(it)) })
+            }
+            composable(Routes.EDIT_RECURRING, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                EditRecurringScreen(onDone = { nav.popBackStack() })
             }
             composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
         }

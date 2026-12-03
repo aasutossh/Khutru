@@ -1,0 +1,392 @@
+package app.khutru.ui.recurring
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EventRepeat
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.khutru.AppContainer
+import app.khutru.core.calendar.CalendarMode
+import app.khutru.core.money.AmountExpression
+import app.khutru.core.money.Currencies
+import app.khutru.core.money.ExprResult
+import app.khutru.core.money.toMajorUnits
+import app.khutru.core.recurrence.Frequency
+import app.khutru.data.RecurringView
+import app.khutru.data.TemplateLine
+import app.khutru.data.TxnTemplate
+import app.khutru.data.db.CategoryType
+import app.khutru.data.db.RecurringRuleEntity
+import app.khutru.data.db.TxnType
+import app.khutru.data.newId
+import app.khutru.ui.components.Display
+import app.khutru.ui.components.EmptyState
+import app.khutru.ui.components.KDatePickerDialog
+import app.khutru.ui.components.LocalDisplay
+import app.khutru.ui.container
+import app.khutru.ui.txn.AccountChips
+import app.khutru.ui.txn.CategoryField
+import app.khutru.ui.txn.CategoryPickerSheet
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+// ---------------- list ----------------
+
+class RecurringListViewModel(private val c: AppContainer) : ViewModel() {
+    val rules: StateFlow<List<Pair<RecurringView, String>>> = combine(c.recurring.rules, c.accounts.accounts) { rules, accs ->
+        val names = accs.associate { it.id to it.currency }
+        rules.mapNotNull { r -> c.recurring.view(r)?.let { v -> v to (names[v.template.accountId] ?: "NPR") } }
+            .sortedWith(compareBy({ !it.first.rule.active }, { it.first.next }))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { RecurringListViewModel(container()) } }
+    }
+}
+
+fun describe(rule: RecurringRuleEntity, d: Display): String {
+    val n = rule.interval
+    val unit = when (rule.freq) {
+        "DAILY", "CUSTOM_DAYS" -> if (n == 1) "Every day" else "Every $n days"
+        "WEEKLY" -> if (n == 1) "Every week" else "Every $n weeks"
+        "YEARLY" -> if (n == 1) "Every year" else "Every $n years"
+        else -> if (n == 1) "Every month" else "Every $n months"
+    }
+    val cal = if ((rule.freq == "MONTHLY" || rule.freq == "YEARLY") && rule.calendar == "BS") " (BS)" else ""
+    return unit + cal
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RecurringListScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RecurringListViewModel = viewModel(factory = RecurringListViewModel.Factory)) {
+    val rules by vm.rules.collectAsStateWithLifecycle()
+    val d = LocalDisplay.current
+    val context = LocalContext.current
+    // Reminders need the notification permission on Android 13+.
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(rules.isNotEmpty()) {
+        if (rules.isNotEmpty() && Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text("Recurring payments") },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New") })
+        },
+    ) { inner ->
+        if (rules.isEmpty()) Column(Modifier.padding(inner)) {
+            EmptyState(Icons.Filled.EventRepeat, "No recurring payments",
+                "Rent, EMI, internet, school fees, SIP… They show up as Due on Home; nothing is posted until you tap Post.")
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(bottom = 96.dp)) {
+            items(rules, key = { it.first.rule.id }) { (v, ccyCode) ->
+                val ccy = d.currency(ccyCode)
+                ListItem(
+                    modifier = Modifier.clickable { onEdit(v.rule.id) },
+                    headlineContent = { Text(v.rule.name) },
+                    supportingContent = {
+                        Text(describe(v.rule, d) + (v.next?.let { " · next " + d.shortDate(it) } ?: if (!v.rule.active) " · paused" else " · ended"))
+                    },
+                    trailingContent = { Text(d.money(v.template.amount, ccy), style = MaterialTheme.typography.titleMedium) },
+                )
+            }
+        }
+    }
+}
+
+// ---------------- edit ----------------
+
+data class RecurringForm(
+    val loaded: Boolean = false,
+    val isNew: Boolean = true,
+    val id: String = newId(),
+    val name: String = "",
+    val type: TxnType = TxnType.EXPENSE,
+    val amount: String = "",
+    val accountId: String? = null,
+    val toAccountId: String? = null,
+    val categoryId: String? = null,
+    val freq: Frequency = Frequency.MONTHLY,
+    val interval: String = "1",
+    val calendar: CalendarMode = CalendarMode.BS,
+    val start: LocalDate = LocalDate.now(),
+    val end: LocalDate? = null,
+    val remindDays: Int = 0,
+    val active: Boolean = true,
+    val error: String? = null,
+    val saved: Boolean = false,
+)
+
+class EditRecurringViewModel(private val c: AppContainer, handle: SavedStateHandle) : ViewModel() {
+    private val editId: String? = handle.get<String>("id")
+    private val zone = ZoneId.systemDefault()
+    private var original: RecurringRuleEntity? = null
+    private val _form = MutableStateFlow(RecurringForm())
+    val form = _form.asStateFlow()
+    val accounts = c.accounts.accounts.map { l -> l.filter { !it.archived } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val categories = c.categories.categories.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        viewModelScope.launch {
+            val accs = c.accounts.accounts.first().filter { !it.archived }
+            val cal = c.settings.display.first().calendar
+            val r = editId?.let { c.recurring.get(it) }
+            original = r
+            val t = r?.let { c.recurring.template(it) }
+            _form.value = if (r == null || t == null) RecurringForm(loaded = true, accountId = accs.firstOrNull()?.id, calendar = cal)
+            else {
+                val ccy = Currencies.find(accs.firstOrNull { it.id == t.accountId }?.currency ?: "NPR") ?: Currencies.NPR
+                RecurringForm(
+                    loaded = true, isNew = false, id = r.id, name = r.name, type = t.type,
+                    amount = t.amount.toMajorUnits(ccy).stripTrailingZeros().toPlainString(),
+                    accountId = t.accountId, toAccountId = t.toAccountId, categoryId = t.lines.singleOrNull()?.categoryId,
+                    freq = runCatching { Frequency.valueOf(r.freq) }.getOrDefault(Frequency.MONTHLY),
+                    interval = r.interval.toString(), calendar = if (r.calendar == "BS") CalendarMode.BS else CalendarMode.AD,
+                    start = Instant.ofEpochMilli(r.anchorDate).atZone(zone).toLocalDate(),
+                    end = r.endDate?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() },
+                    remindDays = r.remindDaysBefore, active = r.active,
+                )
+            }
+        }
+    }
+
+    fun update(f: (RecurringForm) -> RecurringForm) = _form.update { f(it).copy(error = null) }
+
+    private fun fail(m: String) = _form.update { it.copy(error = m) }
+    private fun millis(d: LocalDate) = d.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+
+    fun save() = viewModelScope.launch {
+        val f = _form.value
+        val acc = accounts.value.firstOrNull { it.id == f.accountId } ?: return@launch fail("Choose an account")
+        val ccy = Currencies.find(acc.currency) ?: Currencies.NPR
+        val amount = (AmountExpression.evaluate(f.amount) as? ExprResult.Success)?.toMinor(ccy)?.takeIf { it > 0 }
+            ?: return@launch fail("Enter an amount")
+        if (f.type == TxnType.TRANSFER && (f.toAccountId == null || f.toAccountId == f.accountId)) return@launch fail("Choose where the money goes")
+        val interval = f.interval.toIntOrNull()?.takeIf { it in 1..365 } ?: return@launch fail("Repeat interval must be 1–365")
+        if (f.end != null && f.end.isBefore(f.start)) return@launch fail("End date is before the start date")
+        val name = f.name.trim().ifEmpty { return@launch fail("Give it a name, e.g. Rent") }
+        val template = TxnTemplate(
+            type = f.type, accountId = acc.id, toAccountId = f.toAccountId.takeIf { f.type == TxnType.TRANSFER },
+            amount = amount, title = name,
+            lines = if (f.type == TxnType.TRANSFER) emptyList() else listOf(TemplateLine(f.categoryId, amount)),
+        )
+        val o = original
+        val scheduleChanged = o == null || o.freq != f.freq.name || o.interval != interval || o.anchorDate != millis(f.start) ||
+            o.calendar != f.calendar.name
+        // A changed schedule restarts generation from today, so old dates are not re-created.
+        val generatedThrough = when {
+            o == null -> null
+            scheduleChanged -> millis(LocalDate.now(zone).minusDays(1)).coerceAtLeast(millis(f.start.minusDays(1)))
+            else -> o.generatedThrough
+        }
+        c.recurring.save(RecurringRuleEntity(
+            id = f.id, ownerId = o?.ownerId ?: "", name = name, templateJson = c.recurring.encode(template),
+            freq = f.freq.name, interval = interval, anchorDate = millis(f.start), calendar = f.calendar.name,
+            endDate = f.end?.let(::millis), remindDaysBefore = f.remindDays, generatedThrough = generatedThrough,
+            active = f.active, createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "",
+        ))
+        c.recurring.generateDue()
+        _form.update { it.copy(saved = true) }
+    }
+
+    fun delete() = viewModelScope.launch {
+        c.recurring.delete(_form.value.id)
+        _form.update { it.copy(saved = true) }
+    }
+
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { EditRecurringViewModel(container(), createSavedStateHandle()) } }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun EditRecurringScreen(onDone: () -> Unit, vm: EditRecurringViewModel = viewModel(factory = EditRecurringViewModel.Factory)) {
+    val f by vm.form.collectAsStateWithLifecycle()
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val d = LocalDisplay.current
+    var pickCategory by remember { mutableStateOf(false) }
+    var pickDate by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(f.saved) { if (f.saved) onDone() }
+    if (!f.loaded) return
+    val catById = categories.associateBy { it.id }
+
+    Scaffold(topBar = {
+        TopAppBar(
+            navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            title = { Text(if (f.isNew) "New recurring" else "Edit recurring") },
+            actions = {
+                if (!f.isNew) IconButton(onClick = vm::delete) { Icon(Icons.Filled.Delete, "Delete") }
+                TextButton(onClick = vm::save) { Text("Save", fontWeight = FontWeight.Bold) }
+            },
+        )
+    }) { inner ->
+        Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(f.name, { v -> vm.update { it.copy(name = v) } }, label = { Text("Name (e.g. Rent, Internet, EMI)") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                types.forEachIndexed { i, (t, l) ->
+                    SegmentedButton(selected = f.type == t, onClick = { vm.update { it.copy(type = t, categoryId = null) } },
+                        shape = SegmentedButtonDefaults.itemShape(i, types.size)) { Text(l) }
+                }
+            }
+            OutlinedTextField(f.amount, { v -> vm.update { it.copy(amount = v) } }, label = { Text("Amount") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            Text(if (f.type == TxnType.TRANSFER) "From" else "Account", style = MaterialTheme.typography.labelLarge)
+            AccountChips(accounts, f.accountId) { id -> vm.update { it.copy(accountId = id) } }
+            if (f.type == TxnType.TRANSFER) {
+                Text("To", style = MaterialTheme.typography.labelLarge)
+                AccountChips(accounts.filter { it.id != f.accountId }, f.toAccountId) { id -> vm.update { it.copy(toAccountId = id) } }
+            } else {
+                Text("Category", style = MaterialTheme.typography.labelLarge)
+                CategoryField(f.categoryId?.let { catById[it] }, catById) { pickCategory = true }
+            }
+
+            Text("Repeats", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Frequency.MONTHLY to "Monthly", Frequency.WEEKLY to "Weekly", Frequency.YEARLY to "Yearly", Frequency.DAILY to "Days")
+                    .forEach { (fr, l) -> FilterChip(f.freq == fr, { vm.update { it.copy(freq = fr) } }, label = { Text(l) }) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Every ")
+                OutlinedTextField(f.interval, { v -> vm.update { it.copy(interval = v.filter(Char::isDigit).take(3)) } }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(80.dp))
+                Text(" " + when (f.freq) { Frequency.WEEKLY -> "week(s)"; Frequency.YEARLY -> "year(s)"; Frequency.MONTHLY -> "month(s)"; else -> "day(s)" })
+            }
+            if (f.freq == Frequency.MONTHLY || f.freq == Frequency.YEARLY) {
+                val cals = listOf(CalendarMode.BS to "BS months", CalendarMode.AD to "AD months")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    cals.forEachIndexed { i, (m, l) ->
+                        SegmentedButton(selected = f.calendar == m, onClick = { vm.update { it.copy(calendar = m) } },
+                            shape = SegmentedButtonDefaults.itemShape(i, cals.size)) { Text(l) }
+                    }
+                }
+                Text(if (f.calendar == CalendarMode.BS) "Follows Nepali months: rent due on 1 Poush, 1 Magh…" else "Follows English months: 15 Jan, 15 Feb…",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DateRow("First payment", d.date(f.start)) { pickDate = "start" }
+            DateRow("Ends", f.end?.let { d.date(it) } ?: "Never") { pickDate = "end" }
+            if (f.end != null) TextButton(onClick = { vm.update { it.copy(end = null) } }) { Text("Remove end date") }
+
+            Text("Show as due", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "On the day", 1 to "1 day before", 3 to "3 days before", 7 to "1 week before").forEach { (n, l) ->
+                    FilterChip(f.remindDays == n, { vm.update { it.copy(remindDays = n) } }, label = { Text(l) })
+                }
+            }
+            if (!f.isNew) ListItem(headlineContent = { Text("Active") },
+                trailingContent = { Switch(f.active, { v -> vm.update { it.copy(active = v) } }) })
+            Text("Nothing is posted automatically: each payment appears as Due on Home, where you Post or Skip it.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            f.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (pickCategory) CategoryPickerSheet(
+        categories = categories.filter { it.type == (if (f.type == TxnType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE) && !it.archived },
+        onDismiss = { pickCategory = false },
+        onPick = { id -> vm.update { it.copy(categoryId = id) }; pickCategory = false },
+    )
+    pickDate?.let { which ->
+        KDatePickerDialog(if (which == "start") f.start else (f.end ?: f.start), onDismiss = { pickDate = null }) { date ->
+            vm.update { if (which == "start") it.copy(start = date) else it.copy(end = date) }
+            pickDate = null
+        }
+    }
+}
+
+@Composable
+private fun DateRow(label: String, value: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.CalendarMonth, null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
