@@ -364,6 +364,7 @@ class LoanDetailViewModel(private val c: AppContainer, handle: SavedStateHandle)
 fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (String) -> Unit, vm: LoanDetailViewModel = viewModel(factory = LoanDetailViewModel.Factory)) {
     val v by vm.view.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
+    var showAll by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val loan = v ?: return
     val ccy = d.currency(loan.currency)
     val lent = loan.direction == LoanDirection.LENT
@@ -412,7 +413,9 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
                         Text(h, Modifier.weight(if (i == 0) 0.5f else if (i == 1) 1.4f else 1f), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     } }
                 }
-                items(s.plan, key = { "i" + it.no }) { ins ->
+                // Paid rows, then the next 6: a 10-year loan is 120 rows, too many to scroll past by default.
+                val shown = if (showAll) s.plan else s.plan.filter { it.no <= s.installmentsCovered + 6 }
+                items(shown, key = { "i" + it.no }) { ins ->
                     val done = ins.no <= s.installmentsCovered
                     val color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                     Row(Modifier.padding(vertical = 2.dp)) {
@@ -423,6 +426,11 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
                                 Text((if (i == 0 && done) "✓" else "") + t, Modifier.weight(if (i == 0) 0.5f else if (i == 1) 1.4f else 1f),
                                     style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1)
                             }
+                    }
+                }
+                if (s.plan.size > shown.size || showAll) item {
+                    androidx.compose.material3.TextButton(onClick = { showAll = !showAll }) {
+                        Text(if (showAll) "Show less" else "Show all ${s.plan.size} instalments (ends ${d.date(s.plan.last().dueDate)})")
                     }
                 }
             }

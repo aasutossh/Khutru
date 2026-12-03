@@ -302,3 +302,16 @@ interface AttachmentDao {
     @Query("SELECT * FROM attachment WHERE deleted = 0 AND remotePath IS NULL") suspend fun pendingUpload(): List<AttachmentEntity>
     @Upsert suspend fun upsert(attachment: AttachmentEntity)
 }
+
+/** Removes the sample household (ids start with "sample-"); soft deletes, so sync removes them too. */
+@Dao
+interface SampleDao {
+    @Query("UPDATE txn SET deleted = 1, dirty = 1, updatedAt = :now WHERE deleted = 0 AND (sourceRef LIKE :ref || '%' OR accountId IN (:accounts) OR toAccountId IN (:accounts))")
+    suspend fun removeTxns(ref: String, accounts: List<String>, now: Long)
+    @Query("UPDATE account SET deleted = 1, dirty = 1, updatedAt = :now WHERE id IN (:ids)")
+    suspend fun removeAccounts(ids: List<String>, now: Long)
+    @Query("UPDATE loan SET deleted = 1, dirty = 1, updatedAt = :now WHERE id LIKE 'sample-%'") suspend fun removeLoans(now: Long)
+    @Query("UPDATE recurring_rule SET deleted = 1, dirty = 1, updatedAt = :now WHERE id LIKE 'sample-%'") suspend fun removeRules(now: Long)
+    @Query("UPDATE budget SET deleted = 1, dirty = 1, updatedAt = :now WHERE id LIKE 'sample-%'") suspend fun removeBudgets(now: Long)
+    @Query("UPDATE person SET deleted = 1, dirty = 1, updatedAt = :now WHERE id LIKE 'sample-%'") suspend fun removePeople(now: Long)
+}

@@ -1,5 +1,18 @@
 package app.khutru.ui.reports
 
+import app.khutru.core.calendar.toBsDate
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.EventRepeat
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +78,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-data class ForecastUi(val result: ForecastResult? = null, val currency: String = "NPR", val horizon: Int = 30, val includeLoans: Boolean = true, val liquidCount: Int = 0)
+data class ForecastUi(val result: ForecastResult? = null, val currency: String = "NPR", val horizon: Int = 30, val includeLoans: Boolean = true,
+    val liquidCount: Int = 0, val salarySet: Boolean = false)
 
 class ForecastViewModel(c: AppContainer) : ViewModel() {
     private val zone = ZoneId.systemDefault()
@@ -74,10 +88,12 @@ class ForecastViewModel(c: AppContainer) : ViewModel() {
     private fun Long.day(): LocalDate = Instant.ofEpochMilli(this).atZone(zone).toLocalDate()
 
     private val sources = combine(c.accounts.accounts, c.accounts.balances, c.txns.due, c.recurring.rules, c.loans.views) { a, b, d, r, l -> Sources(a, b, d, r, l) }
+        .combine(c.salary.profile) { s, p -> s.copy(salary = p) }
 
     private data class Sources(
         val accounts: List<AccountEntity>, val balances: List<app.khutru.data.db.AccountBalance>, val due: List<app.khutru.data.db.TxnWithLines>,
         val rules: List<app.khutru.data.db.RecurringRuleEntity>, val loans: List<app.khutru.data.LoanView>,
+        val salary: app.khutru.data.SalaryProfile? = null,
     )
 
     val ui: StateFlow<ForecastUi> = combine(sources, c.settings.display, horizon, includeLoans) { s, disp, h, withLoans ->
@@ -118,8 +134,14 @@ class ForecastViewModel(c: AppContainer) : ViewModel() {
         if (withLoans) s.loans.filter { !it.loan.closed && it.currency == home }.forEach { v ->
             val st = v.state ?: return@forEach
             val sign = if (v.direction == LoanDirection.LENT) 1 else -1
-            st.plan.filter { it.no > st.installmentsCovered && !it.dueDate.isAfter(end) }.forEachIndexed { i, ins ->
-                val amount = if (i == 0) st.nextDueAmount.takeIf { it > 0 } ?: ins.emi else ins.emi
+            val open = st.plan.filter { it.no > st.installmentsCovered && !it.dueDate.isAfter(end) }
+            // Missed instalments are one "overdue" line today, not a pile of separate EMIs.
+            // What is actually unpaid from past instalments (a short payment leaves only the gap, not a whole EMI).
+            val coming = open.filter { !it.dueDate.isBefore(today) }
+            if (st.arrears > 0) events += ForecastEvent(today, sign * st.arrears,
+                "${v.loan.counterparty}: overdue" + (if (st.overdue.size > 1) " (${st.overdue.size} EMIs)" else ""), ForecastSource.LOAN)
+            coming.forEachIndexed { i, ins ->
+                val amount = if (i == 0 && st.arrears == 0L) st.nextDueAmount.takeIf { it > 0 } ?: ins.emi else ins.emi
                 events += ForecastEvent(ins.dueDate, sign * amount, "EMI: ${v.loan.counterparty}", ForecastSource.LOAN)
             }
         }
@@ -132,23 +154,42 @@ class ForecastViewModel(c: AppContainer) : ViewModel() {
             }.getOrNull() ?: return@forEach
             events += ForecastEvent(due, -owed, "${card.name} bill", ForecastSource.CARD_BILL)
         }
-        ForecastUi(Forecast.project(start, today, h, events), home, h, withLoans, liquid.size)
+        // Salary: take-home (after SSF, CIT and tax) into the bank on each pay day not yet recorded.
+        val salaryCounted = s.salary?.let { it.gross > 0 && it.bankAccountId in liquidIds } == true
+        s.salary?.takeIf { salaryCounted }?.let { p ->
+            val net = runCatching { c.salary.split(p, preview = true).netTakeHome }.getOrNull() ?: return@let
+            var monthStart = if (p.payCalendar == "AD") today.withDayOfMonth(1) else today.toBsDate().withDayOfMonth(1).toLocalDate()
+            while (!monthStart.isAfter(end)) {
+                val pay = c.salary.payDate(p, monthStart)
+                if (!pay.isBefore(today) && !pay.isAfter(end) && !c.salary.alreadyRecorded(pay, p.payCalendar)) {
+                    events += ForecastEvent(pay, net - c.salary.taxFor(p, pay), "Salary (take-home)", ForecastSource.SALARY)
+                }
+                monthStart = if (p.payCalendar == "AD") monthStart.plusMonths(1)
+                    else monthStart.plusDays(monthStart.toBsDate().lengthOfMonth().toLong())
+            }
+        }
+        ForecastUi(Forecast.project(start, today, h, events), home, h, withLoans, liquid.size, salaryCounted)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForecastUi())
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { ForecastViewModel(container()) } } }
 }
 
+/** Forecasts are estimates: whole rupees read better than paisa. */
+private fun Long.rupees(): Long = Math.round(this / 100.0) * 100
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ForecastScreen(onBack: () -> Unit, vm: ForecastViewModel = viewModel(factory = ForecastViewModel.Factory)) {
+fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: ForecastViewModel = viewModel(factory = ForecastViewModel.Factory)) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val ccy = d.currency(ui.currency)
+    fun m(x: Long) = d.money(x.rupees(), ccy)
     Scaffold(topBar = {
         TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Cash-flow forecast") })
     }) { inner ->
         val r = ui.result ?: return@Scaffold
-        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val neg = r.firstNegative
+        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(30, 60, 90).forEach { h -> FilterChip(ui.horizon == h, { vm.horizon.value = h }, label = { Text("$h days") }) }
@@ -156,32 +197,70 @@ fun ForecastScreen(onBack: () -> Unit, vm: ForecastViewModel = viewModel(factory
                 }
             }
             item {
-                val neg = r.firstNegative
-                Card(colors = CardDefaults.cardColors(containerColor = if (neg != null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("In ${ui.horizon} days", style = MaterialTheme.typography.labelLarge)
-                        Text(d.money(r.end, ccy), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text("Now ${d.money(r.start, ccy)} · coming in ${d.money(r.totalIn, ccy)} · going out ${d.money(r.totalOut, ccy)}")
-                        Text("Lowest ${d.money(r.lowest.balance, ccy)} on ${d.date(r.lowest.date)}", fontWeight = FontWeight.SemiBold)
-                        if (neg != null) Text("Money runs short on ${d.date(neg.date)}.", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
-                        Text("Cash, bank and wallet accounts in ${ui.currency} (${ui.liquidCount}); locked savings excluded.", style = MaterialTheme.typography.bodySmall)
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column {
+                            Text("Expected on ${d.date(r.days.last().date)}", style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(m(r.end), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
+                                color = if (r.end < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        }
+                        Row(Modifier.fillMaxWidth()) {
+                            Stat("Now", m(r.start), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                            Stat("Coming in", (if (r.totalIn > 0) "+" else "") + m(r.totalIn), MoneyColors.income(), Modifier.weight(1f))
+                            Stat("Going out", (if (r.totalOut > 0) "−" else "") + m(r.totalOut), MoneyColors.expense(), Modifier.weight(1f))
+                        }
+                        BalanceLine(r, Modifier.fillMaxWidth().height(120.dp))
+                        Row(Modifier.fillMaxWidth()) {
+                            Text(d.shortDate(r.days.first().date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.weight(1f))
+                            Text(d.shortDate(r.days.last().date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val (bg, fg) = if (neg != null) MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+                        Row(Modifier.fillMaxWidth().background(bg, RoundedCornerShape(12.dp)).padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Icon(if (neg != null) Icons.Filled.Warning else Icons.Filled.CheckCircle, null, tint = fg)
+                            Text(
+                                if (neg != null) "Runs short on ${d.date(neg.date)}. Lowest point ${m(r.lowest.balance)} on ${d.date(r.lowest.date)}."
+                                else "Never goes below ${m(r.lowest.balance)} (on ${d.date(r.lowest.date)}).",
+                                color = fg, style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 }
             }
-            item { BalanceLine(r) }
-            if (r.timeline.isEmpty()) item { Text("Nothing scheduled. Add recurring payments, loans or card due days to see what is coming.") }
-            items(r.timeline) { (e, after) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(e.label, maxLines = 1)
-                        Text(d.date(e.date) + " · " + when (e.source) {
-                            ForecastSource.DUE -> "due"; ForecastSource.RECURRING -> "recurring"; ForecastSource.LOAN -> "loan"; ForecastSource.CARD_BILL -> "card bill (full balance)"
-                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                        Text(d.money(e.amount, ccy), color = if (e.amount < 0) MoneyColors.expense() else MoneyColors.income())
-                        Text(d.money(after, ccy), style = MaterialTheme.typography.bodySmall,
+            item {
+                Text("Counts ${ui.liquidCount} cash, bank and wallet accounts in ${ui.currency}. Locked savings are left out; " +
+                    "card bills count the full balance on the due day." + (if (!ui.salarySet) " Payday isn't counted: set up Salary with a bank account." else ""),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (r.timeline.isEmpty()) item {
+                Text("Nothing scheduled. Add recurring payments, loans, salary or card due days to see what is coming.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            r.timeline.groupBy { it.first.date }.forEach { (date, evs) ->
+                item(key = date.toString()) {
+                    val after = evs.last().second
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+                        Text(if (date == r.days.first().date) "Today · " + d.date(date) else d.date(date), style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("Balance " + m(after), style = MaterialTheme.typography.labelMedium,
                             color = if (after < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                items(evs.size, key = { "$date-$it" }) { i ->
+                    val e = evs[i].first
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Icon(when (e.source) {
+                            ForecastSource.DUE -> Icons.Filled.Schedule; ForecastSource.RECURRING -> Icons.Filled.EventRepeat
+                            ForecastSource.LOAN -> Icons.Filled.Handshake; ForecastSource.CARD_BILL -> Icons.Filled.CreditCard
+                            ForecastSource.SALARY -> Icons.Filled.Work
+                        }, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Text(e.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text((if (e.amount < 0) "−" else "+") + m(kotlin.math.abs(e.amount)),
+                            color = if (e.amount < 0) MoneyColors.expense() else MoneyColors.income(), fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -190,20 +269,32 @@ fun ForecastScreen(onBack: () -> Unit, vm: ForecastViewModel = viewModel(factory
 }
 
 @Composable
-private fun BalanceLine(r: ForecastResult) {
+private fun Stat(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
+    }
+}
+
+@Composable
+private fun BalanceLine(r: ForecastResult, modifier: Modifier) {
     val line = MaterialTheme.colorScheme.primary
-    val zero = MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+    val fill = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+    val zero = MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
     val values = r.days.map { it.balance } + 0L
     val min = values.min(); val max = values.max().takeIf { it != min } ?: (min + 1)
-    Canvas(Modifier.fillMaxWidth().height(140.dp)) {
+    Canvas(modifier) {
         fun x(i: Int) = if (r.days.size <= 1) 0f else size.width * i / (r.days.size - 1)
         fun y(v: Long) = size.height - size.height * (v - min).toFloat() / (max - min)
-        if (min < 0) drawLine(zero, Offset(0f, y(0)), Offset(size.width, y(0)), 1.dp.toPx())
         val p = Path()
         r.days.forEachIndexed { i, day ->
             // Step line: balance holds until the next event.
             if (i == 0) p.moveTo(x(i), y(day.balance)) else { p.lineTo(x(i), y(r.days[i - 1].balance)); p.lineTo(x(i), y(day.balance)) }
         }
+        val area = Path().apply { addPath(p); lineTo(size.width, y(min)); lineTo(0f, y(min)); close() }
+        drawPath(area, fill)
+        if (min < 0) drawLine(zero, Offset(0f, y(0)), Offset(size.width, y(0)), 1.5.dp.toPx(),
+            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
         drawPath(p, line, style = Stroke(2.5.dp.toPx()))
     }
 }

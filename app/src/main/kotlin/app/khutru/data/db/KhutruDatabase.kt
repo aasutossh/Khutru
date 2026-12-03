@@ -35,6 +35,7 @@ abstract class KhutruDatabase : RoomDatabase() {
     abstract fun inbox(): InboxDao
     abstract fun audit(): AuditDao
     abstract fun attachments(): AttachmentDao
+    abstract fun sample(): SampleDao
 
     companion object {
         fun build(context: Context): KhutruDatabase =

@@ -128,6 +128,12 @@ fun AppearanceScreen(onBack: () -> Unit) {
             Text("Today: " + d.date(LocalDate.now()) + "  ·  " + d.altDate(LocalDate.now()),
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            app.khutru.ui.accounts.CurrencyField(disp.homeCurrency, "Home currency", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { code ->
+                scope.launch { settings.setHomeCurrency(code) }
+            }
+            Text("Totals, budgets and reports count accounts in this currency.",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             ListItem(
                 headlineContent = { Text("Nepali month names") },
                 supportingContent = { Text("साउन instead of Shrawan") },

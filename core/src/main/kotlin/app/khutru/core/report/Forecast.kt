@@ -2,7 +2,7 @@ package app.khutru.core.report
 
 import java.time.LocalDate
 
-enum class ForecastSource { DUE, RECURRING, LOAN, CARD_BILL }
+enum class ForecastSource { DUE, RECURRING, LOAN, CARD_BILL, SALARY }
 
 /** A future money movement for the liquid accounts. [amount] is signed minor units (negative = money out). */
 data class ForecastEvent(val date: LocalDate, val amount: Long, val label: String, val source: ForecastSource)

@@ -22,6 +22,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -113,7 +115,12 @@ fun HomeScreen(
                     colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    Text("$inboxCount bank SMS to review", Modifier.padding(16.dp), style = MaterialTheme.typography.titleSmall)
+                    androidx.compose.foundation.layout.Row(Modifier.padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Icon(androidx.compose.material.icons.Icons.Filled.Sms, null)
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+                        Text("$inboxCount bank SMS to review", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    }
                 }
             }
 

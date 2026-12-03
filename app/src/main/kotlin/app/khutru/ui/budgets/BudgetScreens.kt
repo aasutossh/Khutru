@@ -125,8 +125,8 @@ fun BudgetCardView(card: BudgetCard, onClick: () -> Unit) {
                 BudgetStatus.OVER -> "Over by " + d.money(-p.remaining)
                 BudgetStatus.NOT_STARTED -> "Starts " + d.shortDate(p.range.start)
                 BudgetStatus.ENDED -> "Ended · " + d.money(p.remaining) + " left unspent"
-                BudgetStatus.AT_RISK -> d.money(p.remaining) + " left · on pace for " + d.money(p.projected, compact = true)
-                BudgetStatus.ON_TRACK -> d.money(p.remaining) + " left · " + d.money(p.dailyAllowance, compact = true) + "/day for ${p.daysLeft} days"
+                BudgetStatus.AT_RISK -> d.money(p.remaining) + " left · on pace for " + d.money(Math.round(p.projected / 100.0) * 100, compact = true)
+                BudgetStatus.ON_TRACK -> d.money(p.remaining) + " left · " + d.money(p.dailyAllowance / 100 * 100) + " a day for ${p.daysLeft} days"
             }
             Text(line, style = MaterialTheme.typography.bodyMedium, color = if (p.status == BudgetStatus.OVER) MoneyColors.expense() else MaterialTheme.colorScheme.onSurfaceVariant)
             Text(d.shortDate(p.range.start) + " – " + d.shortDate(p.range.endInclusive), style = MaterialTheme.typography.labelSmall,

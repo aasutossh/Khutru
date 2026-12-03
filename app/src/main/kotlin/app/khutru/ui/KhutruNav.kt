@@ -191,7 +191,7 @@ fun KhutruNav(
                 )
             }
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }
-            composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding) }
+            composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }) }
             composable(Routes.MORE) { MoreScreen(onNavigate = { nav.navigate(it) }, contentPadding = tabPadding) }
             composable(
                 Routes.EDIT_TXN,

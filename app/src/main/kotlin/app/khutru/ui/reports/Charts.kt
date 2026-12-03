@@ -1,5 +1,6 @@
 package app.khutru.ui.reports
 
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -132,8 +133,17 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>) 
     val firstSunday = start.minusDays((start.dayOfWeek.value % 7).toLong())
     val weeks = (ChronoUnit.DAYS.between(firstSunday, end).toInt() / 7) + 1
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Canvas(Modifier.fillMaxWidth().height((7 * 16).dp)) {
-            val cell = minOf(size.width / weeks, size.height / 7)
+        // Up to ~2 months: a calendar (weeks as rows, Sunday to Saturday across), big enough to read.
+        // Longer ranges: weeks as columns, like a contribution graph.
+        val calendar = weeks <= 10
+        if (calendar) Row(Modifier.fillMaxWidth()) {
+            listOf("S", "M", "T", "W", "T", "F", "S").forEach {
+                Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        Canvas(if (calendar) Modifier.fillMaxWidth().aspectRatio(7f / weeks) else Modifier.fillMaxWidth().height((7 * 16).dp)) {
+            val cell = if (calendar) size.width / 7 else minOf(size.width / weeks, size.height / 7)
             for (w in 0 until weeks) for (r in 0 until 7) {
                 val date = firstSunday.plusDays((w * 7 + r).toLong())
                 if (date.isBefore(start) || date.isAfter(end)) continue
@@ -145,7 +155,9 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>) 
                     v <= cuts[2] -> base.copy(alpha = 0.7f)
                     else -> base
                 }
-                drawRoundRect(color, Offset(w * cell + 1, r * cell + 1), Size(cell - 2, cell - 2), CornerRadius(3f))
+                val (x, y) = if (calendar) r * cell to w * cell else w * cell to r * cell
+                val gap = if (calendar) 3.dp.toPx() else 1f
+                drawRoundRect(color, Offset(x + gap, y + gap), Size(cell - 2 * gap, cell - 2 * gap), CornerRadius(if (calendar) 6.dp.toPx() else 3f))
             }
         }
         val top = daily.maxByOrNull { it.value }

@@ -121,7 +121,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             otherCurrencies = rows.filter { it.account.currency != home }.groupBy { it.account.currency }
                 .map { (ccy, list) -> ccy to list.sumOf { it.balance } },
             due = due,
-            recent = recent.take(15),
+            recent = recent.take(8),
             categories = cats.associateBy { it.id },
             accountNames = accounts.associate { it.id to it.name },
             accountCurrency = accounts.associate { it.id to it.currency },

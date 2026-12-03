@@ -222,7 +222,11 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     s.type == TxnType.TRANSFER -> "From"
                     else -> "Account"
                 })
-                AccountChips(active, s.accountId, onPick = vm::setAccount)
+                // Spending and income happen in everyday accounts: loan and locked accounts (SSF, FD) only clutter the
+                // choice there; they stay available for transfers, and an entry already in one keeps showing it.
+                val everyday = if (loanMode == null && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME))
+                    active.filter { (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == s.accountId } else active
+                AccountChips(everyday, s.accountId, onPick = vm::setAccount)
                 if (s.type == TxnType.TRANSFER && loanMode == null) {
                     Label("To")
                     AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)

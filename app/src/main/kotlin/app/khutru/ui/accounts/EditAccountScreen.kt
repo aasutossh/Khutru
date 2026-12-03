@@ -247,11 +247,11 @@ private fun InstitutionField(value: String, onChange: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CurrencyField(value: String, onChange: (String) -> Unit) {
+internal fun CurrencyField(value: String, label: String = "Currency", modifier: Modifier = Modifier, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = modifier) {
         val c = Currencies.find(value)
-        OutlinedTextField("${c?.code ?: value} — ${c?.name ?: ""}", {}, readOnly = true, label = { Text("Currency") },
+        OutlinedTextField("${c?.code ?: value} — ${c?.name ?: ""}", {}, readOnly = true, label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable))
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {

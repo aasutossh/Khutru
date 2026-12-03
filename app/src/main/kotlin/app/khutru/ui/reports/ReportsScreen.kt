@@ -1,5 +1,7 @@
 package app.khutru.ui.reports
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -91,6 +93,15 @@ data class ReportsState(
     val totals: FlowTotals = FlowTotals(0, 0, 0),
     val previous: FlowTotals = FlowTotals(0, 0, 0),
     val lastYear: FlowTotals = FlowTotals(0, 0, 0),
+    /** Days elapsed when the period is still running: comparisons then use the same number of days. */
+    val toDateDays: Int? = null,
+    /** Top-level categories that moved most against the previous period (same days), largest change first. */
+    val movers: List<Mover> = emptyList(),
+    /** Top categories month by month over the last 6 months (or the chosen range when longer). */
+    val trend: app.khutru.core.report.Trend? = null,
+    val largest: List<app.khutru.core.report.Entry> = emptyList(),
+    /** For ranges of about three months or more. */
+    val year: app.khutru.core.report.YearSummary? = null,
     val flow: List<FlowBucket> = emptyList(),
     val expenseSlices: List<Slice> = emptyList(),
     val incomeSlices: List<Slice> = emptyList(),
@@ -156,10 +167,26 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             range.days <= 800 -> PeriodType.MONTH
             else -> PeriodType.YEAR
         }
+        // A running period is compared with the same number of days of the earlier one, not the whole of it.
+        val elapsed = if (!today.isBefore(range.start) && today.isBefore(range.endInclusive)) (java.time.temporal.ChronoUnit.DAYS.between(range.start, today) + 1).toInt() else null
+        fun toDate(p: DateRange) = if (elapsed == null) p else DateRange(p.start, minOf(p.endInclusive, p.start.plusDays(elapsed - 1L)))
+        val prevRange = toDate(periods.previousPeriod(range))
+        val nowRange = toDate(range)
+        val before = r.categoryBreakdown(prevRange, income = false, parentId = null).associateBy { it.categoryId }
+        val now = r.categoryBreakdown(nowRange, income = false, parentId = null).associateBy { it.categoryId }
+        val movers = (before.keys + now.keys).map { k -> Mover(k, (now[k] ?: before[k])!!.name, now[k]?.amount ?: 0, before[k]?.amount ?: 0) }
+            .filter { kotlin.math.abs(it.change) >= 50_00 && it.name != "Other" }.sortedByDescending { kotlin.math.abs(it.change) }.take(5)
+        val monthNow = periods.periodContaining(range.endInclusive, PeriodType.MONTH)
+        var trendStart = monthNow; repeat(5) { trendStart = periods.previous(trendStart) }
+        val trendRange = if (range.days >= 150) range else DateRange(trendStart.start, minOf(range.endInclusive, today))
+        val summary = r.yearSummary(range)
         val worthRange = if (range.days < 90) DateRange(periods.resolve(RangePreset.THIS_MONTH, today).start.minusMonths(11), range.endInclusive) else range
         ReportsState(
             ready = true, range = range, bucket = bucket,
-            totals = r.totals(range), previous = r.totals(periods.previousPeriod(range)), lastYear = r.totals(periods.samePeriodLastYear(range)),
+            totals = r.totals(range), previous = r.totals(prevRange), lastYear = r.totals(toDate(periods.samePeriodLastYear(range))),
+            toDateDays = elapsed, movers = movers,
+            trend = r.categoryTrend(trendRange, PeriodType.MONTH, topN = 5).takeIf { it.periods.size >= 2 && it.series.isNotEmpty() },
+            largest = summary.largestExpenses, year = summary.takeIf { range.days >= 85 },
             flow = r.incomeExpense(range, bucket),
             expenseSlices = r.categoryBreakdown(range, income = false, parentId = inp.drill?.first),
             incomeSlices = r.categoryBreakdown(range, income = true),
@@ -204,7 +231,7 @@ fun exportTables(s: ReportsState, d: Display): List<ReportTable> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
+fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {}, vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val choice by vm.choice.collectAsStateWithLifecycle()
     val custom by vm.custom.collectAsStateWithLifecycle()
@@ -249,6 +276,23 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = viewMode
                 }
             }
             item { CategorySection(s, onDrill = vm::drillInto, onUp = vm::drillUp) }
+            if (s.movers.isNotEmpty() && s.drillParent == null) item {
+                Section("Biggest changes") {
+                    Text(s.toDateDays?.let { "First $it days, against the same days of the previous period" } ?: "Against the previous period",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    s.movers.forEach { m ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(m.name, maxLines = 1)
+                                Text(d.money(m.before) + " → " + d.money(m.now), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text((if (m.change > 0) "▲ " else "▼ ") + d.money(kotlin.math.abs(m.change)), fontWeight = FontWeight.SemiBold,
+                                color = if (m.change > 0) MoneyColors.expense() else MoneyColors.income())
+                        }
+                    }
+                }
+            }
             if (s.personFilter != null) item {
                 Text("Showing expenses spent by " + (s.personNames[s.personFilter] ?: "nobody set") + ". Net worth and income need Everyone.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -264,6 +308,22 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = viewMode
                         Text("Solid: net worth · dashed: without locked savings", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+            s.trend?.let { t -> if (s.personFilter == null) item { TrendSection(t) } }
+            s.year?.takeIf { it.averageMonthlyExpense > 0 }?.let { y -> item {
+                Section("Months in this range") {
+                    Text("Average spending " + d.money(y.averageMonthlyExpense / 100 * 100) + " a month")
+                    y.bestMonth?.let { Text("Best month: " + d.month(it.period.start) + " · saved " + d.money(it.net), style = MaterialTheme.typography.bodyMedium) }
+                    y.worstMonth?.takeIf { it != y.bestMonth }?.let {
+                        Text("Hardest month: " + d.month(it.period.start) + " · " + (if (it.net < 0) "overspent " + d.money(-it.net) else "saved " + d.money(it.net)),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            } }
+            if (s.largest.isNotEmpty()) item {
+                Section("Largest expenses") {
+                    s.largest.forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { onOpenTxn(e.id) } }
                 }
             }
             if (range.days <= 400) item { Section("Daily spending") { SpendHeatmap(range.start, range.endInclusive, s.daily) } }
@@ -295,10 +355,18 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = viewMode
             s.quality?.let { q ->
                 if (q.uncategorised.isNotEmpty() || q.possibleDuplicates.isNotEmpty() || q.skippedOtherCurrency > 0) item {
                     Section("Data check") {
-                        if (q.uncategorised.isNotEmpty()) Text("${q.uncategorised.size} entries without a category")
-                        if (q.possibleDuplicates.isNotEmpty()) Text("${q.possibleDuplicates.size} possible duplicates (same amount, account and day)")
+                        if (q.uncategorised.isNotEmpty()) {
+                            Text("${q.uncategorised.size} without a category", fontWeight = FontWeight.SemiBold)
+                            q.uncategorised.take(5).forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { onOpenTxn(e.id) } }
+                        }
+                        if (q.possibleDuplicates.isNotEmpty()) {
+                            Text("${q.possibleDuplicates.size} possible duplicates (same amount, account and day)", fontWeight = FontWeight.SemiBold)
+                            q.possibleDuplicates.take(5).forEach { p ->
+                                CheckRow(p.a.title.ifBlank { "No title" } + " ×2", d.date(p.a.date), d.money(p.a.amount)) { onOpenTxn(p.b.id) }
+                            }
+                        }
                         if (q.skippedOtherCurrency > 0) Text("${q.skippedOtherCurrency} entries in other currencies are not included")
-                        Text("Export \"Data check\" for the list.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Tap an entry to fix it. Export \"Data check\" for the full list.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -334,8 +402,9 @@ private fun SummarySection(s: ReportsState) {
             Metric("Net", d.money(s.totals.net, compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
         }
         s.totals.savingsRate?.let { Text("Saved %.0f%% of income".format(it * 100), style = MaterialTheme.typography.bodyMedium) }
-        Text("Expense vs previous period: " + change(s.totals.expense, s.previous.expense) +
-            " · vs same period last year: " + change(s.totals.expense, s.lastYear.expense),
+        val so = s.toDateDays?.let { "first $it days" } ?: "period"
+        Text("Spending vs the previous $so: " + change(s.totals.expense, s.previous.expense) +
+            (if (s.lastYear.expense > 0) " · vs a year ago: " + change(s.totals.expense, s.lastYear.expense) else ""),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.totals.adjustments != 0L) Text("Balance corrections: " + d.money(s.totals.adjustments) + " (not counted as income or expense)",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -344,7 +413,7 @@ private fun SummarySection(s: ReportsState) {
 
 private fun change(now: Long, before: Long): String = when {
     before == 0L && now == 0L -> "no change"
-    before == 0L -> "new"
+    before == 0L -> "nothing before"
     else -> "%+.0f%%".format((now - before) * 100.0 / before)
 }
 
@@ -424,3 +493,48 @@ private fun ExportDialog(tables: List<ReportTable>, onDismiss: () -> Unit) {
     )
 }
 
+
+/** A category's spending now and in the comparison period. */
+data class Mover(val categoryId: String?, val name: String, val now: Long, val before: Long) { val change: Long get() = now - before }
+
+@Composable
+private fun CheckRow(title: String, date: String, amount: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, maxLines = 1)
+            Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(amount)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Each top category's monthly spending as small bars on one shared scale, with its monthly average. */
+@Composable
+private fun TrendSection(t: app.khutru.core.report.Trend) {
+    val d = LocalDisplay.current
+    Section("Category trend") {
+        Text(d.month(t.periods.first().start) + " – " + d.month(t.periods.last().start) + " · bars are months, oldest first",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val max = t.series.maxOf { it.values.maxOrNull() ?: 0 }.coerceAtLeast(1)
+        val bar = MaterialTheme.colorScheme.primary
+        val last = MaterialTheme.colorScheme.tertiary
+        t.series.forEach { s ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(s.name, maxLines = 1)
+                    Text("avg " + d.money(s.average / 100 * 100, compact = true) + " · last " + d.money(s.values.last() / 100 * 100, compact = true),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.foundation.Canvas(Modifier.width(120.dp).height(32.dp)) {
+                    val n = s.values.size; val gap = 3.dp.toPx(); val w = (size.width - gap * (n - 1)) / n
+                    s.values.forEachIndexed { i, v ->
+                        val h = size.height * v / max
+                        drawRect(if (i == n - 1) last else bar, androidx.compose.ui.geometry.Offset(i * (w + gap), size.height - h),
+                            androidx.compose.ui.geometry.Size(w, h))
+                    }
+                }
+            }
+        }
+    }
+}
