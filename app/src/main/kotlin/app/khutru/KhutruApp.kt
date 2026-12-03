@@ -3,6 +3,7 @@ package app.khutru
 import android.app.Application
 import app.khutru.capture.CaptureRepository
 import app.khutru.data.AccountRepository
+import app.khutru.data.BudgetRepository
 import app.khutru.data.CategoryRepository
 import app.khutru.data.RecurringRepository
 import app.khutru.data.Session
@@ -41,4 +42,5 @@ class AppContainer(app: Application) {
     val txns = TxnRepository(db, session)
     val capture = CaptureRepository(db)
     val recurring = RecurringRepository(db, session, txns)
+    val budgets = BudgetRepository(db, session, settings)
 }

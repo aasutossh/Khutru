@@ -25,6 +25,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.khutru.ui.accounts.AccountDetailScreen
 import app.khutru.ui.accounts.EditAccountScreen
+import app.khutru.ui.budgets.BudgetsScreen
+import app.khutru.ui.budgets.EditBudgetScreen
 import app.khutru.ui.capture.InboxScreen
 import app.khutru.ui.home.HomeScreen
 import app.khutru.ui.recurring.EditRecurringScreen
@@ -44,6 +46,9 @@ object Routes {
     const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}&inboxId={inboxId}"
     const val INBOX = "inbox"
     const val RECURRING = "recurring"
+    const val BUDGETS = "budgets"
+    const val EDIT_BUDGET = "budget/edit?id={id}"
+    fun editBudget(id: String?) = "budget/edit" + (id?.let { "?id=$it" } ?: "")
     const val EDIT_RECURRING = "recurring/edit?id={id}"
     fun editRecurring(id: String?) = "recurring/edit" + (id?.let { "?id=$it" } ?: "")
     const val EDIT_ACCOUNT = "account/edit?id={id}"
@@ -104,6 +109,9 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
                     onSeeAllActivity = { nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } },
                     onTogglePrivacy = onTogglePrivacy,
                     contentPadding = inner,
+                    onOpenInbox = { nav.navigate(Routes.INBOX) },
+                    onOpenBudgets = { nav.navigate(Routes.BUDGETS) },
+                    onOpenBudget = { nav.navigate(Routes.editBudget(it)) },
                 )
             }
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = inner) }
@@ -129,6 +137,10 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
             }
             composable(Routes.INBOX) {
                 InboxScreen(onBack = { nav.popBackStack() }, onReview = { nav.navigate(Routes.editTxn(inboxId = it)) })
+            }
+            composable(Routes.BUDGETS) { BudgetsScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editBudget(it)) }) }
+            composable(Routes.EDIT_BUDGET, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                EditBudgetScreen(onDone = { nav.popBackStack() })
             }
             composable(Routes.RECURRING) {
                 RecurringListScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editRecurring(it)) })

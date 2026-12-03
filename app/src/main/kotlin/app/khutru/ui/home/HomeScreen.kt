@@ -59,9 +59,14 @@ fun HomeScreen(
     onSeeAllActivity: () -> Unit,
     onTogglePrivacy: () -> Unit,
     contentPadding: PaddingValues,
+    onOpenInbox: () -> Unit = {},
+    onOpenBudgets: () -> Unit = {},
+    onOpenBudget: (String) -> Unit = {},
     vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val budgets by vm.budgets.collectAsStateWithLifecycle()
+    val inboxCount by vm.inboxCount.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
 
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
@@ -77,6 +82,16 @@ fun HomeScreen(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
             item { SummaryCard(state) }
 
+            if (inboxCount > 0) item {
+                androidx.compose.material3.Card(
+                    onClick = onOpenInbox,
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text("$inboxCount bank SMS to review", Modifier.padding(16.dp), style = MaterialTheme.typography.titleSmall)
+                }
+            }
+
             if (state.due.isNotEmpty()) {
                 item { SectionHeader("Due (${state.due.size})") }
                 items(state.due, key = { "due-" + it.txn.id }) { t ->
@@ -86,6 +101,15 @@ fun HomeScreen(
                         amount = { AmountText(t.txn.amount, t.txn.type, d.currency(state.accountCurrency[t.txn.accountId])) },
                         onPost = { vm.post(t.txn.id) }, onSkip = { vm.skip(t.txn.id) }, onOpen = { onOpenTxn(t.txn.id) },
                     )
+                }
+            }
+
+            if (budgets.isNotEmpty()) {
+                item { SectionHeader("Budgets", action = { TextButton(onClick = onOpenBudgets) { Text("All") } }) }
+                items(budgets.filter { it.progress.status != app.khutru.core.budget.BudgetStatus.ENDED }.take(3), key = { "b-" + it.budget.id }) { b ->
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        app.khutru.ui.budgets.BudgetCardView(b) { onOpenBudget(b.budget.id) }
+                    }
                 }
             }
 

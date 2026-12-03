@@ -16,6 +16,7 @@ import app.khutru.ui.container
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -51,6 +52,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         c.accounts.accounts, c.accounts.balances, c.txns.due,
         c.txns.observeRange(null, recentFrom, Long.MAX_VALUE), c.categories.categories,
     ) { a, b, d, r, cats -> Inputs(a, b, d, r, cats) }
+
+    val budgets: StateFlow<List<app.khutru.data.BudgetCard>> = c.budgets.cards(c.categories.categories)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val inboxCount: StateFlow<Int> = c.capture.inbox.map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val state: StateFlow<HomeState> = combine(inputs, c.settings.display) { i, display ->
         val accounts = i.accounts; val balances = i.balances; val due = i.due; val recent = i.recent; val cats = i.cats

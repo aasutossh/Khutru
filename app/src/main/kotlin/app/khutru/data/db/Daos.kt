@@ -160,8 +160,19 @@ interface TxnDao {
 
 data class TitleCategory(val title: String, val categoryId: String?)
 
+/** One posted expense line, for budgets and reports. */
+data class LineSpend(val date: Long, val categoryId: String?, val amount: Long)
+
 @Dao
 interface BudgetDao {
+    @Query(
+        """SELECT t.date AS date, l.categoryId AS categoryId, l.amount AS amount
+           FROM txn_line l JOIN txn t ON t.id = l.txnId JOIN account a ON a.id = t.accountId
+           WHERE t.deleted = 0 AND l.deleted = 0 AND t.status = 'POSTED' AND t.type = 'EXPENSE'
+             AND a.currency = :currency AND a.excludeFromReports = 0 AND t.date BETWEEN :from AND :to"""
+    )
+    fun observeSpends(currency: String, from: Long, to: Long): Flow<List<LineSpend>>
+    @Query("SELECT * FROM budget WHERE id = :id") suspend fun get(id: String): BudgetEntity?
     @Query("SELECT * FROM budget WHERE deleted = 0 AND archived = 0") fun observeAll(): Flow<List<BudgetEntity>>
     @Query("SELECT * FROM budget_limit WHERE budgetId = :budgetId AND deleted = 0") suspend fun limits(budgetId: String): List<BudgetLimitEntity>
     @Upsert suspend fun upsert(budget: BudgetEntity)
