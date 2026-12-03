@@ -134,6 +134,8 @@ data class TxnEntity(
     val fxRateToHome: String? = null,
     /** Person who spent the money (optional, see [PersonEntity]). */
     val spentBy: String? = null,
+    /** With [recurringId]: the scheduled payment (epoch day) this entry pays, e.g. 1 Poush rent paid on 28 Mangsir. */
+    val occurrence: Long? = null,
     val createdAt: Long, val updatedAt: Long,
     val createdBy: String, val updatedBy: String,
     val deleted: Boolean = false, val dirty: Boolean = true,

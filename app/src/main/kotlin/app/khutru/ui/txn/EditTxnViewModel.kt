@@ -69,6 +69,9 @@ data class EditTxnUi(
     val interestExpr: String = "",
     /** Person who spent it (expenses only). */
     val spentBy: String? = null,
+    /** The recurring rule and scheduled payment this entry pays (e.g. rent for 1 Poush). */
+    val recurringId: String? = null,
+    val occurrence: LocalDate? = null,
     val error: String? = null,
     val saved: Boolean = false,
 )
@@ -80,6 +83,51 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private val payTo: String? = handle.get<String>("payTo")
     private val presetAmount: Long? = handle.get<String>("amount")?.toLongOrNull()
     private val presetLoan: String? = handle.get<String>("loanId")
+    private val presetRecurring: String? = handle.get<String>("recurringId")
+    private val presetOccurrence: LocalDate? = handle.get<String>("occurrence")?.toLongOrNull()?.let(LocalDate::ofEpochDay)
+    /** What the entry was linked to when opened, to know whether to relink on save. */
+    private var linkedAtOpen: Pair<String?, LocalDate?> = null to null
+
+    val recurringRules: StateFlow<List<app.khutru.data.db.RecurringRuleEntity>> =
+        c.recurring.rules.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Payments of [ruleId] this entry can pay: missing, due, the next few, and the one it already pays. */
+    suspend fun paymentsFor(ruleId: String): List<app.khutru.data.ScheduledPayment> {
+        val r = c.recurring.get(ruleId) ?: return emptyList()
+        val entries = c.recurring.entries(ruleId).first()
+        return runCatching { app.khutru.data.RecurringTimeline.build(c.recurring.ruleOf(r), r.id, entries, LocalDate.now(zone), zone, upcoming = 3) }
+            .getOrDefault(emptyList())
+            .filter { it.state != app.khutru.data.PaymentState.PAID && it.state != app.khutru.data.PaymentState.SKIPPED || it.entry?.id == _ui.value.id }
+            .reversed()
+    }
+
+    /** Links this entry to a scheduled payment; a new, empty entry is filled from the rule. */
+    fun setRecurring(ruleId: String?, occurrence: LocalDate?) = viewModelScope.launch {
+        _ui.update { it.copy(recurringId = ruleId, occurrence = occurrence.takeIf { ruleId != null }) }
+        val r = ruleId?.let { c.recurring.get(it) } ?: return@launch
+        val s = _ui.value
+        if (s.isNew && s.expr.isBlank()) fillFromRule(r, occurrence)
+    }
+
+    private fun fillFromRule(r: app.khutru.data.db.RecurringRuleEntity, occurrence: LocalDate?) {
+        val t = c.recurring.template(r) ?: return
+        val ccy = currencyOf(t.accountId)
+        fun fmt(minor: Long) = minor.toMajorUnits(ccy).stripTrailingZeros().toPlainString()
+        val today = LocalDate.now(zone)
+        _ui.update {
+            it.copy(
+                type = t.type, accountId = t.accountId, toAccountId = t.toAccountId, expr = fmt(t.amount),
+                toExpr = t.toAmount?.let(::fmt) ?: "", title = t.title.ifBlank { r.name }, note = t.note ?: "",
+                categoryId = t.lines.singleOrNull()?.categoryId,
+                split = t.lines.size > 1,
+                lines = if (t.lines.size > 1) t.lines.map { l -> SplitLineUi(app.khutru.data.newId(), l.categoryId, fmt(l.amount), l.note ?: "") } else emptyList(),
+                // A past payment recorded now is dated on its day; paying ahead is dated today.
+                date = occurrence?.takeIf { d -> d.isBefore(today) } ?: today,
+                recurringId = r.id, occurrence = occurrence,
+            )
+        }
+        if (t.type == TxnType.EXPENSE && !spentByTouched) t.lines.singleOrNull()?.categoryId?.let { id -> _ui.update { it.copy(spentBy = defaultPersonFor(id)) } }
+    }
     private val zone = ZoneId.systemDefault()
 
     private val _ui = MutableStateFlow(EditTxnUi())
@@ -136,6 +184,11 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                         expr = presetAmount?.takeIf { a -> a > 0 }?.toMajorUnits(card?.currency?.let { Currencies.find(it) } ?: Currencies.NPR)?.stripTrailingZeros()?.toPlainString() ?: "",
                         title = card?.let { c -> "${c.name} bill" } ?: "")
                 }
+            } else if (existing == null && presetRecurring != null) {
+                // "Pay" / "Pay early" / "Add payment" from a recurring rule.
+                _ui.update { it.copy(accountId = accs.firstOrNull()?.id) }
+                c.recurring.get(presetRecurring)?.let { fillFromRule(it, presetOccurrence) }
+                _ui.update { it.copy(loaded = true) }
             } else if (existing == null && presetLoan != null) {
                 // "Pay EMI" from a loan page: open on the loan payment, filled in.
                 _ui.update { it.copy(accountId = accs.firstOrNull()?.id, loanMode = LoanMode.REPAY) }
@@ -156,10 +209,12 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                     accountId = t.accountId, toAccountId = t.toAccountId,
                     categoryId = live.singleOrNull()?.categoryId,
                     title = t.title, note = t.note ?: "", spentBy = t.spentBy,
+                    recurringId = t.recurringId, occurrence = t.occurrence?.let(LocalDate::ofEpochDay),
                     date = java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate(),
                     split = live.size > 1,
                     lines = if (live.size > 1) live.map { SplitLineUi(it.id, it.categoryId, fmt(it.amount), it.note ?: "") } else emptyList(),
                 )
+                linkedAtOpen = t.recurringId to t.occurrence?.let(LocalDate::ofEpochDay)
             }
         }
     }
@@ -302,6 +357,8 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 source = if (inboxId != null) app.khutru.data.db.TxnSource.SMS else app.khutru.data.db.TxnSource.MANUAL,
                 sourceRef = inboxId,
             ))
+            if (s.recurringId to s.occurrence != linkedAtOpen)
+                c.txns.linkRecurring(s.id, s.recurringId, s.occurrence?.toEpochDay())
             if (inboxId != null && s.isNew) c.capture.markPosted(inboxId, s.id)
             _ui.update { it.copy(saved = true) }
         } catch (e: TxnValidationException) {

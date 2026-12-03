@@ -224,6 +224,16 @@ interface RecurringDao {
     @Query("SELECT * FROM recurring_rule WHERE deleted = 0 ORDER BY name") fun observeAll(): Flow<List<RecurringRuleEntity>>
     @Query("SELECT * FROM recurring_rule WHERE deleted = 0 AND active = 1") suspend fun active(): List<RecurringRuleEntity>
     @Query("SELECT * FROM recurring_rule WHERE id = :id") suspend fun get(id: String): RecurringRuleEntity?
+    /** Every entry linked to a rule (any status, not deleted). */
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND recurringId = :ruleId ORDER BY date")
+    fun observeEntries(ruleId: String): Flow<List<TxnEntity>>
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND recurringId IS NOT NULL")
+    fun observeAllLinked(): Flow<List<TxnEntity>>
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND recurringId = :ruleId AND occurrence = :occurrence LIMIT 1")
+    suspend fun entryFor(ruleId: String, occurrence: Long): TxnEntity?
+    /** Posted entries of [type] with no rule, in a date window: candidates for "this was an earlier payment". */
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' AND recurringId IS NULL AND type = :type AND date BETWEEN :from AND :to")
+    suspend fun unlinkedBetween(type: String, from: Long, to: Long): List<TxnWithLines>
     @Upsert suspend fun upsert(rule: RecurringRuleEntity)
 }
 

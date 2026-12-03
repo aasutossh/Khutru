@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.flowOn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,10 +114,22 @@ class RecurringListViewModel(private val c: AppContainer) : ViewModel() {
             .sortedWith(compareBy({ !it.first.rule.active }, { it.first.next }))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Per rule: missing payments and the next one to pay (a Due entry, or the next date to pay early). */
+    val status: StateFlow<Map<String, RuleStatus>> = combine(c.recurring.rules, c.recurring.allLinked) { rules, linked ->
+        val byRule = linked.groupBy { it.recurringId }
+        rules.associate { r ->
+            val t = c.recurring.timeline(r, byRule[r.id].orEmpty())
+            r.id to RuleStatus(t.count { it.state == app.khutru.data.PaymentState.MISSING },
+                t.firstOrNull { it.state == app.khutru.data.PaymentState.DUE || it.state == app.khutru.data.PaymentState.UPCOMING })
+        }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { RecurringListViewModel(container()) } }
     }
 }
+
+data class RuleStatus(val missing: Int, val next: app.khutru.data.ScheduledPayment?)
 
 fun describe(rule: RecurringRuleEntity, d: Display): String {
     val n = rule.interval
@@ -132,8 +145,12 @@ fun describe(rule: RecurringRuleEntity, d: Display): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecurringListScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RecurringListViewModel = viewModel(factory = RecurringListViewModel.Factory)) {
+fun RecurringListScreen(
+    onBack: () -> Unit, onEdit: (String?) -> Unit, onPay: (ruleId: String, date: LocalDate) -> Unit = { _, _ -> },
+    onOpenEntry: (String) -> Unit = {}, vm: RecurringListViewModel = viewModel(factory = RecurringListViewModel.Factory),
+) {
     val rules by vm.rules.collectAsStateWithLifecycle()
+    val status by vm.status.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val context = LocalContext.current
     // Reminders need the notification permission on Android 13+.
@@ -165,9 +182,23 @@ fun RecurringListScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: Recur
                     modifier = Modifier.clickable { onEdit(v.rule.id) },
                     headlineContent = { Text(v.rule.name) },
                     supportingContent = {
-                        Text(describe(v.rule, d) + (v.next?.let { " · next " + d.shortDate(it) } ?: if (!v.rule.active) " · paused" else " · ended"))
+                        val st = status[v.rule.id]
+                        Column {
+                            Text(describe(v.rule, d) + (v.next?.let { " · next " + d.shortDate(it) } ?: if (!v.rule.active) " · paused" else " · ended"))
+                            if ((st?.missing ?: 0) > 0) Text("${st!!.missing} missing payment${if (st.missing == 1) "" else "s"}: open to link or add",
+                                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                        }
                     },
-                    trailingContent = { Text(d.money(v.template.amount, ccy), style = MaterialTheme.typography.titleMedium) },
+                    trailingContent = {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(d.money(v.template.amount, ccy), style = MaterialTheme.typography.titleMedium)
+                            status[v.rule.id]?.next?.takeIf { v.rule.active }?.let { n ->
+                                TextButton(onClick = { n.entry?.let { onOpenEntry(it.id) } ?: onPay(v.rule.id, n.date) }) {
+                                    Text(if (n.state == app.khutru.data.PaymentState.DUE) "Pay" else "Pay early")
+                                }
+                            }
+                        }
+                    },
                 )
             }
         }
@@ -230,6 +261,28 @@ class EditRecurringViewModel(private val c: AppContainer, handle: SavedStateHand
         }
     }
 
+    /** Every scheduled payment of the saved rule, with what pays it. */
+    val payments: StateFlow<List<app.khutru.data.ScheduledPayment>> =
+        (if (editId == null) kotlinx.coroutines.flow.flowOf(emptyList()) else combine(c.recurring.rules, c.recurring.entries(editId)) { rules, entries ->
+            rules.firstOrNull { it.id == editId }?.let { c.recurring.timeline(it, entries) } ?: emptyList()
+        }).flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Existing entries that look like the missing payments. */
+    val matches = MutableStateFlow<Map<LocalDate, app.khutru.data.PaymentMatch>>(emptyMap())
+
+    init {
+        if (editId != null) viewModelScope.launch {
+            payments.collect { list ->
+                val r = c.recurring.get(editId) ?: return@collect
+                val missing = list.filter { it.state == app.khutru.data.PaymentState.MISSING }.map { it.date }
+                matches.value = c.recurring.suggestions(r, missing).associateBy { it.date }
+            }
+        }
+    }
+
+    fun link(m: app.khutru.data.PaymentMatch) = viewModelScope.launch { c.txns.linkRecurring(m.entry.txn.id, editId, m.date.toEpochDay()) }
+    fun linkAll() = viewModelScope.launch { matches.value.values.forEach { m -> c.txns.linkRecurring(m.entry.txn.id, editId, m.date.toEpochDay()) } }
+    fun skip(date: LocalDate) = viewModelScope.launch { c.recurring.get(editId ?: return@launch)?.let { c.recurring.skipPayment(it, date) } }
+
     fun update(f: (RecurringForm) -> RecurringForm) = _form.update { f(it).copy(error = null) }
 
     private fun fail(m: String) = _form.update { it.copy(error = m) }
@@ -281,8 +334,14 @@ class EditRecurringViewModel(private val c: AppContainer, handle: SavedStateHand
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun EditRecurringScreen(onDone: () -> Unit, vm: EditRecurringViewModel = viewModel(factory = EditRecurringViewModel.Factory)) {
+fun EditRecurringScreen(
+    onDone: () -> Unit, onPay: (ruleId: String, date: LocalDate) -> Unit = { _, _ -> }, onOpenEntry: (String) -> Unit = {},
+    vm: EditRecurringViewModel = viewModel(factory = EditRecurringViewModel.Factory),
+) {
     val f by vm.form.collectAsStateWithLifecycle()
+    val payments by vm.payments.collectAsStateWithLifecycle()
+    val matches by vm.matches.collectAsStateWithLifecycle()
+    var showAllPayments by remember { mutableStateOf(false) }
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
@@ -347,6 +406,9 @@ fun EditRecurringScreen(onDone: () -> Unit, vm: EditRecurringViewModel = viewMod
                 Text(repeatHint(f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             DateRow("First payment (sets the day it repeats on)", dateIn(f.start, f.calendar)) { pickDate = "start" }
+            Text("The date of the very first payment, even if it was long ago. Every payment since then is listed below once " +
+                "saved: link the ones you already recorded, and any without an entry are flagged as missing.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DateRow("Ends", f.end?.let { d.date(it) } ?: "Never") { pickDate = "end" }
             if (f.end != null) TextButton(onClick = { vm.update { it.copy(end = null) } }) { Text("Remove end date") }
 
@@ -361,6 +423,7 @@ fun EditRecurringScreen(onDone: () -> Unit, vm: EditRecurringViewModel = viewMod
             Text("Nothing is posted automatically: each payment appears as Due on Home, where you Post or Skip it.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             f.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!f.isNew && payments.isNotEmpty()) PaymentsSection(f, payments, matches, showAllPayments, { showAllPayments = it }, vm, onPay, onOpenEntry)
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -411,4 +474,71 @@ private fun repeatHint(f: RecurringForm): String {
     val day = if (f.calendar == CalendarMode.BS) f.start.toBsDate().day else f.start.dayOfMonth
     val unit = if (f.freq == Frequency.YEARLY) "year" else (if (f.calendar == CalendarMode.BS) "Nepali month" else "English month")
     return "Repeats on day $day of each $unit: ${next.joinToString(", ")}… Change the first payment date to pick another day."
+}
+
+/** The rule's payments, newest first: paid, due, skipped, missing (with a suggested entry) and the next one. */
+@Composable
+private fun PaymentsSection(
+    f: RecurringForm, payments: List<app.khutru.data.ScheduledPayment>, matches: Map<LocalDate, app.khutru.data.PaymentMatch>,
+    showAll: Boolean, setShowAll: (Boolean) -> Unit, vm: EditRecurringViewModel,
+    onPay: (String, LocalDate) -> Unit, onOpenEntry: (String) -> Unit,
+) {
+    val d = LocalDisplay.current
+    val ccy = d.currency(vm.accounts.value.firstOrNull { it.id == f.accountId }?.currency)
+    val count = payments.groupingBy { it.state }.eachCount()
+    androidx.compose.material3.HorizontalDivider()
+    Text("Payments", style = MaterialTheme.typography.titleMedium)
+    Text(listOfNotNull(
+        count[app.khutru.data.PaymentState.PAID]?.let { "$it paid" },
+        count[app.khutru.data.PaymentState.DUE]?.let { "$it due" },
+        count[app.khutru.data.PaymentState.SKIPPED]?.let { "$it skipped" },
+        count[app.khutru.data.PaymentState.MISSING]?.let { "$it missing" },
+    ).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+    if (matches.isNotEmpty()) androidx.compose.material3.OutlinedButton(onClick = vm::linkAll) {
+        Text("Link ${matches.size} matching ${if (matches.size == 1) "entry" else "entries"}")
+    }
+    val shown = payments.reversed().let { if (showAll) it else it.take(8) }
+    shown.forEach { p ->
+        val (label, color) = when (p.state) {
+            app.khutru.data.PaymentState.PAID -> "Paid" to MaterialTheme.colorScheme.primary
+            app.khutru.data.PaymentState.DUE -> "Due" to MaterialTheme.colorScheme.tertiary
+            app.khutru.data.PaymentState.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.onSurfaceVariant
+            app.khutru.data.PaymentState.MISSING -> "Missing" to MaterialTheme.colorScheme.error
+            app.khutru.data.PaymentState.UPCOMING -> "Next" to MaterialTheme.colorScheme.secondary
+        }
+        androidx.compose.material3.Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
+            onClick = { p.entry?.let { onOpenEntry(it.id) } }, enabled = p.entry != null, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(dateIn(p.date, f.calendar), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(label, color = color, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
+                p.entry?.takeIf { p.state == app.khutru.data.PaymentState.PAID }?.let { e ->
+                    val paidOn = Instant.ofEpochMilli(e.date).atZone(ZoneId.systemDefault()).toLocalDate()
+                    Text(d.money(e.amount, ccy) + (if (paidOn != p.date) " · paid " + d.shortDate(paidOn) else ""),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                when (p.state) {
+                    app.khutru.data.PaymentState.MISSING -> {
+                        matches[p.date]?.let { m ->
+                            Text("Looks like: " + m.entry.txn.title.ifBlank { "entry" } + " · " + d.money(m.entry.txn.amount, ccy) + " on " +
+                                d.shortDate(Instant.ofEpochMilli(m.entry.txn.date).atZone(ZoneId.systemDefault()).toLocalDate()),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            matches[p.date]?.let { m -> TextButton(onClick = { vm.link(m) }) { Text("Link") } }
+                            TextButton(onClick = { onPay(f.id, p.date) }) { Text("Add payment") }
+                            TextButton(onClick = { vm.skip(p.date) }) { Text("Not needed") }
+                        }
+                    }
+                    app.khutru.data.PaymentState.DUE -> TextButton(onClick = { p.entry?.let { onOpenEntry(it.id) } }) { Text("Pay") }
+                    app.khutru.data.PaymentState.UPCOMING -> TextButton(onClick = { onPay(f.id, p.date) }) { Text("Pay early") }
+                    else -> {}
+                }
+            }
+        }
+    }
+    if (payments.size > 8) TextButton(onClick = { setShowAll(!showAll) }) { Text(if (showAll) "Show fewer" else "Show all ${payments.size}") }
+    Text("To link any older entry, open it and set Recurring payment.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

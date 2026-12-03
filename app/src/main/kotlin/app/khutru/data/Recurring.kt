@@ -86,11 +86,17 @@ class RecurringRepository(private val db: KhutruDatabase, private val session: S
         for (r in db.recurring().active()) {
             val t = template(r) ?: continue
             val horizon = today.plusDays(r.remindDaysBefore.coerceIn(0, 60).toLong())
+            // Payments scheduled before the rule was added are history: they show as Paid or Missing on the rule,
+            // never as a pile of new Due entries.
+            val created0 = r.createdAt.takeIf { it > 0 }?.toLocalDate()
             val dates = dueDates(ruleOf(r), r.generatedThrough?.toLocalDate(), today, r.remindDaysBefore)
+                .filter { created0 == null || !it.isBefore(created0) }
             for (date in dates) {
                 // Deterministic UUID: the same rule and date give the same id on every device, so synced copies merge.
-                val id = java.util.UUID.nameUUIDFromBytes("rec-${r.id}-$date".toByteArray()).toString()
+                val id = RecurringTimeline.dueId(r.id, date)
                 if (txns.get(id) != null) continue
+                // Already paid (early, or an earlier entry linked to this payment).
+                if (db.recurring().entryFor(r.id, date.toEpochDay()) != null) continue
                 try {
                     txns.save(TxnDraft(
                         id = id, type = t.type, accountId = t.accountId, toAccountId = t.toAccountId, amount = t.amount,
@@ -99,7 +105,7 @@ class RecurringRepository(private val db: KhutruDatabase, private val session: S
                         lines = t.lines.mapIndexed { i, l ->
                             LineDraft(l.categoryId, l.amount, l.note, java.util.UUID.nameUUIDFromBytes("$id-line-$i".toByteArray()).toString())
                         },
-                        source = TxnSource.RECURRING, recurringId = r.id,
+                        source = TxnSource.RECURRING, recurringId = r.id, occurrence = date.toEpochDay(),
                     ))
                     created++
                 } catch (e: TxnValidationException) {
@@ -109,6 +115,41 @@ class RecurringRepository(private val db: KhutruDatabase, private val session: S
             db.recurring().upsert(r.copy(generatedThrough = horizon.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()))
         }
         return created
+    }
+
+    /** Every scheduled payment of [r] with its state (Paid / Due / Skipped / Missing / next). */
+    fun timeline(r: RecurringRuleEntity, entries: List<app.khutru.data.db.TxnEntity>, today: LocalDate = LocalDate.now(zone)): List<ScheduledPayment> =
+        runCatching { RecurringTimeline.build(ruleOf(r), r.id, entries, today, zone) }.getOrDefault(emptyList())
+
+    fun entries(ruleId: String) = db.recurring().observeEntries(ruleId)
+    val allLinked = db.recurring().observeAllLinked()
+
+    /** Existing unlinked entries that look like the missing payments of [r]. */
+    suspend fun suggestions(r: RecurringRuleEntity, missing: List<LocalDate>): List<PaymentMatch> {
+        val t = template(r) ?: return emptyList()
+        if (missing.isEmpty()) return emptyList()
+        val rule = ruleOf(r)
+        val period = Recurrence.nextAfter(rule, rule.anchor)?.let { java.time.temporal.ChronoUnit.DAYS.between(rule.anchor, it) } ?: 30
+        val window = (period / 2).coerceIn(2, 15)
+        val from = missing.min().minusDays(window).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = missing.max().plusDays(window + 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val cands = db.recurring().unlinkedBetween(t.type.name, from, to)
+        return RecurringTimeline.suggest(missing, cands, t.accountId, t.amount, t.lines.map { it.categoryId }.toSet(), t.title.ifBlank { r.name }, window, zone)
+    }
+
+    /** Marks one scheduled payment as skipped (it was not needed), so it stops showing as missing. */
+    suspend fun skipPayment(r: RecurringRuleEntity, date: LocalDate) {
+        val existing = db.recurring().entryFor(r.id, date.toEpochDay()) ?: txns.get(RecurringTimeline.dueId(r.id, date))?.txn
+        if (existing != null) { txns.skip(existing.id); return }
+        val t = template(r) ?: return
+        val id = RecurringTimeline.dueId(r.id, date)
+        txns.save(TxnDraft(
+            id = id, type = t.type, accountId = t.accountId, toAccountId = t.toAccountId, amount = t.amount, toAmount = t.toAmount,
+            date = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli(), title = t.title.ifBlank { r.name }, note = t.note,
+            status = TxnStatus.SKIPPED, lines = t.lines.mapIndexed { i, l -> LineDraft(l.categoryId, l.amount, l.note,
+                java.util.UUID.nameUUIDFromBytes("$id-line-$i".toByteArray()).toString()) },
+            source = TxnSource.RECURRING, recurringId = r.id, occurrence = date.toEpochDay(),
+        ))
     }
 
     private fun Long.toLocalDate(): LocalDate = Instant.ofEpochMilli(this).atZone(zone).toLocalDate()

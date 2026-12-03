@@ -147,6 +147,8 @@ data class TxnDraft(
     val payeeId: String? = null,
     val note: String? = null,
     val spentBy: String? = null,
+    /** Scheduled payment (epoch day) of [recurringId] this entry pays (new entries only; use linkRecurring to change). */
+    val occurrence: Long? = null,
     val status: TxnStatus = TxnStatus.POSTED,
     val tagIds: List<String> = emptyList(),
     val lines: List<LineDraft> = emptyList(),
@@ -187,6 +189,7 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
             loanId = existing?.txn?.loanId ?: draft.loanId, source = existing?.txn?.source ?: draft.source,
             sourceRef = existing?.txn?.sourceRef ?: draft.sourceRef, fxRateToHome = existing?.txn?.fxRateToHome,
             spentBy = draft.spentBy,
+            occurrence = existing?.txn?.occurrence ?: draft.occurrence,
             createdAt = existing?.txn?.createdAt ?: t, updatedAt = t,
             createdBy = existing?.txn?.createdBy ?: user, updatedBy = user,
         )
@@ -222,6 +225,22 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
             n++
         }
         n
+    }
+
+    /**
+     * Links an entry to the scheduled payment [occurrence] of rule [ruleId] (or unlinks with nulls). A DUE entry the
+     * schedule created for that same payment is removed, since this entry now pays it. Recorded in history.
+     */
+    suspend fun linkRecurring(id: String, ruleId: String?, occurrence: Long?) = db.withTransaction {
+        val t = db.txns().get(id) ?: return@withTransaction
+        if (t.txn.recurringId == ruleId && t.txn.occurrence == occurrence) return@withTransaction
+        if (ruleId != null && occurrence != null) {
+            val scheduled = listOfNotNull(db.recurring().entryFor(ruleId, occurrence),
+                db.txns().get(RecurringTimeline.dueId(ruleId, java.time.LocalDate.ofEpochDay(occurrence)))?.txn)
+            scheduled.filter { it.id != id && it.status == TxnStatus.DUE && !it.deleted }.distinctBy { it.id }.forEach { delete(it.id) }
+        }
+        changed(id) { db.txns().upsertTxn(t.txn.copy(recurringId = ruleId, occurrence = occurrence.takeIf { ruleId != null },
+            updatedAt = now(), updatedBy = session.userId(), dirty = true)) }
     }
 
     /** History of one entry, newest first. */
@@ -280,11 +299,13 @@ data class EntrySnapshot(
     val categories: List<String?> = emptyList(),
     val spentBy: String? = null,
     val deleted: Boolean = false,
+    val recurringId: String? = null,
+    val occurrence: Long? = null,
 ) {
     companion object {
         fun of(t: TxnEntity, lines: List<TxnLineEntity>) = EntrySnapshot(
             t.type.name, t.accountId, t.toAccountId, t.amount, t.toAmount, t.date, t.title, t.note, t.status.name,
-            lines.filter { !it.deleted }.sortedBy { it.sort }.map { it.categoryId }, t.spentBy, t.deleted,
+            lines.filter { !it.deleted }.sortedBy { it.sort }.map { it.categoryId }, t.spentBy, t.deleted, t.recurringId, t.occurrence,
         )
     }
 }

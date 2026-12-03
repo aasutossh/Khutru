@@ -45,5 +45,9 @@ class MigrationTest {
         val v3 = helper.runMigrationsAndValidate(3, emptyList())
         v3.prepare("SELECT title FROM txn WHERE id = 't'").use { st -> assertTrue(st.step()); assertEquals("Tea", st.getText(0)) }
         v3.close()
+        // v4: txn.occurrence (which recurring payment an entry pays).
+        val v4 = helper.runMigrationsAndValidate(4, emptyList())
+        v4.prepare("SELECT occurrence FROM txn WHERE id = 't'").use { st -> assertTrue(st.step()); assertTrue(st.isNull(0)) }
+        v4.close()
     }
 }

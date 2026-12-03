@@ -34,6 +34,10 @@ object EntryHistory {
         diff("Note", before.note, after.note) { it?.ifBlank { null } ?: "—" }
         diff("Category", before.categories, after.categories) { l -> if (l.isEmpty()) "—" else l.joinToString(" + ") { n.category(it) } }
         diff("Spent by", before.spentBy, after.spentBy, n.person)
+        if (before.recurringId != after.recurringId || before.occurrence != after.occurrence) c += when {
+            after.recurringId == null -> "No longer a recurring payment"
+            else -> "Recurring payment for " + (after.occurrence?.let { n.date(java.time.LocalDate.ofEpochDay(it).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()) } ?: "—")
+        }
         val action = when {
             before.status != after.status && after.status == "POSTED" -> "Posted"
             before.status != after.status && after.status == "SKIPPED" -> "Skipped"

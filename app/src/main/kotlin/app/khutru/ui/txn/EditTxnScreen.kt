@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -97,6 +98,8 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
     val people by vm.people.collectAsStateWithLifecycle()
     var addingPerson by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var pickRecurring by remember { mutableStateOf(false) }
+    val rules by vm.recurringRules.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     // The keypad shows only while an amount is being typed. A new entry starts on the amount; an edit starts closed.
@@ -251,6 +254,18 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     }
                 }
 
+                if (loanMode == null && s.type != TxnType.ADJUSTMENT && (rules.isNotEmpty() || s.recurringId != null)) {
+                    val rule = rules.firstOrNull { it.id == s.recurringId }
+                    AssistChip(
+                        onClick = { pickRecurring = true; keypadFor = null },
+                        leadingIcon = { Icon(Icons.Filled.EventRepeat, null) },
+                        label = {
+                            Text(if (rule == null) "Recurring payment: none" else
+                                "Pays ${rule.name}" + (s.occurrence?.let { " for " + LocalDisplay.current.shortDate(it) } ?: ""))
+                        },
+                    )
+                }
+
                 if (loanMode != LoanMode.REPAY) OutlinedTextField(
                     value = s.title, onValueChange = vm::setTitle,
                     label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title / payee" }) },
@@ -325,6 +340,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
             },
         )
     }
+    if (pickRecurring) RecurringPicker(vm, rules, s, onDismiss = { pickRecurring = false })
     if (showHistory) HistorySheet(vm, accounts, catById, people, onDismiss = { showHistory = false })
     if (addingPerson) {
         var name by remember { mutableStateOf("") }
@@ -496,4 +512,51 @@ private fun HistorySheet(
             }
         }
     }
+}
+
+/** Pick which recurring rule, and which of its scheduled payments, this entry pays. */
+@Composable
+private fun RecurringPicker(vm: EditTxnViewModel, rules: List<app.khutru.data.db.RecurringRuleEntity>, s: EditTxnUi, onDismiss: () -> Unit) {
+    val d = LocalDisplay.current
+    var rule by remember { mutableStateOf(rules.firstOrNull { it.id == s.recurringId }) }
+    var payments by remember { mutableStateOf<List<app.khutru.data.ScheduledPayment>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(rule?.id) { payments = null; rule?.let { payments = vm.paymentsFor(it.id) } }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(rule?.let { "Which ${it.name} payment?" } ?: "Recurring payment") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                val r = rule
+                if (r == null) {
+                    Text("Mark this entry as one payment of a recurring rule, e.g. this month's rent paid early or last year's fee.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    rules.forEach { x -> TextButton(onClick = { rule = x }, modifier = Modifier.fillMaxWidth()) { Text(x.name, Modifier.fillMaxWidth()) } }
+                    if (s.recurringId != null) TextButton(onClick = { vm.setRecurring(null, null); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Not a recurring payment", Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.error)
+                    }
+                } else when (val list = payments) {
+                    null -> Text("Loading…")
+                    else -> {
+                        if (list.isEmpty()) Text("No open payments for this rule.")
+                        list.forEach { p ->
+                            val tag = when (p.state) {
+                                app.khutru.data.PaymentState.MISSING -> "missing"
+                                app.khutru.data.PaymentState.DUE -> "due"
+                                app.khutru.data.PaymentState.UPCOMING -> "pay early"
+                                app.khutru.data.PaymentState.PAID -> "this entry"
+                                app.khutru.data.PaymentState.SKIPPED -> "skipped"
+                            }
+                            TextButton(onClick = { vm.setRecurring(r.id, p.date); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
+                                Text(d.shortDate(p.date), Modifier.weight(1f))
+                                Text(tag, color = if (p.state == app.khutru.data.PaymentState.MISSING) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        TextButton(onClick = { rule = null }) { Text("‹ Other rule") }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
