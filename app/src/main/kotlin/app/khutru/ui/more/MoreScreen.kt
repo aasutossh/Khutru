@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.EventRepeat
@@ -33,6 +34,7 @@ import app.khutru.ui.components.SectionHeader
 data class MoreEntry(val section: String, val title: String, val subtitle: String, val icon: ImageVector, val route: String)
 
 val moreEntries: List<MoreEntry> = listOf(
+    MoreEntry("Planning", "Cash-flow forecast", "Money left after upcoming bills, EMIs and salary", Icons.AutoMirrored.Filled.TrendingUp, Routes.FORECAST),
     MoreEntry("Planning", "Loans", "EMI, friend loans, money you lent", Icons.Filled.Handshake, Routes.LOANS),
     MoreEntry("Planning", "Budgets", "Monthly, yearly and festival budgets", Icons.Filled.Savings, Routes.BUDGETS),
     MoreEntry("Planning", "Recurring payments", "Rent, EMI, bills: shown as Due, you post them", Icons.Filled.EventRepeat, Routes.RECURRING),

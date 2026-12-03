@@ -41,6 +41,7 @@ import app.khutru.ui.settings.BackupScreen
 import app.khutru.ui.settings.CashewImportScreen
 import app.khutru.ui.settings.CategoriesScreen
 import app.khutru.ui.settings.SecurityScreen
+import app.khutru.ui.reports.ForecastScreen
 import app.khutru.ui.txn.ActivityScreen
 import app.khutru.ui.txn.EditTxnScreen
 
@@ -70,6 +71,7 @@ object Routes {
     const val CASHEW = "settings/cashew"
     const val CATEGORIES = "settings/categories"
     const val SECURITY = "settings/security"
+    const val FORECAST = "forecast"
 
     /** [payTo] opens a transfer into that account (e.g. paying a card bill), prefilled with [amount] in minor units. */
     fun editTxn(id: String? = null, accountId: String? = null, inboxId: String? = null, payTo: String? = null, amount: Long? = null) =
@@ -180,6 +182,7 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
             }
             composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.FORECAST) { ForecastScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.SECURITY) { SecurityScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.CATEGORIES) { CategoriesScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.CASHEW) { CashewImportScreen(onBack = { nav.popBackStack() }) }
