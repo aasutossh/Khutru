@@ -30,24 +30,30 @@ class SmsParser(patterns: List<SmsPattern> = PatternLoader.load()) {
 
     fun parse(sender: String, body: String, receivedAt: Long): ParsedTxn? {
         if (isNoise(body)) return null
+        val from = sender.trim()
+        // Plain phone numbers can be used by anyone, so they never match a bank pattern.
+        // Such messages get only the low-confidence generic parser and always go to the review inbox.
+        if (isPhoneNumber(from)) return generic(from, PatternKind.BANK, body, receivedAt)?.copy(autoPost = false)
         for (c in compiled) {
-            if (c.sender?.containsMatchIn(sender) != true) continue
+            if (c.sender?.containsMatchIn(from) != true) continue
             applyPattern(c, body, receivedAt)?.let { return it }
         }
-        val institution = compiled.firstOrNull { it.sender?.containsMatchIn(sender) == true }?.p?.institution
-        return generic(institution ?: sender.trim(), PatternKind.BANK, body, receivedAt)
+        val institution = compiled.firstOrNull { it.sender?.containsMatchIn(from) == true }?.p?.institution
+        return generic(institution ?: from, PatternKind.BANK, body, receivedAt)
     }
 
-    /** Wallet app notification; patterns are keyed by Android package name. */
+    /**
+     * Wallet app notification. Only packages allowlisted by a pattern are accepted, matched on the
+     * WHOLE package name, so a look-alike app cannot inject transactions. Anything else returns null.
+     */
     fun parseNotification(packageName: String, title: String?, text: String, postedAt: Long): ParsedTxn? {
+        val allowed = compiled.filter { it.pkg?.matches(packageName) == true }
+        if (allowed.isEmpty()) return null
         val body = listOfNotNull(title?.takeIf { it.isNotBlank() }, text).joinToString("\n")
         if (isNoise(body)) return null
-        for (c in compiled) {
-            if (c.pkg?.containsMatchIn(packageName) != true) continue
-            applyPattern(c, body, postedAt)?.let { return it }
-        }
-        val match = compiled.firstOrNull { it.pkg?.containsMatchIn(packageName) == true }
-        return generic(match?.p?.institution ?: packageName, match?.p?.kind ?: PatternKind.WALLET, body, postedAt)
+        for (c in allowed) applyPattern(c, body, postedAt)?.let { return it }
+        val p = allowed.first().p
+        return generic(p.institution, p.kind, body, postedAt)
     }
 
     private fun applyPattern(c: Compiled, body: String, receivedAt: Long): ParsedTxn? {
@@ -141,6 +147,11 @@ class SmsParser(patterns: List<SmsPattern> = PatternLoader.load()) {
         )
 
         /** True for OTP / promotional messages. The standard "Never share password/OTP" footer is ignored. */
+        private val PHONE = Regex("""^\+?[0-9][0-9 -]{5,}$""")
+
+        /** True for numeric senders (ordinary phone numbers), which are trivially spoofable. */
+        fun isPhoneNumber(sender: String): Boolean = PHONE.matches(sender.trim())
+
         fun isNoise(body: String): Boolean = NOISE.containsMatchIn(SHARE_WARNING.replace(body, " "))
 
         /** Last up-to-4 digits of the last digit run: "091##04118" -> "4118", "###439" -> "439". */

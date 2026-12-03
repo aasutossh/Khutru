@@ -192,11 +192,25 @@ class SmsParserTest {
         assertEquals(5_000L, t.amountMinor)
     }
 
-    @Test fun unknownPackageNotificationUsesGenericAsWallet() {
-        val t = parser.parseNotification("com.example.pay", null, "Rs. 100 paid to Shop", now)!!
-        assertEquals(PatternKind.WALLET, t.kind)
-        assertEquals(SmsParser.GENERIC_CONFIDENCE, t.confidence)
-        assertNull(t.patternId)
+    @Test fun unknownPackageNotificationIsIgnored() {
+        assertNull(parser.parseNotification("com.example.pay", null, "Rs. 100 paid to Shop", now))
+    }
+
+    @Test fun lookalikePackageNotificationIsIgnored() {
+        // Whole-name match only: a look-alike app must not be treated as eSewa.
+        assertNull(parser.parseNotification("com.f1soft.esewa.fake", "Payment Successful", "You have paid Rs. 500.00 to Foodmandu.", now))
+        assertNull(parser.parseNotification("evil.com.f1soft.esewa", "Payment Successful", "You have paid Rs. 500.00 to Foodmandu.", now))
+    }
+
+    @Test fun phoneNumberSenderNeverMatchesBankPatternOrAutoPosts() {
+        val t = parser.parse("+9779812345678", "Dear Customer, NPR 5,000.00 debited from A/C ##1234 at Everest Bank.", now)
+        if (t != null) {
+            assertNull(t.patternId)
+            assertEquals(SmsParser.GENERIC_CONFIDENCE, t.confidence)
+            assertEquals(false, t.autoPost)
+        }
+        assertEquals(true, SmsParser.isPhoneNumber("9812345678"))
+        assertEquals(false, SmsParser.isPhoneNumber("NABIL_ALERT"))
     }
 
     // ---- generic fallback ----

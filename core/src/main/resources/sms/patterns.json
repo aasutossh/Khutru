@@ -41,7 +41,7 @@
       "id": "everest",
       "institution": "Everest Bank",
       "kind": "BANK",
-      "senderRegex": "everest|ebl|cwrd|^[0-9]{7,10}$",
+      "senderRegex": "everest|ebl|cwrd",
       "bodyRegex": "Your\\s+A/c\\s+(?<account>[#0-9]+)\\s+is\\s+(?<direction>debited|credited)\\s+by\\s+NPR\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+For:\\s*(?<merchant>.+?)(?:\\.\\s*Never|\\s*$)",
       "verified": true,
       "source": "Third-party sample: github.com/sarim2000/pennywiseai-tracker TestEverestBankParser (senders EBL_ALERT, EVEREST, numeric short codes)"
