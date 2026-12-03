@@ -196,26 +196,49 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
         val tagRows = draft.tagIds.map { TxnTagEntity(draft.id, it, t, t, user, user) }
         db.withTransaction {
             db.txns().save(txn, lineRows, tagRows)
-            db.audit().insert(
-                AuditLogEntity(newId(), "txn", draft.id, user, t,
-                    existing?.let { json.encodeToString(AuditSnapshot.of(it.txn)) },
-                    json.encodeToString(AuditSnapshot.of(txn))),
-            )
+            audit(draft.id, existing?.let { EntrySnapshot.of(it.txn, it.lines) }, EntrySnapshot.of(txn, lineRows), user, t)
         }
         return draft.id
     }
 
-    suspend fun delete(id: String) = db.txns().softDelete(id, now(), session.userId())
-    suspend fun restore(id: String) = db.txns().restore(id, now(), session.userId())
+    suspend fun delete(id: String) = changed(id) { db.txns().softDelete(id, now(), session.userId()) }
+    suspend fun restore(id: String) = changed(id) { db.txns().restore(id, now(), session.userId()) }
 
-    suspend fun post(id: String) {
-        val t = db.txns().get(id) ?: return
-        db.txns().upsertTxn(t.txn.copy(status = TxnStatus.POSTED, updatedAt = now(), updatedBy = session.userId(), dirty = true))
+    suspend fun post(id: String) = changed(id) {
+        db.txns().get(id)?.let { t -> db.txns().upsertTxn(t.txn.copy(status = TxnStatus.POSTED, updatedAt = now(), updatedBy = session.userId(), dirty = true)) }
     }
 
-    suspend fun skip(id: String) {
-        val t = db.txns().get(id) ?: return
-        db.txns().upsertTxn(t.txn.copy(status = TxnStatus.SKIPPED, updatedAt = now(), updatedBy = session.userId(), dirty = true))
+    suspend fun skip(id: String) = changed(id) {
+        db.txns().get(id)?.let { t -> db.txns().upsertTxn(t.txn.copy(status = TxnStatus.SKIPPED, updatedAt = now(), updatedBy = session.userId(), dirty = true)) }
+    }
+
+    /** Sets (or clears) who spent each of [ids]; one history record per changed entry. Returns how many changed. */
+    suspend fun setSpentBy(ids: Collection<String>, personId: String?): Int = db.withTransaction {
+        var n = 0
+        for (id in ids) {
+            val t = db.txns().get(id) ?: continue
+            if (t.txn.spentBy == personId || t.txn.type != TxnType.EXPENSE) continue
+            changed(id) { db.txns().upsertTxn(t.txn.copy(spentBy = personId, updatedAt = now(), updatedBy = session.userId(), dirty = true)) }
+            n++
+        }
+        n
+    }
+
+    /** History of one entry, newest first. */
+    fun history(id: String) = db.audit().observeFor(id)
+
+    /** Runs [change] on one entry and records the before/after in its history. */
+    private suspend fun changed(id: String, change: suspend () -> Unit) = db.withTransaction {
+        val before = db.txns().get(id)
+        change()
+        val after = db.txns().get(id) ?: return@withTransaction
+        audit(id, before?.let { EntrySnapshot.of(it.txn, it.lines) }, EntrySnapshot.of(after.txn, after.lines), session.userId(), now())
+    }
+
+    private suspend fun audit(id: String, before: EntrySnapshot?, after: EntrySnapshot, user: String, at: Long) {
+        if (before == after) return
+        db.audit().insert(AuditLogEntity(newId(), "txn", id, user, at,
+            before?.let { json.encodeToString(EntrySnapshot.serializer(), it) }, json.encodeToString(EntrySnapshot.serializer(), after)))
     }
 
     suspend fun titleHistory() = db.txns().titleHistory()
@@ -249,12 +272,19 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
     }
 }
 
+/** What an entry looked like at one moment, as kept in its history (audit_log JSON). New fields need defaults. */
 @kotlinx.serialization.Serializable
-private data class AuditSnapshot(
+data class EntrySnapshot(
     val type: String, val accountId: String, val toAccountId: String?, val amount: Long, val toAmount: Long?,
     val date: Long, val title: String, val note: String?, val status: String,
+    val categories: List<String?> = emptyList(),
+    val spentBy: String? = null,
+    val deleted: Boolean = false,
 ) {
     companion object {
-        fun of(t: TxnEntity) = AuditSnapshot(t.type.name, t.accountId, t.toAccountId, t.amount, t.toAmount, t.date, t.title, t.note, t.status.name)
+        fun of(t: TxnEntity, lines: List<TxnLineEntity>) = EntrySnapshot(
+            t.type.name, t.accountId, t.toAccountId, t.amount, t.toAmount, t.date, t.title, t.note, t.status.name,
+            lines.filter { !it.deleted }.sortedBy { it.sort }.map { it.categoryId }, t.spentBy, t.deleted,
+        )
     }
 }

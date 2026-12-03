@@ -93,6 +93,12 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     val people: StateFlow<List<app.khutru.data.db.PersonEntity>> =
         c.people.people.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** This entry's history, newest first (empty for a new entry). */
+    val history: StateFlow<List<app.khutru.data.db.AuditLogEntity>> =
+        (editId?.let { c.txns.history(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val myUserId = MutableStateFlow("")
+
     /** Open loans, for recording a payment. */
     val loans: StateFlow<List<app.khutru.data.LoanView>> = c.loans.views
         .map { l -> l.filter { !it.loan.closed } }
@@ -101,6 +107,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private var learner = CategoryLearner()
 
     init {
+        viewModelScope.launch { myUserId.value = c.session.userId() }
         // The suggester loads separately: the form shows at once and suggestions start when it is ready.
         viewModelScope.launch {
             learner = c.txns.learner()

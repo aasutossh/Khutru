@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -95,6 +96,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
     val loans by vm.loans.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
     var addingPerson by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     // The keypad shows only while an amount is being typed. A new entry starts on the amount; an edit starts closed.
@@ -133,6 +135,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = { Text(if (s.isNew) "New entry" else "Edit entry") },
                 actions = {
+                    if (!s.isNew) IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.History, "History") }
                     if (!s.isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
                     TextButton(onClick = vm::save) { Text("Save", fontWeight = FontWeight.Bold) }
                 },
@@ -322,6 +325,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
             },
         )
     }
+    if (showHistory) HistorySheet(vm, accounts, catById, people, onDismiss = { showHistory = false })
     if (addingPerson) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
@@ -451,4 +455,45 @@ private fun SplitEditor(
             style = MaterialTheme.typography.labelLarge)
     }
     HorizontalDivider()
+}
+
+/** Who changed this entry and how, newest first. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistorySheet(
+    vm: EditTxnViewModel, accounts: List<AccountEntity>, cats: Map<String, CategoryEntity>,
+    people: List<app.khutru.data.db.PersonEntity>, onDismiss: () -> Unit,
+) {
+    val raw by vm.history.collectAsStateWithLifecycle()
+    val me by vm.myUserId.collectAsStateWithLifecycle()
+    val d = LocalDisplay.current
+    val accName = accounts.associate { it.id to it.name }
+    val personName = people.associate { it.id to it.name }
+    val ccy = vm.currencyOf(vm.ui.value.accountId)
+    val names = app.khutru.data.HistoryNames(
+        account = { it?.let { id -> accName[id] ?: "removed account" } ?: "—" },
+        category = { it?.let { id -> cats[id]?.name ?: "removed category" } ?: "Uncategorised" },
+        person = { it?.let { id -> personName[id] ?: "removed person" } ?: "—" },
+        money = { d.money(it, ccy) }, date = { d.date(it) },
+    )
+    val timeFmt = remember { java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH) }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("History", style = MaterialTheme.typography.titleLarge)
+            if (raw.isEmpty()) Text("No changes recorded for this entry yet. Entries imported or added before history was kept start here.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            raw.forEach { a ->
+                val after = app.khutru.data.EntryHistory.decode(a.after) ?: return@forEach
+                val (action, changes) = app.khutru.data.EntryHistory.describe(app.khutru.data.EntryHistory.decode(a.before), after, names)
+                val at = java.time.Instant.ofEpochMilli(a.at).atZone(java.time.ZoneId.systemDefault())
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(action, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text((if (a.userId == me) "You" else "Family member") + " · " + d.date(at.toLocalDate()) + ", " + at.format(timeFmt),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    changes.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        }
+    }
 }
