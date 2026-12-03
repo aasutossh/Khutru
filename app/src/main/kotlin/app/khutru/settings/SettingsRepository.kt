@@ -40,6 +40,9 @@ data class DisplaySettings(
     val privacyMode: Boolean = false,
 )
 
+/** [appLock]: fingerprint/face or the phone's PIN when opening the app. [hideInRecents]: blank preview and no screenshots. */
+data class SecuritySettings(val appLock: Boolean = false, val hideInRecents: Boolean = false)
+
 class SettingsRepository(private val context: Context) {
     private object Keys {
         val themeMode = stringPreferencesKey("theme_mode")
@@ -53,6 +56,8 @@ class SettingsRepository(private val context: Context) {
         val privacy = booleanPreferencesKey("privacy_mode")
         val localUserId = stringPreferencesKey("local_user_id")
         val seeded = booleanPreferencesKey("defaults_seeded")
+        val appLock = booleanPreferencesKey("app_lock")
+        val secure = booleanPreferencesKey("hide_in_recents")
     }
 
     val appearance: Flow<AppearanceSettings> = context.dataStore.data.map { p ->
@@ -83,6 +88,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setDevanagariDigits(on: Boolean) = context.dataStore.edit { it[Keys.devanagari] = on }
     suspend fun setHomeCurrency(code: String) = context.dataStore.edit { it[Keys.homeCurrency] = code }
     suspend fun setPrivacyMode(on: Boolean) = context.dataStore.edit { it[Keys.privacy] = on }
+
+    val security: Flow<SecuritySettings> = context.dataStore.data.map { p ->
+        SecuritySettings(appLock = p[Keys.appLock] ?: false, hideInRecents = p[Keys.secure] ?: false)
+    }
+    suspend fun setAppLock(on: Boolean) = context.dataStore.edit { it[Keys.appLock] = on }
+    suspend fun setHideInRecents(on: Boolean) = context.dataStore.edit { it[Keys.secure] = on }
 
     /** Stable id for this install when no server account is signed in. */
     suspend fun localUserId(): String {
