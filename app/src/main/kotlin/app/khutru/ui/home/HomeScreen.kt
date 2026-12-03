@@ -149,6 +149,9 @@ fun HomeScreen(
                 }
             }
 
+            if (state.trend.isNotEmpty()) item {
+                app.khutru.ui.reports.CashFlowTrendCard(state.trend, LocalDisplay.current.home, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
             item { SectionHeader("Recent", action = { TextButton(onClick = onSeeAllActivity) { Text("See all") } }) }
             if (state.recent.isEmpty()) {
                 item { Text("No transactions in the last 30 days.", Modifier.padding(16.dp),

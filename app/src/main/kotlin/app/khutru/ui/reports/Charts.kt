@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -165,3 +166,24 @@ fun ShareBar(fraction: Float, color: Color) {
     }
 }
 
+
+/** Cash in/out per month for a set of accounts, with the latest month's net. */
+@Composable
+fun CashFlowTrendCard(buckets: List<FlowBucket>, currency: app.khutru.core.money.Currency, modifier: Modifier = Modifier) {
+    if (buckets.all { it.income == 0L && it.expense == 0L }) return
+    val d = app.khutru.ui.components.LocalDisplay.current
+    androidx.compose.material3.Card(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            Text("Cash in / out", style = MaterialTheme.typography.titleSmall)
+            IncomeExpenseBars(buckets, buckets.map { d.month(it.period.start).take(3) })
+            val last = buckets.last()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
+                Text("In " + d.money(last.income, currency), color = MoneyColors.income(), style = MaterialTheme.typography.bodySmall)
+                Text("Out " + d.money(last.expense, currency), color = MoneyColors.expense(), style = MaterialTheme.typography.bodySmall)
+                Text("Net " + d.money(last.net, currency), style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Transfers between these accounts and balance corrections are not counted.", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

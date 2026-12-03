@@ -26,6 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,6 +74,14 @@ class CashewImportViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    val undone = MutableStateFlow<String?>(null)
+    fun undo() = viewModelScope.launch {
+        _ui.update { it.copy(busy = true) }
+        val n = c.cashew.undo()
+        _ui.value = CashewUi()
+        undone.value = "Removed $n imported entries. Accounts and categories were kept; you can import again."
+    }
+
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { CashewImportViewModel(container()) } } }
 }
 
@@ -88,6 +101,17 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
                 "Accounts with the same name and currency are merged; running the import again skips entries already imported.")
             OutlinedButton(enabled = !ui.busy, onClick = { open.launch(arrayOf("*/*")) }) { Text(if (ui.preview == null) "Choose Cashew backup" else "Choose another file") }
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            val undone by vm.undone.collectAsStateWithLifecycle()
+            var confirmUndo by remember { mutableStateOf(false) }
+            TextButton(enabled = !ui.busy, onClick = { confirmUndo = true }) { Text("Undo Cashew import…") }
+            undone?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (confirmUndo) AlertDialog(
+                onDismissRequest = { confirmUndo = false },
+                title = { Text("Remove imported entries?") },
+                text = { Text("Every entry that came from Cashew is deleted. Entries you added in Khutru stay.") },
+                confirmButton = { TextButton(onClick = { confirmUndo = false; vm.undo() }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton(onClick = { confirmUndo = false }) { Text("Cancel") } },
+            )
 
             ui.preview?.let { p ->
                 Card {

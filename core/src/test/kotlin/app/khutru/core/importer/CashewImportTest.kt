@@ -72,4 +72,17 @@ class CashewImportTest {
         val p = plan(t("x", -5.0, "nope"), t("z", 0.0))
         assertTrue(p.entries.isEmpty()); assertEquals(2, p.skipped.size)
     }
+
+    @Test fun settledLoansNetToZeroLikeCashew() {
+        val borrowed = CashewTxn("b", null, "Hari", 5000.0, "", "food", null, "w1", secs, true, 4, false, false, modified = secs + 86_400)
+        val lentOpen = CashewTxn("l", null, "Sita", -2000.0, "", "food", null, "w1", secs, false, 3, true, false)
+        val p = CashewImport.plan(listOf(bank), listOf(borrowed, lentOpen), { 2 }, zone)
+        assertEquals(setOf("cashew:b", "cashew:b:settled", "cashew:l"), p.entries.map { it.sourceRef }.toSet())
+        val settle = p.entries.single { it.sourceRef == "cashew:b:settled" }
+        assertEquals(PlannedKind.EXPENSE, settle.kind); assertEquals(500000L, settle.amount)
+        assertEquals((secs + 86_400) * 1000, settle.epochMillis)
+        assertEquals(-200000L, p.expectedBalance["w1"]) // only the open loan counts, as in Cashew
+        val net = p.entries.sumOf { if (it.kind == PlannedKind.INCOME) it.amount else -it.amount }
+        assertEquals(-200000L, net)
+    }
 }

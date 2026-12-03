@@ -29,8 +29,11 @@ data class CashewTxn(
     val income: Boolean,
     /** TransactionSpecialType index: 0 upcoming, 1 subscription, 2 repetitive, 3 credit (lent), 4 debt (borrowed). */
     val type: Int?,
+    /** Credit/debt: true while open; Cashew sets it false once the money was received/paid back. */
     val paid: Boolean,
     val skipPaid: Boolean,
+    /** Raw date_time_modified: for a settled credit/debt, roughly when it was settled. */
+    val modified: Any? = null,
 )
 
 enum class PlannedKind { EXPENSE, INCOME, TRANSFER, ADJUSTMENT }
@@ -86,6 +89,9 @@ object CashewImport {
         else -> t.paid && !t.skipPaid
     }
 
+    /** Lent/borrowed money that Cashew marks as received/paid back: no longer in Cashew's balance. */
+    private fun settledLoan(t: CashewTxn): Boolean = (t.type == 3 || t.type == 4) && !t.paid
+
     /**
      * Maps a Cashew backup to Khutru entries.
      * - Sign of `amount` decides direction (negative = out).
@@ -111,7 +117,7 @@ object CashewImport {
                 toMinor(t.amount, decimalsOf(w)) == 0L -> skipped += SkippedRow(t.pk, "zero amount")
                 else -> {
                     usable += t to ms
-                    expected.merge(t.walletPk, toMinor(t.amount, decimalsOf(w)), Long::plus)
+                    if (!settledLoan(t)) expected.merge(t.walletPk, toMinor(t.amount, decimalsOf(w)), Long::plus)
                 }
             }
         }
@@ -161,6 +167,13 @@ object CashewImport {
             } else {
                 PlannedEntry("cashew:${t.pk}", if (minor < 0) PlannedKind.EXPENSE else PlannedKind.INCOME, t.walletPk, null, kotlin.math.abs(minor), null, ms,
                     title, t.note.ifBlank { null }, t.subCategoryPk ?: t.categoryPk)
+            }
+            // A settled loan: add the money coming back (lent) or going out (borrowed) so the balance matches Cashew.
+            if (settledLoan(t) && t.categoryPk != BALANCE_CORRECTION_PK) {
+                val at = maxOf(ms, toMillis(t.modified, zone) ?: ms)
+                entries += PlannedEntry("cashew:${t.pk}:settled", if (minor < 0) PlannedKind.INCOME else PlannedKind.EXPENSE, t.walletPk, null,
+                    kotlin.math.abs(minor), null, at, (if (t.type == 3) "Received back: " else "Paid back: ") + t.name.ifBlank { "loan" },
+                    "Settled in Cashew", t.subCategoryPk ?: t.categoryPk)
             }
         }
         return CashewPlan(entries.sortedBy { it.epochMillis }, skipped, expected)

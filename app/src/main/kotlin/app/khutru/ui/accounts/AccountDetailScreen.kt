@@ -78,6 +78,7 @@ data class AccountDetailState(
     val accountNames: Map<String, String> = emptyMap(),
     val accountCurrency: Map<String, String> = emptyMap(),
     val card: CardCycleInfo? = null,
+    val trend: List<app.khutru.core.report.FlowBucket> = emptyList(),
 )
 
 /** Credit card bill status from the statement/due days. Amounts are positive minor units owed. */
@@ -92,8 +93,8 @@ class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHand
     val accountId: String = checkNotNull(handle["id"])
 
     val state: StateFlow<AccountDetailState> = combine(
-        c.accounts.accounts, c.txns.observeRange(accountId, Long.MIN_VALUE, Long.MAX_VALUE), c.categories.categories,
-    ) { accs, txns, cats ->
+        c.accounts.accounts, c.txns.observeRange(accountId, Long.MIN_VALUE, Long.MAX_VALUE), c.categories.categories, c.settings.display,
+    ) { accs, txns, cats, disp ->
         val acc = accs.firstOrNull { it.id == accountId }
         // Running balance: walk oldest → newest from the opening balance, then show newest first.
         var running = acc?.openingBalance ?: 0
@@ -103,7 +104,8 @@ class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHand
             LedgerRow(t, running)
         }.asReversed()
         AccountDetailState(acc, running, rows, cats.associateBy { it.id }, accs.associate { it.id to it.name },
-            accs.associate { it.id to it.currency }, acc?.let { cardInfo(it, asc, LocalDate.now(zone)) })
+            accs.associate { it.id to it.currency }, acc?.let { cardInfo(it, asc, LocalDate.now(zone)) },
+            app.khutru.data.CashFlowTrend.monthly(asc.map { it.txn }, setOf(accountId), app.khutru.core.calendar.PeriodCalculator(disp.calendar), LocalDate.now(zone), zone))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountDetailState())
 
     fun correctBalance(target: Long, note: String?) = viewModelScope.launch {
@@ -181,6 +183,9 @@ fun AccountDetailScreen(
                         a.institution?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
+            }
+            if (s.trend.isNotEmpty()) item {
+                app.khutru.ui.reports.CashFlowTrendCard(s.trend, ccy, Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp))
             }
             s.card?.let { cc ->
                 item {

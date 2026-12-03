@@ -85,6 +85,7 @@ class CashewImporter(
             amount = c.dbl("amount"), note = c.str("note").orEmpty(), categoryPk = c.str("category_fk").orEmpty(),
             subCategoryPk = c.str("sub_category_fk"), walletPk = c.str("wallet_fk") ?: "0", date = c.raw("date_created"),
             income = c.bool("income"), type = c.int("type"), paid = c.bool("paid"), skipPaid = c.bool("skip_paid"),
+            modified = c.raw("date_time_modified"),
         )) } }
         val home = settings.display.first().homeCurrency
         val plan = CashewImport.plan(wallets, rows, { decimals(it, home) }, zone)
@@ -160,6 +161,13 @@ class CashewImporter(
             BalanceCheck(acc.name, acc.currency, b.plan.expectedBalance[w.pk] ?: 0, db.accounts().balanceAt(id, Long.MAX_VALUE))
         }
         return CashewResult(created, failed, newAccounts, newCats, checks)
+    }
+
+    /** Removes every entry this importer created (accounts and categories stay). Returns how many. */
+    suspend fun undo(): Int = db.withTransaction {
+        val ids = db.txns().idsBySourcePrefix("cashew:")
+        ids.forEach { txns.delete(it) }
+        ids.size
     }
 
     private fun parseColour(s: String): Int? = runCatching {

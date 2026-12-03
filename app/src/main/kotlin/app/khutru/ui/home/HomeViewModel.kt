@@ -28,6 +28,7 @@ data class HomeState(
     val accounts: List<AccountRow> = emptyList(),
     val available: Long = 0,
     val netWorth: Long = 0,
+    val trend: List<app.khutru.core.report.FlowBucket> = emptyList(),
     val monthIncome: Long = 0,
     val monthExpense: Long = 0,
     /** Balances in currencies other than the home currency (not summed until FX rates exist). */
@@ -42,6 +43,7 @@ data class HomeState(
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
     private val zone = ZoneId.systemDefault()
     private val recentFrom = LocalDate.now(zone).minusDays(40).atStartOfDay(zone).toInstant().toEpochMilli()
+    private val trendFrom = LocalDate.now(zone).minusDays(200).atStartOfDay(zone).toInstant().toEpochMilli()
 
     private data class Inputs(
         val accounts: List<AccountEntity>, val balances: List<app.khutru.data.db.AccountBalance>,
@@ -50,7 +52,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     private val inputs = combine(
         c.accounts.accounts, c.accounts.balances, c.txns.due,
-        c.txns.observeRange(null, recentFrom, Long.MAX_VALUE), c.categories.categories,
+        c.txns.observeRange(null, trendFrom, Long.MAX_VALUE), c.categories.categories,
     ) { a, b, d, r, cats -> Inputs(a, b, d, r, cats) }
 
     val budgets: StateFlow<List<app.khutru.data.BudgetCard>> = c.budgets.cards(c.categories.categories)
@@ -59,7 +61,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val state: StateFlow<HomeState> = combine(inputs, c.settings.display) { i, display ->
-        val accounts = i.accounts; val balances = i.balances; val due = i.due; val recent = i.recent; val cats = i.cats
+        val accounts = i.accounts; val balances = i.balances; val due = i.due; val cats = i.cats
+        val recent = i.recent.filter { it.txn.date >= recentFrom }
         val bal = balances.associate { it.accountId to it.balance }
         val active = accounts.filter { !it.archived }
         val rows = active.map { AccountRow(it, bal[it.id] ?: it.openingBalance) }
@@ -77,6 +80,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             accounts = rows,
             available = available,
             netWorth = netWorth,
+            trend = app.khutru.data.CashFlowTrend.monthly(i.recent.map { it.txn },
+                homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL }.map { it.account.id }.toSet(),
+                app.khutru.core.calendar.PeriodCalculator(display.calendar), today, zone),
             monthIncome = month.filter { it.txn.type == TxnType.INCOME && it.txn.accountId in homeIds }.sumOf { it.txn.amount },
             monthExpense = month.filter { it.txn.type == TxnType.EXPENSE && it.txn.accountId in homeIds }.sumOf { it.txn.amount },
             otherCurrencies = rows.filter { it.account.currency != home }.groupBy { it.account.currency }
