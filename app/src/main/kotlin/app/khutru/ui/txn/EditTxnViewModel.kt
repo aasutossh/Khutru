@@ -77,6 +77,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private val inboxId: String? = handle.get<String>("inboxId")
     private val payTo: String? = handle.get<String>("payTo")
     private val presetAmount: Long? = handle.get<String>("amount")?.toLongOrNull()
+    private val presetLoan: String? = handle.get<String>("loanId")
     private val zone = ZoneId.systemDefault()
 
     private val _ui = MutableStateFlow(EditTxnUi())
@@ -115,6 +116,11 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                         expr = presetAmount?.takeIf { a -> a > 0 }?.toMajorUnits(card?.currency?.let { Currencies.find(it) } ?: Currencies.NPR)?.stripTrailingZeros()?.toPlainString() ?: "",
                         title = card?.let { c -> "${c.name} bill" } ?: "")
                 }
+            } else if (existing == null && presetLoan != null) {
+                // "Pay EMI" from a loan page: open on the loan payment, filled in.
+                _ui.update { it.copy(accountId = accs.firstOrNull()?.id, loanMode = LoanMode.REPAY) }
+                setLoan(presetLoan, c.loans.views.first())
+                _ui.update { it.copy(loaded = true) }
             } else if (existing == null) {
                 _ui.update { it.copy(loaded = true, accountId = presetAccount ?: accs.firstOrNull()?.id) }
             } else {
@@ -182,8 +188,8 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     }.also { if (m == LoanMode.REPAY && _ui.value.loanId == null) loans.value.singleOrNull()?.let { l -> setLoan(l.loan.id) } }
 
     /** Picks the loan to pay and suggests the amount due, split interest-first like the bank does. */
-    fun setLoan(id: String) {
-        val v = loans.value.firstOrNull { it.loan.id == id } ?: return
+    fun setLoan(id: String, from: List<app.khutru.data.LoanView> = loans.value) {
+        val v = from.firstOrNull { it.loan.id == id } ?: return
         val ccy = Currencies.find(v.currency) ?: Currencies.NPR
         fun fmt(x: Long) = if (x > 0) x.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else ""
         val st = v.state

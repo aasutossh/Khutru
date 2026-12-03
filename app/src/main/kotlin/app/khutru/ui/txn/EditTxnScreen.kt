@@ -62,6 +62,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -94,13 +95,21 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
     val loans by vm.loans.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
-    var keypadFor by rememberSaveable { mutableStateOf<String?>(MAIN) }
+    // The keypad shows only while an amount is being typed. A new entry starts on the amount; an edit starts closed.
+    var keypadFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var keypadInit by rememberSaveable { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    /** Opens the keypad for an amount and drops focus from any text field, which hides the system keyboard. */
+    fun openKeypad(target: String) { focusManager.clearFocus(); keypadFor = target }
+    /** Text fields close the keypad when they get focus. */
+    val closesKeypad = Modifier.onFocusChanged { if (it.isFocused) keypadFor = null }
     var pickCategoryFor by remember { mutableStateOf<String?>(null) } // "main" or split line id
     var showDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(s.saved) { if (s.saved) onDone() }
     if (!s.loaded) return
+    if (!keypadInit) { keypadInit = true; if (s.isNew && s.expr.isEmpty()) keypadFor = MAIN }
 
     val loanMode = s.loanMode
     val payingLoan = loans.firstOrNull { it.loan.id == s.loanId }
@@ -174,14 +183,14 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     },
                     expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
                     color = typeColor, focused = keypadFor == MAIN,
-                    onClick = { keypadFor = MAIN },
+                    onClick = { openKeypad(MAIN) },
                 )
                 if (crossCurrency) {
                     AmountDisplay(
                         label = "Received (${toCcy.code})", expr = s.toExpr,
                         preview = vm.evalMinor(s.toExpr, toCcy)?.let { d.money(it, toCcy) },
                         color = typeColor, focused = keypadFor == RECEIVED,
-                        onClick = { keypadFor = RECEIVED },
+                        onClick = { openKeypad(RECEIVED) },
                     )
                 }
 
@@ -190,7 +199,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                         label = "of which interest", expr = s.interestExpr,
                         preview = vm.evalMinor(s.interestExpr, ccy)?.let { d.money(it, ccy) },
                         color = MaterialTheme.colorScheme.onSurfaceVariant, focused = keypadFor == INTEREST,
-                        onClick = { keypadFor = INTEREST },
+                        onClick = { openKeypad(INTEREST) },
                     )
                     val total = vm.amountMinor(s) ?: 0
                     val interest = vm.evalMinor(s.interestExpr, ccy) ?: 0
@@ -219,7 +228,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                         }
                         CategoryField(catById[s.categoryId], catById) { pickCategoryFor = "main"; keypadFor = null }
                     } else {
-                        SplitEditor(s, vm, catById, ccy, typeColor, keypadFor, onFocusLine = { keypadFor = it },
+                        SplitEditor(s, vm, catById, ccy, typeColor, keypadFor, onFocusLine = { openKeypad(it) },
                             onRemoveLine = { id -> if (keypadFor == id) keypadFor = null; vm.removeLine(id) },
                         ) { lineId -> pickCategoryFor = lineId; keypadFor = null }
                     }
@@ -228,7 +237,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 if (loanMode != LoanMode.REPAY) OutlinedTextField(
                     value = s.title, onValueChange = vm::setTitle,
                     label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title / payee" }) },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, modifier = Modifier.fillMaxWidth().then(closesKeypad),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
                 val suggestion = s.suggestedCategoryId?.let { catById[it] }
@@ -253,7 +262,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
-                    modifier = Modifier.fillMaxWidth(), minLines = 2)
+                    modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2)
 
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.height(8.dp))

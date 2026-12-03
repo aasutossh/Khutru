@@ -354,14 +354,6 @@ class LoanDetailViewModel(private val c: AppContainer, handle: SavedStateHandle)
     val loanId: String = checkNotNull(handle["id"])
     val view: StateFlow<LoanView?> = c.loans.views.map { l -> l.firstOrNull { it.loan.id == loanId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    val accounts: StateFlow<List<AccountEntity>> = c.accounts.accounts.map { l -> l.filter { !it.archived && it.kind != AccountKind.LOAN } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val error = MutableStateFlow<String?>(null)
-
-    fun pay(accountId: String, date: LocalDate, principal: Long, interest: Long, onDone: () -> Unit) = viewModelScope.launch {
-        try { c.loans.recordPayment(loanId, accountId, date, principal, interest); error.value = null; onDone() }
-        catch (e: Exception) { error.value = e.message ?: "Could not record payment" }
-    }
     fun setClosed(closed: Boolean) = viewModelScope.launch { c.loans.setClosed(loanId, closed) }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { LoanDetailViewModel(container(), createSavedStateHandle()) } } }
@@ -369,13 +361,11 @@ class LoanDetailViewModel(private val c: AppContainer, handle: SavedStateHandle)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, vm: LoanDetailViewModel = viewModel(factory = LoanDetailViewModel.Factory)) {
+fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (String) -> Unit, vm: LoanDetailViewModel = viewModel(factory = LoanDetailViewModel.Factory)) {
     val v by vm.view.collectAsStateWithLifecycle()
-    val accounts by vm.accounts.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val loan = v ?: return
     val ccy = d.currency(loan.currency)
-    var paying by remember { mutableStateOf(false) }
     val lent = loan.direction == LoanDirection.LENT
 
     Scaffold(topBar = {
@@ -405,7 +395,7 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, vm: LoanDetai
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { paying = true }, enabled = !loan.loan.closed) { Text(if (lent) "Record repayment" else "Pay EMI / repay") }
+                    Button(onClick = { onPay(loan.loan.id) }, enabled = !loan.loan.closed) { Text(if (lent) "Record repayment" else "Pay EMI / repay") }
                     TextButton(onClick = { vm.setClosed(!loan.loan.closed) }) { Text(if (loan.loan.closed) "Reopen" else "Mark closed") }
                 }
             }
@@ -438,55 +428,4 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, vm: LoanDetai
             }
         }
     }
-
-    if (paying) PaymentDialog(loan, accounts.filter { it.currency == loan.currency }, vm, onDismiss = { paying = false })
 }
-
-@Composable
-private fun PaymentDialog(v: LoanView, accounts: List<AccountEntity>, vm: LoanDetailViewModel, onDismiss: () -> Unit) {
-    val d = LocalDisplay.current
-    val ccy = d.currency(v.currency)
-    val err by vm.error.collectAsStateWithLifecycle()
-    fun fmt(x: Long) = x.toMajorUnits(ccy).stripTrailingZeros().toPlainString()
-    // Suggest the next due amount, split interest-first like the bank does.
-    val s = v.state
-    val suggestedInterest = s?.let { st -> if (st.unpaidInterest > 0) st.unpaidInterest else st.nextDue?.interest ?: 0 } ?: 0
-    val suggestedTotal = s?.let { st -> if (st.arrears > 0) st.arrears else st.nextDueAmount } ?: v.outstanding
-    var total by remember { mutableStateOf(if (suggestedTotal > 0) fmt(suggestedTotal) else "") }
-    var interest by remember { mutableStateOf(if (suggestedInterest > 0) fmt(minOf(suggestedInterest, suggestedTotal))  else "") }
-    var account by remember { mutableStateOf(v.loan.linkedAccountId ?: accounts.firstOrNull()?.id) }
-    var date by remember { mutableStateOf(LocalDate.now()) }
-    var pickDate by remember { mutableStateOf(false) }
-    val totalMinor = parseMinor(total, v.currency) ?: 0
-    val interestMinor = if (interest.isBlank()) 0 else parseMinor(interest, v.currency) ?: -1
-    val principal = totalMinor - interestMinor
-    val lent = v.direction == LoanDirection.LENT
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (lent) "Repayment received" else "Payment") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(total, { total = it }, label = { Text("Total paid") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(interest, { interest = it }, label = { Text("of which interest") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                Text("Principal: " + (if (principal >= 0 && interestMinor >= 0) d.money(principal, ccy) else "check amounts"),
-                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text("Principal is recorded as a transfer, interest as ${if (lent) "income" else "an expense"}.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { pickDate = true }) { Text(d.date(date)) }
-                Text(if (lent) "Into account" else "From account", style = MaterialTheme.typography.labelLarge)
-                AccountChips(accounts, account) { account = it }
-                err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = account != null && totalMinor > 0 && interestMinor >= 0 && principal >= 0,
-                onClick = { vm.pay(account!!, date, principal, interestMinor, onDismiss) },
-            ) { Text("Record") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-    if (pickDate) KDatePickerDialog(date, onDismiss = { pickDate = false }) { date = it; pickDate = false }
-}
-
