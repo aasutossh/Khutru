@@ -92,6 +92,20 @@ class SyncRepository(
         return api to s.accessToken!!
     }
 
+    /** Other members of the user's families (for linking people), or empty when not signed in / no family. */
+    suspend fun familyMembers(): List<FamilyMember> = withContext(Dispatchers.IO) {
+        if (!current().signedIn) return@withContext emptyList()
+        val (api, tok) = token()
+        val me = current().userId
+        val ids = api.select(tok, "family_member", "select=user_id")
+            .mapNotNull { (it["user_id"] as? kotlinx.serialization.json.JsonPrimitive)?.content }.filter { it != me }.distinct()
+        if (ids.isEmpty()) return@withContext emptyList()
+        api.select(tok, "profile", "select=id,display_name,email&id=in.(${ids.joinToString(",")})").map { p ->
+            fun f(k: String) = (p[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            FamilyMember(f("id") ?: "", f("display_name")?.ifBlank { null } ?: f("email") ?: "Family member")
+        }.filter { it.userId.isNotEmpty() }
+    }
+
     /** Push local changes, then pull everyone's changes. One run at a time. */
     suspend fun syncNow(): SyncReport = mutex.withLock {
         withContext(Dispatchers.IO) {
@@ -124,3 +138,5 @@ class SyncRepository(
         }
     }
 }
+
+data class FamilyMember(val userId: String, val name: String)

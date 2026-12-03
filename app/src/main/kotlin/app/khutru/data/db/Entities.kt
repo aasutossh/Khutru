@@ -75,6 +75,8 @@ data class CategoryEntity(
     val createdAt: Long, val updatedAt: Long,
     val createdBy: String, val updatedBy: String,
     val deleted: Boolean = false, val dirty: Boolean = true,
+    /** Person new expenses in this category are "spent by" unless changed. */
+    val defaultSpentBy: String? = null,
 )
 
 /** Someone who spends from the family's money (Me, spouse, parents…); needs no app or account. */
@@ -84,6 +86,8 @@ data class PersonEntity(
     val ownerId: String,
     val name: String,
     val sortOrder: Int = 0,
+    /** The family member (sync user id) this person is, once they have joined; null until linked. */
+    val userId: String? = null,
     val createdAt: Long, val updatedAt: Long,
     val createdBy: String, val updatedBy: String,
     val deleted: Boolean = false, val dirty: Boolean = true,

@@ -1,7 +1,8 @@
 package app.khutru.ui.txn
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
@@ -21,6 +22,7 @@ import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.colorOf
 
 /** One transaction in a list. [perspectiveAccountId] flips transfer sign when viewing the destination account. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TxnRow(
     t: TxnWithLines,
@@ -30,6 +32,10 @@ fun TxnRow(
     onClick: () -> Unit,
     perspectiveAccountId: String? = null,
     showDate: Boolean = true,
+    /** Names for "spent by"; when given, the person shows in the subtitle. */
+    personNames: Map<String, String> = emptyMap(),
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
 ) {
     val d = LocalDisplay.current
     val x = t.txn
@@ -58,6 +64,7 @@ fun TxnRow(
             if (x.title.isNotBlank() && cat != null) add(if (parent != null) "${parent.name} › ${cat.name}" else cat.name)
             add(accountNames[x.accountId] ?: "")
         }
+        x.spentBy?.let { personNames[it] }?.let { add(it) }
         if (showDate) add(d.shortDate(d.localDate(x.date)))
     }.filter { it.isNotBlank() }.joinToString(" · ")
 
@@ -66,8 +73,12 @@ fun TxnRow(
     val ccy = d.currency(accountCurrency[if (isDest) x.toAccountId else x.accountId])
 
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        leadingContent = { IconBadge(icon, tint) },
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        colors = if (selected) androidx.compose.material3.ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            else androidx.compose.material3.ListItemDefaults.colors(),
+        leadingContent = {
+            if (selected) IconBadge(Icons.Filled.Check, MaterialTheme.colorScheme.primary) else IconBadge(icon, tint)
+        },
         headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         trailingContent = { AmountText(shownAmount, x.type, ccy, perspectiveAccountIsDestination = isDest) },

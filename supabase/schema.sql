@@ -133,9 +133,12 @@ create table if not exists public.payee (
 create table if not exists public.person (
   id uuid primary key, owner_id uuid not null default auth.uid(),
   name text not null, sort_order int not null default 0,
+  user_id uuid references auth.users(id) on delete set null,
   created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
   deleted boolean not null default false
 );
+-- Added after the first release; also applied to existing projects.
+alter table public.person add column if not exists user_id uuid references auth.users(id) on delete set null;
 create table if not exists public.tag (
   id uuid primary key, owner_id uuid not null default auth.uid(),
   name text not null, color int,
@@ -204,6 +207,7 @@ create table if not exists public.txn (
 );
 -- "Spent by" (a person); added after the first release, so also applied to existing projects.
 alter table public.txn add column if not exists spent_by uuid;
+alter table public.category add column if not exists default_spent_by uuid;
 create index if not exists txn_account_date on public.txn(account_id, date);
 create index if not exists txn_updated on public.txn(updated_at);
 
@@ -345,12 +349,20 @@ create policy p_share_write on public.account_share for all using (
 do $$
 declare t text;
 begin
-  foreach t in array array['category','payee','person','tag','budget','budget_limit','recurring_rule','template','rule','fx_rate']
+  foreach t in array array['category','payee','tag','budget','budget_limit','recurring_rule','template','rule','fx_rate']
   loop
     execute format('drop policy if exists p_owner on public.%I', t);
     execute format('create policy p_owner on public.%I for all using (owner_id = auth.uid()) with check (owner_id = auth.uid())', t);
   end loop;
 end $$;
+
+-- People ("spent by") belong to the family: any family member can see, add, rename and link them,
+-- so a person added before someone joins can be linked to them later and both phones share it.
+drop policy if exists p_owner on public.person;
+drop policy if exists p_person_family on public.person;
+create policy p_person_family on public.person for all
+  using (owner_id = auth.uid() or public.is_family_peer(owner_id))
+  with check (owner_id = auth.uid() or public.is_family_peer(owner_id));
 
 -- Entries in a shared account always use the ACCOUNT OWNER's categories.
 -- So a reader of a shared account may read exactly the categories owned by that account's owner.

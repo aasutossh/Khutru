@@ -98,6 +98,10 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         (editId?.let { c.txns.history(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()))
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val myUserId = MutableStateFlow("")
+    /** The person linked to me: my own new expenses start as spent by them. */
+    private var mePersonId: String? = null
+    /** Once the user picks (or clears) a person, category defaults stop changing it. */
+    private var spentByTouched = false
 
     /** Open loans, for recording a payment. */
     val loans: StateFlow<List<app.khutru.data.LoanView>> = c.loans.views
@@ -107,7 +111,11 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private var learner = CategoryLearner()
 
     init {
-        viewModelScope.launch { myUserId.value = c.session.userId() }
+        viewModelScope.launch {
+            myUserId.value = c.session.userId()
+            mePersonId = c.people.me()?.id
+            if (editId == null) _ui.update { if (it.spentBy == null) it.copy(spentBy = mePersonId) else it }
+        }
         // The suggester loads separately: the form shows at once and suggestions start when it is ready.
         viewModelScope.launch {
             learner = c.txns.learner()
@@ -225,14 +233,25 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     fun setToExpr(e: String) = _ui.update { it.copy(toExpr = e, error = null) }
     fun setAccount(id: String) = _ui.update { it.copy(accountId = id, toAccountId = if (it.toAccountId == id) null else it.toAccountId) }
     fun setToAccount(id: String) = _ui.update { it.copy(toAccountId = id) }
-    fun setCategory(id: String?) = _ui.update { it.copy(categoryId = id, suggestedCategoryId = null, error = null) }
+    fun setCategory(id: String?) = _ui.update {
+        it.copy(categoryId = id, suggestedCategoryId = null, error = null,
+            spentBy = if (it.isNew && !spentByTouched) defaultPersonFor(id) else it.spentBy)
+    }
+
+    /** Category's default person (or its parent's), else the person linked to me. */
+    private fun defaultPersonFor(categoryId: String?): String? {
+        val all = categories.value
+        val cat = all.firstOrNull { it.id == categoryId }
+        return cat?.defaultSpentBy ?: cat?.parentId?.let { p -> all.firstOrNull { it.id == p }?.defaultSpentBy } ?: mePersonId
+    }
     fun setDate(d: LocalDate) = _ui.update { it.copy(date = d) }
     fun setNote(n: String) = _ui.update { it.copy(note = n) }
     /** Tapping the selected person again clears it. */
-    fun toggleSpentBy(id: String) = _ui.update { it.copy(spentBy = if (it.spentBy == id) null else id) }
+    fun toggleSpentBy(id: String) { spentByTouched = true; _ui.update { it.copy(spentBy = if (it.spentBy == id) null else id) } }
     fun addPerson(name: String) = viewModelScope.launch {
         if (name.isBlank()) return@launch
         val id = c.people.add(name)
+        spentByTouched = true
         _ui.update { it.copy(spentBy = id) }
     }
     fun setTitle(t: String) {

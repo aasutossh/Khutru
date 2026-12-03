@@ -81,6 +81,11 @@ class TableBuilder(private val d: Display, private val ccy: Currency, private va
         p.map { listOf(text(it.name), m(it.amount), text(it.count.toString())) }, listOf(rangeNote),
     )
 
+    fun spentBy(p: List<app.khutru.data.PersonTotal>, names: Map<String, String>) = ReportTable(
+        "Spent by", listOf("Person", "Amount"),
+        p.map { listOf(text(it.personId?.let { id -> names[id] ?: "Removed person" } ?: "Not set"), m(it.amount)) }, listOf(rangeNote),
+    )
+
     fun cashbook(title: String, cb: Cashbook, accountNames: Map<String, String>) = ReportTable(
         title, listOf("Date", "Title", "Account", "In", "Out", "Balance"),
         listOf(listOf(text(d.date(range.start)), text("Opening balance"), text(""), text(""), text(""), m(cb.opening))) +

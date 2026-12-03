@@ -27,7 +27,7 @@ class MigrationTest {
         emptyList(),
     )
 
-    @Test fun v1ToV2KeepsEntriesAndAddsPeople() {
+    @Test fun upgradesKeepEntries() {
         helper.createDatabase(1).apply {
             execSQL("INSERT INTO account (id, ownerId, name, kind, subtype, currency, openingBalance, locked, archived, excludeFromReports, sort, createdAt, updatedAt, createdBy, updatedBy, deleted, dirty) " +
                 "VALUES ('a', 'u', 'Bank', 'NORMAL', 'BANK', 'NPR', 0, 0, 0, 0, 0, 1, 1, 'u', 'u', 0, 1)")
@@ -41,5 +41,9 @@ class MigrationTest {
         }
         conn.prepare("SELECT count(*) FROM person").use { st -> assertTrue(st.step()); assertEquals(0L, st.getLong(0)) }
         conn.close()
+        // And on to v3 (person.userId, category.defaultSpentBy).
+        val v3 = helper.runMigrationsAndValidate(3, emptyList())
+        v3.prepare("SELECT title FROM txn WHERE id = 't'").use { st -> assertTrue(st.step()); assertEquals("Tea", st.getText(0)) }
+        v3.close()
     }
 }

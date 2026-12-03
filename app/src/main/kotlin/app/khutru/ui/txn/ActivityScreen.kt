@@ -1,5 +1,15 @@
 package app.khutru.ui.txn
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -51,6 +61,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -63,13 +74,22 @@ data class ActivityState(
     val categories: Map<String, CategoryEntity> = emptyMap(),
     val accountNames: Map<String, String> = emptyMap(),
     val accountCurrency: Map<String, String> = emptyMap(),
+    val people: List<app.khutru.data.db.PersonEntity> = emptyList(),
+    /** Spent-by filter: null = everyone, [NOT_SET] = expenses without a person, else a person id. */
+    val personFilter: String? = null,
 )
+
+const val NOT_SET = "-"
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActivityViewModel(private val c: AppContainer) : ViewModel() {
     private val zone = ZoneId.systemDefault()
     private val anchor = MutableStateFlow(LocalDate.now(zone))
     private val query = MutableStateFlow("")
+    private val personFilter = MutableStateFlow<String?>(null)
+    /** Entries picked with a long press, for bulk actions. */
+    val selected = MutableStateFlow<Set<String>>(emptySet())
+    private val filters = combine(query, personFilter, c.people.people) { q, p, people -> Triple(q, p, people) }
 
     /** Month containing the anchor, in the user's calendar. */
     private fun monthRange(anchor: LocalDate, mode: CalendarMode): Pair<LocalDate, LocalDate> =
@@ -84,12 +104,20 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
                 to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1)
         }
 
-    val state: StateFlow<ActivityState> = combine(txns, query, anchor, c.accounts.accounts, c.categories.categories) { list, q, a, accs, cats ->
+    val state: StateFlow<ActivityState> = combine(txns, filters, anchor, c.accounts.accounts, c.categories.categories) { list, f, a, accs, cats ->
+        val (q, pf, people) = f
         val catMap = cats.associateBy { it.id }
         val names = accs.associate { it.id to it.name }
-        val filtered = if (q.isBlank()) list else list.filter { t ->
+        val personNames = people.associate { it.id to it.name }
+        val byPerson = when (pf) {
+            null -> list
+            NOT_SET -> list.filter { it.txn.type == TxnType.EXPENSE && it.txn.spentBy == null }
+            else -> list.filter { it.txn.spentBy == pf }
+        }
+        val filtered = if (q.isBlank()) byPerson else byPerson.filter { t ->
             val catNames = t.lines.mapNotNull { l -> l.categoryId?.let { catMap[it]?.name } }
-            (listOf(t.txn.title, t.txn.note ?: "", names[t.txn.accountId] ?: "") + catNames).any { it.contains(q, ignoreCase = true) }
+            (listOf(t.txn.title, t.txn.note ?: "", names[t.txn.accountId] ?: "", t.txn.spentBy?.let { personNames[it] } ?: "") + catNames)
+                .any { it.contains(q, ignoreCase = true) }
         }
         ActivityState(
             monthAnchor = a, query = q,
@@ -98,6 +126,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
             income = filtered.filter { it.txn.type == TxnType.INCOME }.sumOf { it.txn.amount },
             expense = filtered.filter { it.txn.type == TxnType.EXPENSE }.sumOf { it.txn.amount },
             categories = catMap, accountNames = names, accountCurrency = accs.associate { it.id to it.currency },
+            people = people, personFilter = pf,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityState())
 
@@ -106,6 +135,19 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
         else it.withDayOfMonth(1).plusMonths(delta)
     }
     fun setQuery(q: String) { query.value = q }
+    fun setPersonFilter(p: String?) { personFilter.value = p }
+    fun toggleSelect(id: String) = selected.update { if (id in it) it - id else it + id }
+    fun clearSelection() { selected.value = emptySet() }
+    /** Selects every expense currently shown (spent-by applies to expenses only). */
+    fun selectAllShown() {
+        selected.value = state.value.days.flatMap { it.second }.filter { it.txn.type == TxnType.EXPENSE }.map { it.txn.id }.toSet()
+    }
+    val bulkMessage = MutableStateFlow<String?>(null)
+    fun assignSelected(personId: String?) = viewModelScope.launch {
+        val n = c.txns.setSpentBy(selected.value, personId)
+        bulkMessage.value = "Updated $n ${if (n == 1) "entry" else "entries"}" + (if (n < selected.value.size) " (only expenses have a person)" else "")
+        selected.value = emptySet()
+    }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { ActivityViewModel(container()) } }
@@ -116,9 +158,23 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
 @Composable
 fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, vm: ActivityViewModel = viewModel(factory = ActivityViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
+    val selected by vm.selected.collectAsStateWithLifecycle()
+    val bulkMessage by vm.bulkMessage.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
+    var pickPerson by remember { mutableStateOf(false) }
+    val selecting = selected.isNotEmpty()
+    androidx.activity.compose.BackHandler(enabled = selecting) { vm.clearSelection() }
+    val personNames = s.people.associate { it.id to it.name }
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
-        TopAppBar(title = { Text("Activity", fontWeight = FontWeight.Bold) })
+        if (selecting) TopAppBar(
+            navigationIcon = { IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Cancel selection") } },
+            title = { Text("${selected.size} selected") },
+            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            actions = {
+                TextButton(onClick = vm::selectAllShown) { Text("All") }
+                TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" Spent by") }
+            },
+        ) else TopAppBar(title = { Text("Activity", fontWeight = FontWeight.Bold) })
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.shiftMonth(-1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -135,6 +191,19 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         )
+        if (s.people.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(s.personFilter == null, { vm.setPersonFilter(null) }, label = { Text("Everyone") })
+                s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.setPersonFilter(p.id) }, label = { Text(p.name) }) }
+                FilterChip(s.personFilter == NOT_SET, { vm.setPersonFilter(NOT_SET) }, label = { Text("Not set") })
+            }
+        }
+        if (!selecting && s.people.isNotEmpty() && s.days.isNotEmpty()) Text("Long-press entries to set who spent them in bulk.",
+            Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        bulkMessage?.let {
+            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            androidx.compose.runtime.LaunchedEffect(it) { kotlinx.coroutines.delay(3000); vm.bulkMessage.value = null }
+        }
         if (s.days.isEmpty()) {
             EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing here", "No entries this month. Tap + to add one.")
         }
@@ -150,10 +219,33 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                 }
                 items(list, key = { it.txn.id }) { t ->
                     androidx.compose.foundation.layout.Box(Modifier.animateItem()) {
-                        TxnRow(t, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(t.txn.id) }, showDate = false)
+                        TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
+                            onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = false,
+                            personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected)
                     }
                 }
             }
         }
     }
+    if (pickPerson) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { pickPerson = false },
+        title = { Text("Spent by") },
+        text = {
+            Column {
+                Text("For the ${selected.size} selected entries (expenses only).", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (s.people.isEmpty()) Text("Add people first: More → People.")
+                s.people.forEach { p ->
+                    TextButton(onClick = { vm.assignSelected(p.id); pickPerson = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text(p.name, Modifier.fillMaxWidth())
+                    }
+                }
+                TextButton(onClick = { vm.assignSelected(null); pickPerson = false }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Nobody (clear)", Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { pickPerson = false }) { Text("Cancel") } },
+    )
 }

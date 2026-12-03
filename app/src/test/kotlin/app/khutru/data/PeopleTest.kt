@@ -1,0 +1,91 @@
+package app.khutru.data
+
+import android.app.Application
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.khutru.data.db.CategoryType
+import app.khutru.data.db.KhutruDatabase
+import app.khutru.data.db.TxnType
+import app.khutru.settings.SettingsRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class PeopleTest {
+    private val app: Application = ApplicationProvider.getApplicationContext()
+    private lateinit var db: KhutruDatabase
+    private lateinit var cats: CategoryRepository
+    private lateinit var txns: TxnRepository
+    private lateinit var people: PeopleRepository
+
+    @Before fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(app, KhutruDatabase::class.java).allowMainThreadQueries().build()
+        val settings = SettingsRepository(app); val session = Session(settings)
+        cats = CategoryRepository(db, session, settings); txns = TxnRepository(db, session); people = PeopleRepository(db, session, txns)
+    }
+    @After fun tearDown() { db.close() }
+
+    private suspend fun spend(cat: String?, by: String? = null, type: TxnType = TxnType.EXPENSE) =
+        txns.save(TxnDraft(type = type, accountId = "a", amount = 100, date = 1, lines = listOf(LineDraft(cat, 100)), spentBy = by))
+    private suspend fun by(id: String) = db.txns().get(id)!!.txn.spentBy
+
+    @Test fun assignByCategoryIncludesSubcategoriesAndRespectsOnlyUnset() = runBlocking {
+        val school = cats.create("School", CategoryType.EXPENSE, null, null, null)
+        val fees = cats.create("Fees", CategoryType.EXPENSE, school, null, null)
+        val food = cats.create("Food", CategoryType.EXPENSE, null, null, null)
+        val dad = people.add("Dad"); val kid = people.add("Kid")
+        val t1 = spend(school); val t2 = spend(fees); val t3 = spend(fees, by = dad); val t4 = spend(food)
+
+        val n = people.assignCategories(listOf(school, fees), kid, onlyUnset = true, asDefault = true)
+
+        assertEquals(2, n)
+        assertEquals(kid, by(t1)); assertEquals(kid, by(t2)); assertEquals(dad, by(t3)); assertNull(by(t4))
+        assertEquals(kid, db.categories().observeAll().first().single { it.id == school }.defaultSpentBy)
+        // Each changed entry has a history record naming the new person.
+        assertTrue(txns.history(t1).first().any { EntryHistory.decode(it.after)?.spentBy == kid })
+
+        people.assignCategories(listOf(fees), kid, onlyUnset = false, asDefault = false)
+        assertEquals(kid, by(t3))
+    }
+
+    @Test fun mergeMovesEntriesDefaultsAndLink() = runBlocking {
+        val food = cats.create("Food", CategoryType.EXPENSE, null, null, null)
+        val mom = people.add("Mom"); val ama = people.add("Ama", userId = "user-mom")
+        val t = spend(food, by = ama)
+        people.assignCategories(listOf(food), ama, onlyUnset = true, asDefault = true)
+
+        people.merge(ama, mom)
+
+        assertEquals(mom, by(t))
+        assertEquals(mom, db.categories().observeAll().first().single { it.id == food }.defaultSpentBy)
+        val left = db.people().observeAll().first()
+        assertEquals(listOf("Mom"), left.map { it.name })
+        assertEquals("user-mom", left.single().userId)
+    }
+
+    @Test fun linkingIsUniquePerUserAndRemoveClearsEntries() = runBlocking {
+        val a = people.add("A"); val b = people.add("B")
+        people.link(a, "u1"); people.link(b, "u1")
+        assertNull(db.people().get(a)!!.userId)
+        assertEquals(b, db.people().forUser("u1")!!.id)
+
+        val t = spend(null, by = b)
+        people.remove(b)
+        assertNull(by(t))
+        assertNull(db.people().forUser("u1"))
+    }
+
+    @Test fun onlyExpensesGetAPerson() = runBlocking {
+        val p = people.add("P")
+        val inc = spend(null, type = TxnType.INCOME)
+        assertEquals(0, txns.setSpentBy(listOf(inc), p))
+    }
+}

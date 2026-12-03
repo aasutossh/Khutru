@@ -59,7 +59,7 @@ class AppContainer(app: Application) {
     val accounts = AccountRepository(db, session)
     val categories = CategoryRepository(db, session, settings)
     val txns = TxnRepository(db, session)
-    val people = PeopleRepository(db, session)
+    val people = PeopleRepository(db, session, txns)
     val capture = CaptureRepository(db)
     val recurring = RecurringRepository(db, session, txns)
     val budgets = BudgetRepository(db, session, settings)

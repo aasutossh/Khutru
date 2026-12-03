@@ -106,6 +106,9 @@ data class ReportsState(
     /** Spending per person ("Spent by"), empty when nobody is set. */
     val byPerson: List<app.khutru.data.PersonTotal> = emptyList(),
     val personNames: Map<String, String> = emptyMap(),
+    val people: List<app.khutru.data.db.PersonEntity> = emptyList(),
+    /** Reports for one person: null = everyone, [app.khutru.ui.txn.NOT_SET] = expenses without a person. */
+    val personFilter: String? = null,
 )
 
 class ReportsViewModel(private val c: AppContainer) : ViewModel() {
@@ -113,9 +116,10 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
     val choice = MutableStateFlow(RangeChoice.THIS_MONTH)
     val custom = MutableStateFlow(LocalDate.now(zone).minusDays(29) to LocalDate.now(zone))
     private val drill = MutableStateFlow<Pair<String, String>?>(null)
+    val personFilter = MutableStateFlow<String?>(null)
 
     private data class Inputs(val choice: RangeChoice, val custom: Pair<LocalDate, LocalDate>, val drill: Pair<String, String>?,
-        val people: List<app.khutru.data.db.PersonEntity>)
+        val people: List<app.khutru.data.db.PersonEntity>, val person: String?)
 
     private fun rangeFor(ch: RangeChoice, custom: Pair<LocalDate, LocalDate>, p: PeriodCalculator, today: LocalDate): DateRange = when (ch) {
         RangeChoice.THIS_MONTH -> p.resolve(RangePreset.THIS_MONTH, today)
@@ -130,11 +134,17 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         RangeChoice.CUSTOM -> p.custom(custom.first, custom.second)
     }
 
-    private val inputs = combine(choice, custom, drill, c.people.people) { a, b, d, p -> Inputs(a, b, d, p) }
+    private val inputs = combine(choice, custom, drill, c.people.people, personFilter) { a, b, d, p, f -> Inputs(a, b, d, p, f) }
 
     val state: StateFlow<ReportsState> = combine(
         c.accounts.accounts, c.categories.categories, c.db.txns().observePosted(), c.settings.display, inputs,
-    ) { accs, cats, txns, disp, inp ->
+    ) { accs, cats, allTxns, disp, inp ->
+        // One person's view: only their expenses (spent-by applies to expenses), so every section shows their spending.
+        val txns = when (val f = inp.person) {
+            null -> allTxns
+            app.khutru.ui.txn.NOT_SET -> allTxns.filter { it.txn.type == app.khutru.data.db.TxnType.EXPENSE && it.txn.spentBy == null }
+            else -> allTxns.filter { it.txn.spentBy == f }
+        }
         val ledger = Ledger(accs.map(LedgerMapper::account), cats.map(LedgerMapper::category), txns.map { LedgerMapper.entry(it, zone) }, disp.homeCurrency)
         val periods = PeriodCalculator(disp.calendar)
         val r = Reports(ledger, periods)
@@ -161,7 +171,8 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             cashbook = r.cashbook(null, range),
             accountNames = accs.associate { it.id to it.name },
             currency = disp.homeCurrency,
-            byPerson = app.khutru.data.SpentBy.totals(txns.map { it.txn }, accs, disp.homeCurrency, range.start, range.endInclusive, zone),
+            people = inp.people, personFilter = inp.person,
+            byPerson = if (inp.person != null) emptyList() else app.khutru.data.SpentBy.totals(txns.map { it.txn }, accs, disp.homeCurrency, range.start, range.endInclusive, zone),
             personNames = inp.people.associate { it.id to it.name },
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReportsState())
@@ -185,6 +196,7 @@ fun exportTables(s: ReportsState, d: Display): List<ReportTable> {
         s.cashbook?.let { t.cashbook("Cashbook (all accounts)", it, s.accountNames) },
         t.netWorth(s.worth),
         t.payees(s.payees),
+        s.byPerson.takeIf { it.isNotEmpty() }?.let { t.spentBy(it, s.personNames) },
         t.daily(s.daily),
         s.quality?.let { t.quality(it) },
     )
@@ -207,6 +219,12 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = viewMode
         )
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RangeChoice.entries.forEach { c -> FilterChip(choice == c, { vm.choice.value = c }, label = { Text(c.label) }) }
+        }
+        if (s.people.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(s.personFilter == null, { vm.personFilter.value = null }, label = { Text("Everyone") })
+            s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.personFilter.value = p.id }, label = { Text(p.name) }) }
+            FilterChip(s.personFilter == app.khutru.ui.txn.NOT_SET, { vm.personFilter.value = app.khutru.ui.txn.NOT_SET }, label = { Text("Not set") })
         }
         if (choice == RangeChoice.CUSTOM) Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton(onClick = { pick = "from" }) { Text("From " + d.date(custom.first)) }
@@ -231,7 +249,11 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = viewMode
                 }
             }
             item { CategorySection(s, onDrill = vm::drillInto, onUp = vm::drillUp) }
-            item {
+            if (s.personFilter != null) item {
+                Text("Showing expenses spent by " + (s.personNames[s.personFilter] ?: "nobody set") + ". Net worth and income need Everyone.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (s.personFilter == null) item {
                 Section("Net worth") {
                     val last = s.worth.lastOrNull()
                     if (last != null) {

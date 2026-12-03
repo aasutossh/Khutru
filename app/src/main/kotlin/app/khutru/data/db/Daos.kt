@@ -102,10 +102,19 @@ interface PayeeDao {
 interface PersonDao {
     @Query("SELECT * FROM person WHERE deleted = 0 ORDER BY sortOrder, name COLLATE NOCASE") fun observeAll(): Flow<List<PersonEntity>>
     @Query("SELECT * FROM person WHERE id = :id") suspend fun get(id: String): PersonEntity?
+    @Query("SELECT * FROM person WHERE deleted = 0 AND userId = :userId LIMIT 1") suspend fun forUser(userId: String): PersonEntity?
+    /** Posted or due expenses in [categoryIds] (by any split line), optionally only those without a person. */
+    @Query("SELECT DISTINCT t.id FROM txn t JOIN txn_line l ON l.txnId = t.id AND l.deleted = 0 WHERE t.deleted = 0 AND t.type = 'EXPENSE' " +
+        "AND l.categoryId IN (:categoryIds) AND (:onlyUnset = 0 OR t.spentBy IS NULL)")
+    suspend fun expensesIn(categoryIds: List<String>, onlyUnset: Boolean): List<String>
+    @Query("SELECT id FROM txn WHERE deleted = 0 AND spentBy = :personId") suspend fun txnsOf(personId: String): List<String>
+    @Query("UPDATE category SET defaultSpentBy = :personId, updatedAt = :at, updatedBy = :by, dirty = 1 WHERE id IN (:categoryIds)")
+    suspend fun setCategoryDefault(categoryIds: List<String>, personId: String?, at: Long, by: String)
+    @Query("UPDATE category SET defaultSpentBy = NULL, updatedAt = :at, updatedBy = :by, dirty = 1 WHERE defaultSpentBy = :personId")
+    suspend fun clearCategoryDefaults(personId: String, at: Long, by: String)
+    @Query("UPDATE category SET defaultSpentBy = :intoId, updatedAt = :at, updatedBy = :by, dirty = 1 WHERE defaultSpentBy = :fromId")
+    suspend fun clearCategoryDefaultsInto(fromId: String, intoId: String, at: Long, by: String)
     @Upsert suspend fun upsert(p: PersonEntity)
-    /** Clears the person from entries (when the person is removed); the entries are marked for sync. */
-    @Query("UPDATE txn SET spentBy = NULL, updatedAt = :at, updatedBy = :by, dirty = 1 WHERE spentBy = :id")
-    suspend fun clearFromTxns(id: String, at: Long, by: String)
 }
 
 @Dao
