@@ -1,0 +1,193 @@
+package app.khutru.ui.accounts
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.khutru.AppContainer
+import app.khutru.core.money.Currencies
+import app.khutru.core.money.MoneyParser
+import app.khutru.data.db.AccountEntity
+import app.khutru.data.db.AccountKind
+import app.khutru.data.db.CategoryEntity
+import app.khutru.data.db.TxnType
+import app.khutru.data.db.TxnWithLines
+import app.khutru.ui.components.LocalDisplay
+import app.khutru.ui.components.MoneyColors
+import app.khutru.ui.container
+import app.khutru.ui.txn.TxnRow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** A transaction with the account's balance right after it (cashbook / daybook view). */
+data class LedgerRow(val txn: TxnWithLines, val balanceAfter: Long)
+
+data class AccountDetailState(
+    val account: AccountEntity? = null,
+    val balance: Long = 0,
+    val rows: List<LedgerRow> = emptyList(),
+    val categories: Map<String, CategoryEntity> = emptyMap(),
+    val accountNames: Map<String, String> = emptyMap(),
+    val accountCurrency: Map<String, String> = emptyMap(),
+)
+
+class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHandle) : ViewModel() {
+    val accountId: String = checkNotNull(handle["id"])
+
+    val state: StateFlow<AccountDetailState> = combine(
+        c.accounts.accounts, c.txns.observeRange(accountId, Long.MIN_VALUE, Long.MAX_VALUE), c.categories.categories,
+    ) { accs, txns, cats ->
+        val acc = accs.firstOrNull { it.id == accountId }
+        // Running balance: walk oldest → newest from the opening balance, then show newest first.
+        var running = acc?.openingBalance ?: 0
+        val asc = txns.sortedWith(compareBy({ it.txn.date }, { it.txn.createdAt }))
+        val rows = asc.map { t ->
+            running += signedFor(t, accountId)
+            LedgerRow(t, running)
+        }.asReversed()
+        AccountDetailState(acc, running, rows, cats.associateBy { it.id }, accs.associate { it.id to it.name },
+            accs.associate { it.id to it.currency })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountDetailState())
+
+    fun correctBalance(target: Long, note: String?) = viewModelScope.launch {
+        c.accounts.correctBalance(accountId, target, note, c.txns)
+    }
+
+    companion object {
+        fun signedFor(t: TxnWithLines, accountId: String): Long {
+            val x = t.txn
+            return when (x.type) {
+                TxnType.INCOME -> x.amount
+                TxnType.EXPENSE -> -x.amount
+                TxnType.ADJUSTMENT -> x.amount
+                TxnType.TRANSFER -> if (x.toAccountId == accountId) (x.toAmount ?: x.amount) else -x.amount
+            }
+        }
+        val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { AccountDetailViewModel(container(), createSavedStateHandle()) } }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountDetailScreen(
+    onBack: () -> Unit, onEdit: (String) -> Unit, onOpenTxn: (String) -> Unit,
+    vm: AccountDetailViewModel = viewModel(factory = AccountDetailViewModel.Factory),
+) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    val d = LocalDisplay.current
+    val a = s.account ?: return
+    val ccy = d.currency(a.currency)
+    var correcting by remember { mutableStateOf(false) }
+
+    Scaffold(topBar = {
+        TopAppBar(
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            title = { Text(a.name) },
+            actions = {
+                IconButton(onClick = { correcting = true }) { Icon(Icons.Filled.Tune, "Correct balance") }
+                IconButton(onClick = { onEdit(a.id) }) { Icon(Icons.Filled.Edit, "Edit account") }
+            },
+        )
+    }) { inner ->
+        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(bottom = 96.dp)) {
+            item {
+                Card(Modifier.fillMaxWidth().padding(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (a.kind == AccountKind.CREDIT_CARD) "Owed" else "Balance", style = MaterialTheme.typography.labelLarge)
+                        val shown = if (a.kind == AccountKind.CREDIT_CARD) -s.balance else s.balance
+                        Text(d.money(shown, ccy), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                        if (a.kind == AccountKind.CREDIT_CARD && a.creditLimit != null) {
+                            Text("Available " + d.money(a.creditLimit + s.balance, ccy) + " of " + d.money(a.creditLimit, ccy),
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                        a.institution?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+            }
+            items(s.rows, key = { it.txn.txn.id }) { r ->
+                Column {
+                    TxnRow(r.txn, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(r.txn.txn.id) },
+                        perspectiveAccountId = a.id)
+                    Row(Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.End) {
+                        Text("Balance " + d.money(r.balanceAfter, ccy), style = MaterialTheme.typography.labelSmall,
+                            color = if (r.balanceAfter < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+
+    if (correcting) CorrectBalanceDialog(
+        currentLabel = d.money(s.balance, ccy),
+        currencyCode = ccy.code,
+        onDismiss = { correcting = false },
+        onConfirm = { text, note ->
+            val target = MoneyParser.parse(text, Currencies.find(a.currency) ?: Currencies.NPR)
+            if (target != null) { vm.correctBalance(target, note); correcting = false }
+        },
+    )
+}
+
+@Composable
+private fun CorrectBalanceDialog(currentLabel: String, currencyCode: String, onDismiss: () -> Unit, onConfirm: (String, String?) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Correct balance") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Khutru shows $currentLabel. Enter the real balance; the difference is recorded as a correction, not as income or expense.")
+                OutlinedTextField(text, { text = it }, label = { Text("Actual balance ($currencyCode)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(text, note.ifBlank { null }) }, enabled = text.isNotBlank()) { Text("Correct") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

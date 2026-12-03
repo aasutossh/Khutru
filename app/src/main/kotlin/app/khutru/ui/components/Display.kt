@@ -1,0 +1,76 @@
+package app.khutru.ui.components
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
+import app.khutru.core.calendar.BsDateFormatter
+import app.khutru.core.calendar.CalendarLanguage
+import app.khutru.core.calendar.CalendarMode
+import app.khutru.core.calendar.toBsDate
+import app.khutru.core.money.Currencies
+import app.khutru.core.money.Currency
+import app.khutru.core.money.FormatOptions
+import app.khutru.core.money.MoneyFormatter
+import app.khutru.settings.DisplaySettings
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Formatting rules for the whole UI, driven by DisplaySettings. */
+class Display(val settings: DisplaySettings) {
+    val zone: ZoneId = ZoneId.systemDefault()
+    val home: Currency = Currencies.find(settings.homeCurrency) ?: Currencies.NPR
+    private val lang = if (settings.nepaliLanguage) CalendarLanguage.NE else CalendarLanguage.EN
+    private val digits = settings.devanagariDigits
+    private val bsLong = BsDateFormatter.ofPattern("d MMMM yyyy", lang, digits)
+    private val bsShort = BsDateFormatter.ofPattern("d MMM", lang, digits)
+    private val bsMonth = BsDateFormatter.ofPattern("MMMM yyyy", lang, digits)
+    private val bsDay = BsDateFormatter.ofPattern("EEEE, d MMMM", lang, digits)
+    private val adLong = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+    private val adShort = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val adMonth = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+    private val adDay = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
+
+    fun currency(code: String?): Currency = code?.let { Currencies.find(it) } ?: home
+
+    fun money(minor: Long, currency: Currency = home, compact: Boolean = false, showSymbol: Boolean = true): String =
+        MoneyFormatter.format(minor, currency, FormatOptions(
+            showSymbol = showSymbol, hideZeroDecimals = true, compact = compact,
+            devanagariDigits = digits, masked = settings.privacyMode,
+        ))
+
+    fun localDate(epochMs: Long): LocalDate = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+
+    fun date(epochMs: Long): String = date(localDate(epochMs))
+    fun date(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsLong.format(d.toBsDate()) else adLong.format(d)
+    fun shortDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsShort.format(d.toBsDate()) else adShort.format(d)
+    fun month(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsMonth.format(d.toBsDate()) else adMonth.format(d)
+    fun dayHeader(d: LocalDate): String {
+        val today = LocalDate.now(zone)
+        return when (d) {
+            today -> "Today"
+            today.minusDays(1) -> "Yesterday"
+            else -> if (settings.calendar == CalendarMode.BS) bsDay.format(d.toBsDate()) else adDay.format(d)
+        }
+    }
+
+    /** The other calendar, shown as a hint under dates ("2025-07-31 AD"). */
+    fun altDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) adLong.format(d) + " AD" else bsLong.format(d.toBsDate()) + " BS"
+}
+
+val LocalDisplay = staticCompositionLocalOf { Display(DisplaySettings()) }
+
+/** Income/expense colours that stay readable in light and dark themes. */
+object MoneyColors {
+    @Composable fun income(): Color = if (MaterialTheme.colorScheme.isDark()) Color(0xFF7BD88F) else Color(0xFF1B7F3B)
+    @Composable fun expense(): Color = if (MaterialTheme.colorScheme.isDark()) Color(0xFFFF8A80) else Color(0xFFC62828)
+    @Composable fun transfer(): Color = MaterialTheme.colorScheme.primary
+}
+
+private fun androidx.compose.material3.ColorScheme.isDark(): Boolean {
+    val c = background
+    return (0.299 * c.red + 0.587 * c.green + 0.114 * c.blue) < 0.5
+}

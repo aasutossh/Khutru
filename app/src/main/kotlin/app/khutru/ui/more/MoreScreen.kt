@@ -1,0 +1,50 @@
+package app.khutru.ui.more
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import app.khutru.ui.Routes
+import app.khutru.ui.components.SectionHeader
+
+/** A destination listed on the More tab. Feature screens register here as they are built. */
+data class MoreEntry(val section: String, val title: String, val subtitle: String, val icon: ImageVector, val route: String)
+
+val moreEntries: List<MoreEntry> = listOf(
+    MoreEntry("Settings", "Appearance", "Theme, colours, calendar, digits", Icons.Filled.Palette, Routes.APPEARANCE),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
+    Column(Modifier.fillMaxSize().padding(contentPadding)) {
+        TopAppBar(title = { Text("More", fontWeight = FontWeight.Bold) })
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            moreEntries.groupBy { it.section }.forEach { (section, entries) ->
+                SectionHeader(section)
+                entries.forEach { e ->
+                    ListItem(
+                        modifier = Modifier.clickable { onNavigate(e.route) },
+                        leadingContent = { Icon(e.icon, null) },
+                        headlineContent = { Text(e.title) },
+                        supportingContent = { Text(e.subtitle) },
+                    )
+                }
+            }
+        }
+    }
+}

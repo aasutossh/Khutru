@@ -1,0 +1,126 @@
+package app.khutru.ui
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.khutru.ui.accounts.AccountDetailScreen
+import app.khutru.ui.accounts.EditAccountScreen
+import app.khutru.ui.home.HomeScreen
+import app.khutru.ui.more.MoreScreen
+import app.khutru.ui.reports.ReportsScreen
+import app.khutru.ui.settings.AppearanceScreen
+import app.khutru.ui.txn.ActivityScreen
+import app.khutru.ui.txn.EditTxnScreen
+
+/** Route strings. Optional args use query parameters. */
+object Routes {
+    const val HOME = "home"
+    const val ACTIVITY = "activity"
+    const val REPORTS = "reports"
+    const val MORE = "more"
+    const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}"
+    const val EDIT_ACCOUNT = "account/edit?id={id}"
+    const val ACCOUNT = "account/{id}"
+    const val APPEARANCE = "settings/appearance"
+
+    fun editTxn(id: String? = null, accountId: String? = null) =
+        "txn/edit?" + listOfNotNull(id?.let { "id=$it" }, accountId?.let { "accountId=$it" }).joinToString("&")
+    fun editAccount(id: String? = null) = "account/edit" + (id?.let { "?id=$it" } ?: "")
+    fun account(id: String) = "account/$id"
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab(Routes.HOME, "Home", Icons.Filled.Home),
+    Tab(Routes.ACTIVITY, "Activity", Icons.AutoMirrored.Filled.ReceiptLong),
+    Tab(Routes.REPORTS, "Reports", Icons.Filled.Insights),
+    Tab(Routes.MORE, "More", Icons.Filled.MoreHoriz),
+)
+
+@Composable
+fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavController()) {
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val onTab = tabs.any { it.route == route }
+
+    Scaffold(
+        bottomBar = {
+            if (onTab) NavigationBar {
+                tabs.forEach { t ->
+                    NavigationBarItem(
+                        selected = route == t.route,
+                        onClick = {
+                            nav.navigate(t.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true; restoreState = true
+                            }
+                        },
+                        icon = { Icon(t.icon, null) }, label = { Text(t.label) },
+                    )
+                }
+            }
+        },
+        floatingActionButton = {
+            if (route == Routes.HOME || route == Routes.ACTIVITY) ExtendedFloatingActionButton(
+                onClick = { nav.navigate(Routes.editTxn()) },
+                icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") },
+            )
+        },
+    ) { inner ->
+        NavHost(nav, startDestination = Routes.HOME) {
+            composable(Routes.HOME) {
+                HomeScreen(
+                    onAddAccount = { nav.navigate(Routes.editAccount()) },
+                    onOpenAccount = { nav.navigate(Routes.account(it)) },
+                    onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
+                    onSeeAllActivity = { nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } },
+                    onTogglePrivacy = onTogglePrivacy,
+                    contentPadding = inner,
+                )
+            }
+            composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = inner) }
+            composable(Routes.REPORTS) { ReportsScreen(contentPadding = inner) }
+            composable(Routes.MORE) { MoreScreen(onNavigate = { nav.navigate(it) }, contentPadding = inner) }
+            composable(
+                Routes.EDIT_TXN,
+                arguments = listOf(
+                    navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("accountId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                ),
+            ) { EditTxnScreen(onDone = { nav.popBackStack() }) }
+            composable(Routes.EDIT_ACCOUNT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                EditAccountScreen(onDone = { nav.popBackStack() })
+            }
+            composable(Routes.ACCOUNT, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                AccountDetailScreen(
+                    onBack = { nav.popBackStack() },
+                    onEdit = { nav.navigate(Routes.editAccount(it)) },
+                    onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
+                )
+            }
+            composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
+        }
+    }
+}
+
