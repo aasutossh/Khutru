@@ -62,11 +62,14 @@ fun HomeScreen(
     onOpenInbox: () -> Unit = {},
     onOpenBudgets: () -> Unit = {},
     onOpenBudget: (String) -> Unit = {},
+    onOpenSalary: () -> Unit = {},
     vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val inboxCount by vm.inboxCount.collectAsStateWithLifecycle()
+    val salary by vm.salaryPrompt.collectAsStateWithLifecycle()
+    val salaryMsg by vm.salaryMessage.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
 
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
@@ -81,6 +84,28 @@ fun HomeScreen(
         )
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
             item { SummaryCard(state) }
+
+            salary?.let { sp -> item(key = "salary") {
+                androidx.compose.material3.Card(
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).animateItem(),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("${sp.month} salary received?", style = MaterialTheme.typography.titleSmall)
+                        Text("Take-home ${d.money(sp.takeHome, d.currency(sp.currency))}" + (if (sp.tax > 0) " after ${d.money(sp.tax, d.currency(sp.currency))} tax" else "") +
+                            ". Records the salary, SSF/CIT and tax.", style = MaterialTheme.typography.bodySmall)
+                        androidx.compose.foundation.layout.Row {
+                            androidx.compose.material3.Button(onClick = vm::salaryReceived) { Text("Received") }
+                            TextButton(onClick = vm::salaryNotYet) { Text("Not yet") }
+                            TextButton(onClick = onOpenSalary) { Text("Bonus / change") }
+                        }
+                    }
+                }
+            } }
+            salaryMsg?.let { m -> item {
+                Text(m, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                androidx.compose.runtime.LaunchedEffect(m) { kotlinx.coroutines.delay(4000); vm.salaryMessage.value = null }
+            } }
 
             if (inboxCount > 0) item {
                 androidx.compose.material3.Card(

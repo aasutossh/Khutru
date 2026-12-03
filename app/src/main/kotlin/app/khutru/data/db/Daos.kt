@@ -188,6 +188,9 @@ interface TxnDao {
     @Query("SELECT * FROM txn WHERE deleted = 0 AND sourceRef = :ref LIMIT 1")
     suspend fun findBySourceRef(ref: String): TxnEntity?
 
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND sourceRef LIKE :prefix || '%' AND date BETWEEN :from AND :to")
+    suspend fun bySourcePrefixBetween(prefix: String, from: Long, to: Long): List<TxnEntity>
+
     @Query("SELECT * FROM txn WHERE deleted = 0 AND date BETWEEN :from AND :to")
     suspend fun inRange(from: Long, to: Long): List<TxnEntity>
 

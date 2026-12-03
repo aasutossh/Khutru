@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 
 data class AccountRow(val account: AccountEntity, val balance: Long)
 
@@ -40,7 +42,37 @@ data class HomeState(
     val accountCurrency: Map<String, String> = emptyMap(),
 )
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
+    /** "Salary for Mangsir received?" on Home; null when there is nothing to ask. */
+    data class SalaryPrompt(val month: String, val takeHome: Long, val tax: Long, val currency: String)
+    private val salaryTick = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val salaryPrompt: kotlinx.coroutines.flow.StateFlow<SalaryPrompt?> =
+        combine(c.salary.profile, salaryTick, c.txns.due) { p, _, _ -> p }
+            .mapLatest { p ->
+                if (!c.salary.shouldAsk(p)) null else {
+                    val today = LocalDate.now(zone)
+                    val split = c.salary.split(p)
+                    val tax = c.salary.taxFor(p, today)
+                    SalaryPrompt(app.khutru.core.calendar.BsNames.monthName(app.khutru.core.calendar.BsDate.fromLocalDate(today).month),
+                        split.netTakeHome - tax, tax, c.settings.display.first().homeCurrency)
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val salaryMessage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    fun salaryReceived() = viewModelScope.launch {
+        salaryMessage.value = try {
+            c.salary.record(c.salary.profile.first(), LocalDate.now(zone)); "Salary recorded: income, SSF/CIT and tax entries added."
+        } catch (e: app.khutru.data.SalaryException) { e.message }
+        salaryTick.value++
+    }
+
+    fun salaryNotYet() = viewModelScope.launch {
+        val p = c.salary.profile.first()
+        c.salary.save(p.copy(snoozedUntil = LocalDate.now(zone).plusDays(1).toEpochDay()))
+    }
+
     private val zone = ZoneId.systemDefault()
     private val recentFrom = LocalDate.now(zone).minusDays(40).atStartOfDay(zone).toInstant().toEpochMilli()
     private val trendFrom = LocalDate.now(zone).minusDays(200).atStartOfDay(zone).toInstant().toEpochMilli()

@@ -38,7 +38,7 @@ class SalaryRecordTest {
         val bank = accounts.save(AccountEntity(id = "bank", ownerId = "", name = "Bank", createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")).id
         val ssf = salary.createFundAccount("SSF", "NPR"); val cit = salary.createFundAccount("CIT", "NPR")
         val p = SalaryProfile(gross = 100_000_00, basic = 60_000_00, bankAccountId = bank, ssf = true, ssfAccountId = ssf,
-            citAmount = 5_000_00, citAccountId = cit, tds = 2_000_00)
+            citAmount = 5_000_00, citAccountId = cit, tds = 2_000_00, autoTax = false)
         val date = LocalDate.of(2026, 11, 30)
         assertTrue(!salary.alreadyRecorded(date))
         salary.record(p, date)
@@ -48,6 +48,18 @@ class SalaryRecordTest {
         assertEquals(5_000_00L, bal(cit))
         assertTrue(salary.alreadyRecorded(date))
         assertTrue(accounts.get(ssf)!!.locked)
+    }
+
+    @Test fun autoTaxIsReSpreadAfterARaiseAndBonusIsTaxedWhenPaid() = runBlocking {
+        val bank = accounts.save(AccountEntity(id = "bank", ownerId = "", name = "Bank", createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")).id
+        var p = SalaryProfile(gross = 150_000_00, bankAccountId = bank)
+        // Shrawan 2083 (first month of FY 2083/84): 18 lakh a year -> 1,20,000 tax -> 10,000 a month.
+        assertEquals(10_000_00L, salary.record(p, LocalDate.of(2026, 8, 1)))
+        // Raise to 2 lakh from Bhadra: year = 1.5L + 11 x 2L = 23.5L -> 2,30,000 tax; 2,20,000 left over 11 months.
+        p = p.copy(gross = 200_000_00)
+        assertEquals(20_000_00L, salary.taxFor(p, LocalDate.of(2026, 9, 1)))
+        // A 1 lakh bonus paid in Bhadra: its tax (20% band) is withheld that month on top.
+        assertEquals(40_000_00L, salary.taxFor(p, LocalDate.of(2026, 9, 1), extra = 100_000_00))
     }
 
     @Test fun incompleteProfileIsRejected() {

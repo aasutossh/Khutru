@@ -184,6 +184,7 @@ fun KhutruNav(
                     contentPadding = tabPadding,
                     onOpenInbox = { nav.navigate(Routes.INBOX) },
                     onOpenBudgets = { nav.navigate(Routes.BUDGETS) },
+                    onOpenSalary = { nav.navigate(Routes.SALARY) },
                     onOpenBudget = { nav.navigate(Routes.editBudget(it)) },
                 )
             }

@@ -65,6 +65,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.HorizontalDivider
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.debounce
 
 class SalaryViewModel(private val c: AppContainer) : ViewModel() {
     val profile = MutableStateFlow<SalaryProfile?>(null)
@@ -72,6 +80,10 @@ class SalaryViewModel(private val c: AppContainer) : ViewModel() {
     val accounts = c.accounts.accounts.map { l -> l.filter { !it.archived && it.kind == AccountKind.NORMAL } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val message = MutableStateFlow<String?>(null)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
+    val estimate = profile.filterNotNull().debounce(250).mapLatest { c.salary.estimate(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init { viewModelScope.launch { profile.value = c.salary.profile.first() } }
 
@@ -81,48 +93,52 @@ class SalaryViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch { c.salary.save(profile.value!!) }
     }
 
-    fun split(p: SalaryProfile) = runCatching { c.salary.split(p) }
+    fun split(p: SalaryProfile) = runCatching { c.salary.split(p, preview = true) }
+    fun missing(p: SalaryProfile): String? = runCatching { c.salary.split(p) }.exceptionOrNull()?.message
 
-    fun createFund(ssf: Boolean) = viewModelScope.launch {
-        val id = c.salary.createFundAccount(if (ssf) "SSF" else "CIT", currency.value)
+    fun createFund(ssf: Boolean, name: String) = viewModelScope.launch {
+        val id = c.salary.createFundAccount(name.ifBlank { if (ssf) "SSF" else "CIT" }, currency.value)
         update { if (ssf) it.copy(ssfAccountId = id) else it.copy(citAccountId = id) }
     }
 
     suspend fun alreadyRecorded(date: LocalDate) = c.salary.alreadyRecorded(date)
+    suspend fun taxFor(date: LocalDate, extra: Long) = profile.value?.let { c.salary.taxFor(it, date, extra) } ?: 0
 
-    fun record(date: LocalDate) = viewModelScope.launch {
+    fun record(date: LocalDate, extra: Long) = viewModelScope.launch {
         val p = profile.value ?: return@launch
-        message.value = try { c.salary.record(p, date); "Salary recorded." } catch (e: SalaryException) { e.message }
+        message.value = try { c.salary.record(p, date, extra); profile.value = c.salary.profile.first(); "Salary recorded." } catch (e: SalaryException) { e.message }
     }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { SalaryViewModel(container()) } } }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SalaryScreen(onBack: () -> Unit, vm: SalaryViewModel = viewModel(factory = SalaryViewModel.Factory)) {
     val p = vm.profile.collectAsStateWithLifecycle().value
     val code by vm.currency.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val msg by vm.message.collectAsStateWithLifecycle()
+    val est by vm.estimate.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val ccy = Currencies.find(code) ?: Currencies.NPR
     var pick by remember { mutableStateOf(false) }
-    var confirmDate by remember { mutableStateOf<LocalDate?>(null) }
-    var duplicate by remember { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var recordFor by remember { mutableStateOf<LocalDate?>(null) }
+    var newFund by remember { mutableStateOf<Boolean?>(null) } // true = SSF, false = CIT
 
     Scaffold(topBar = {
         TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Salary, SSF & CIT") })
     }) { inner ->
         if (p == null) return@Scaffold
-        Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // imePadding: the keyboard pushes the form up, so the last fields and buttons stay reachable.
+        Column(Modifier.fillMaxSize().padding(inner).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             @Composable
             fun MoneyField(label: String, value: Long, onChange: (Long) -> Unit) {
                 var text by remember(label) { mutableStateOf(if (value > 0) value.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else "") }
                 OutlinedTextField(text, { t -> text = t; onChange(if (t.isBlank()) 0 else MoneyParser.parse(t, ccy) ?: return@OutlinedTextField) },
                     label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             }
+            val funds = accounts.filter { it.subtype == AccountSubtype.RETIREMENT_FUND }
             MoneyField("Gross monthly salary ($code)", p.gross) { v -> vm.update { it.copy(gross = v) } }
             MoneyField("Basic salary (for SSF %, blank = gross)", p.basic) { v -> vm.update { it.copy(basic = v) } }
             Text("Salary comes into", style = MaterialTheme.typography.labelLarge)
@@ -139,51 +155,144 @@ fun SalaryScreen(onBack: () -> Unit, vm: SalaryViewModel = viewModel(factory = S
                         }
                     }
                 }
-                FundPicker("SSF account", p.ssfAccountId, accounts.filter { it.subtype == AccountSubtype.RETIREMENT_FUND }, { id -> vm.update { it.copy(ssfAccountId = id) } }) { vm.createFund(true) }
+                FundPicker("SSF account", p.ssfAccountId, funds, { id -> vm.update { it.copy(ssfAccountId = id) } }) { newFund = true }
             }
             MoneyField("CIT per month (0 = none)", p.citAmount) { v -> vm.update { it.copy(citAmount = v) } }
-            if (p.citAmount > 0) FundPicker("CIT account", p.citAccountId, accounts.filter { it.subtype == AccountSubtype.RETIREMENT_FUND }, { id -> vm.update { it.copy(citAccountId = id) } }) { vm.createFund(false) }
-            MoneyField("Income tax withheld (TDS) per month", p.tds) { v -> vm.update { it.copy(tds = v) } }
+            if (p.citAmount > 0) FundPicker("CIT account", p.citAccountId, funds, { id -> vm.update { it.copy(citAccountId = id) } }) { newFund = false }
+
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Work out tax (TDS) for me") },
+                supportingContent = { Text("Nepal slabs for FY ${est?.schedule?.fiscalYear ?: "2083/84"}. Re-worked every month, so raises and bonuses spread over the rest of the year.") },
+                trailingContent = { Switch(p.autoTax, { on -> vm.update { it.copy(autoTax = on) } }) },
+            )
+            if (p.autoTax) {
+                ListItem(headlineContent = { Text("Woman with salary income only") }, supportingContent = { Text("10% tax rebate") },
+                    trailingContent = { Switch(p.female, { on -> vm.update { it.copy(female = on) } }) })
+                MoneyField("Life insurance premium per year (up to 40,000)", p.lifeInsurance) { v -> vm.update { it.copy(lifeInsurance = v) } }
+                MoneyField("Health insurance premium per year (up to 20,000)", p.healthInsurance) { v -> vm.update { it.copy(healthInsurance = v) } }
+                MoneyField("Bonuses still expected this fiscal year", p.expectedBonus) { v -> vm.update { it.copy(expectedBonus = v) } }
+                est?.let { e -> TaxCard(e, ccy) }
+            } else {
+                MoneyField("Income tax withheld (TDS) per month", p.tds) { v -> vm.update { it.copy(tds = v) } }
+            }
 
             val split = vm.split(p)
+            val tax = if (p.autoTax) est?.thisMonth ?: 0 else p.tds
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("This month", style = MaterialTheme.typography.titleSmall)
                     split.onSuccess { s ->
-                        s.lines.forEach { l ->
+                        s.lines.filter { it.kind != SalaryLineKind.TAKE_HOME }.forEach { l ->
                             Row {
                                 Text((if (l.kind == SalaryLineKind.TRANSFER) "  → " else "") + l.name, Modifier.weight(1f),
                                     fontWeight = if (l.kind == SalaryLineKind.TRANSFER) FontWeight.Normal else FontWeight.SemiBold)
-                                Text(d.money(if (l.kind == SalaryLineKind.TAKE_HOME) l.amount - p.tds else l.amount, ccy))
+                                Text(d.money(if (l.kind == SalaryLineKind.TRANSFER) -l.amount else l.amount, ccy))
                             }
                         }
-                        if (p.tds > 0) Row { Text("  Income tax (TDS)", Modifier.weight(1f)); Text(d.money(-p.tds, ccy)) }
-                        Text("Take-home shown after tax. Fund contributions go to locked accounts and count in net worth.",
+                        if (tax > 0) Row { Text("  Income tax (TDS)", Modifier.weight(1f)); Text(d.money(-tax, ccy)) }
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        Row {
+                            Text("Take-home", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                            Text(d.money(s.netTakeHome - tax, ccy), fontWeight = FontWeight.Bold)
+                        }
+                        vm.missing(p)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        Text("Fund contributions go to locked accounts and count in net worth.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }.onFailure { Text(it.message ?: "Incomplete", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
-            Button(enabled = split.isSuccess && p.bankAccountId != null, onClick = { pick = true }) { Text("Record salary…") }
+            var dayText by remember { mutableStateOf(p.payDay.toString()) }
+            OutlinedTextField(dayText, { t -> dayText = t.filter(Char::isDigit).take(2); dayText.toIntOrNull()?.takeIf { it in 1..32 }?.let { v -> vm.update { it.copy(payDay = v) } } },
+                label = { Text("Ask on Home from this day of each Nepali month") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            Button(enabled = split.isSuccess && vm.missing(p) == null && p.bankAccountId != null, onClick = { pick = true }) { Text("Record salary…") }
             msg?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
         }
     }
-    if (pick) KDatePickerDialog(LocalDate.now(), onDismiss = { pick = false }) { date ->
-        pick = false
-        scope.launch { if (vm.alreadyRecorded(date)) { confirmDate = date; duplicate = true } else vm.record(date) }
-    }
-    if (duplicate) confirmDate?.let { date ->
-        AlertDialog(
-            onDismissRequest = { duplicate = false },
-            title = { Text("Salary already recorded") },
-            text = { Text("This month already has a salary entry. Record another one anyway?") },
-            confirmButton = { TextButton(onClick = { duplicate = false; vm.record(date) }) { Text("Record again") } },
-            dismissButton = { TextButton(onClick = { duplicate = false }) { Text("Cancel") } },
-        )
+    if (pick) KDatePickerDialog(LocalDate.now(), onDismiss = { pick = false }) { date -> pick = false; recordFor = date }
+    recordFor?.let { date -> RecordSalaryDialog(vm, date, ccy, onDismiss = { recordFor = null }) }
+    newFund?.let { ssf -> NewFundDialog(if (ssf) "SSF" else "CIT", onDismiss = { newFund = null }) { name -> vm.createFund(ssf, name); newFund = null } }
+}
+
+@Composable
+private fun TaxCard(e: app.khutru.data.TaxEstimate, ccy: app.khutru.core.money.Currency) {
+    val d = LocalDisplay.current
+    val r = e.result
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Tax for FY ${e.schedule.fiscalYear}", style = MaterialTheme.typography.titleSmall)
+            @Composable fun line(label: String, v: Long, bold: Boolean = false) = Row {
+                Text(label, Modifier.weight(1f), fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium)
+                Text(d.money(v, ccy), fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium)
+            }
+            line("Year's income (${e.monthsReceived} received + ${e.monthsLeft} to come)", r.annualIncome)
+            if (r.retirementDeduction > 0) line("  − SSF / CIT (max 5 lakh or ⅓)", -r.retirementDeduction)
+            if (r.insuranceDeduction > 0) line("  − Insurance", -r.insuranceDeduction)
+            line("Taxable income", r.taxableIncome, bold = true)
+            r.bands.forEach { b ->
+                val pct = b.band.bp / 100.0
+                val pctText = if (pct % 1.0 == 0.0) pct.toInt().toString() else pct.toString()
+                line("  $pctText% on ${d.money(b.taxable, ccy, compact = true)}" + (if (b.tax == 0L && b.taxable > 0) " (SSF: waived)" else ""), b.tax)
+            }
+            if (r.rebate > 0) line("  − Women's rebate", -r.rebate)
+            line("Tax for the year", r.annualTax, bold = true)
+            if (e.withheldSoFar > 0) line("Already withheld", -e.withheldSoFar)
+            line("This month's TDS", e.thisMonth, bold = true)
+            Text("Estimate from the Finance Act ${e.schedule.fiscalYear.take(4)} slabs; your payslip may differ slightly (allowances, rounding).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
 @Composable
+private fun RecordSalaryDialog(vm: SalaryViewModel, date: LocalDate, ccy: app.khutru.core.money.Currency, onDismiss: () -> Unit) {
+    val d = LocalDisplay.current
+    var extraText by remember { mutableStateOf("") }
+    val extra = if (extraText.isBlank()) 0L else MoneyParser.parse(extraText, ccy) ?: 0L
+    var tax by remember { mutableStateOf<Long?>(null) }
+    var dup by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(extra) { tax = vm.taxFor(date, extra) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { dup = vm.alreadyRecorded(date) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record salary for " + d.date(date)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(extraText, { extraText = it }, label = { Text("Bonus / arrears with it (optional)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                tax?.let { Text("Tax (TDS) this month: " + d.money(it, ccy)) }
+                if (dup) Text("This month already has a salary. Recording again adds another.", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.record(date, extra); onDismiss() }) { Text(if (dup) "Record again" else "Record") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun NewFundDialog(kind: String, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    var name by remember { mutableStateOf(kind) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New $kind account") },
+        text = {
+            Column {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                Text("A locked retirement account: counts in net worth, not in spendable money.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onCreate(name) }) { Text("Create") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun FundPicker(label: String, selected: String?, funds: List<app.khutru.data.db.AccountEntity>, onPick: (String) -> Unit, onCreate: () -> Unit) {
     Text(label, style = MaterialTheme.typography.labelLarge)
-    if (funds.isEmpty()) TextButton(onClick = onCreate) { Text("Create $label") }
-    else AccountChips(funds, selected, onPick)
+    if (funds.isNotEmpty()) AccountChips(funds, selected, onPick)
+    AssistChip(onClick = onCreate, label = { Text("+ New $label") })
+    if (selected == null) Text("Choose or create the $label", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }
