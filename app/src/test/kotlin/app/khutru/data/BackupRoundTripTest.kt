@@ -78,7 +78,7 @@ class BackupRoundTripTest {
 
     @Test fun newerSchemaIsRefusedAndRolledBack() = runBlocking {
         seed(a); seed(b)
-        val newer = String(backup(a)).replace("\"schemaVersion\":1", "\"schemaVersion\":99")
+        val newer = String(backup(a)).replace(Regex("\"schemaVersion\":\\d+"), "\"schemaVersion\":99")
         try { BackupManager(b).restore(ByteArrayInputStream(newer.toByteArray())); fail() } catch (_: BackupException) {}
         assertEquals("Cash", b.accounts().get("a2")?.name)
     }

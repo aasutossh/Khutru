@@ -1,6 +1,7 @@
 package app.khutru.data.db
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -11,9 +12,10 @@ import androidx.room.RoomDatabase
         TxnEntity::class, TxnLineEntity::class, TagEntity::class, TxnTagEntity::class,
         AttachmentEntity::class, BudgetEntity::class, BudgetLimitEntity::class,
         RecurringRuleEntity::class, TemplateEntity::class, RuleEntity::class, LoanEntity::class,
-        FxRateEntity::class, InboxItemEntity::class, AuditLogEntity::class,
+        FxRateEntity::class, InboxItemEntity::class, AuditLogEntity::class, PersonEntity::class,
     ],
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
     exportSchema = true,
 )
 abstract class KhutruDatabase : RoomDatabase() {
@@ -21,6 +23,7 @@ abstract class KhutruDatabase : RoomDatabase() {
     abstract fun shares(): AccountShareDao
     abstract fun categories(): CategoryDao
     abstract fun payees(): PayeeDao
+    abstract fun people(): PersonDao
     abstract fun tags(): TagDao
     abstract fun txns(): TxnDao
     abstract fun budgets(): BudgetDao

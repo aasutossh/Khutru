@@ -33,6 +33,10 @@ android {
             keyPassword = releaseProps.getProperty("keyPassword")
         }
     }
+    sourceSets {
+        // Room migration tests (Robolectric) read the exported schemas from the debug variant's assets; release is unaffected.
+        getByName("debug").assets.directories.add("$projectDir/schemas")
+    }
     buildTypes {
         release {
             if (releaseProps != null) signingConfig = signingConfigs.getByName("release")
@@ -68,6 +72,7 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
+    testImplementation(libs.room.testing)
     implementation(libs.work.runtime.ktx)
     implementation(libs.datastore.preferences)
     implementation(libs.biometric)

@@ -103,6 +103,9 @@ data class ReportsState(
     val cashbook: Cashbook? = null,
     val accountNames: Map<String, String> = emptyMap(),
     val currency: String = "NPR",
+    /** Spending per person ("Spent by"), empty when nobody is set. */
+    val byPerson: List<app.khutru.data.PersonTotal> = emptyList(),
+    val personNames: Map<String, String> = emptyMap(),
 )
 
 class ReportsViewModel(private val c: AppContainer) : ViewModel() {
@@ -111,7 +114,8 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
     val custom = MutableStateFlow(LocalDate.now(zone).minusDays(29) to LocalDate.now(zone))
     private val drill = MutableStateFlow<Pair<String, String>?>(null)
 
-    private data class Inputs(val choice: RangeChoice, val custom: Pair<LocalDate, LocalDate>, val drill: Pair<String, String>?)
+    private data class Inputs(val choice: RangeChoice, val custom: Pair<LocalDate, LocalDate>, val drill: Pair<String, String>?,
+        val people: List<app.khutru.data.db.PersonEntity>)
 
     private fun rangeFor(ch: RangeChoice, custom: Pair<LocalDate, LocalDate>, p: PeriodCalculator, today: LocalDate): DateRange = when (ch) {
         RangeChoice.THIS_MONTH -> p.resolve(RangePreset.THIS_MONTH, today)
@@ -126,7 +130,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         RangeChoice.CUSTOM -> p.custom(custom.first, custom.second)
     }
 
-    private val inputs = combine(choice, custom, drill) { a, b, d -> Inputs(a, b, d) }
+    private val inputs = combine(choice, custom, drill, c.people.people) { a, b, d, p -> Inputs(a, b, d, p) }
 
     val state: StateFlow<ReportsState> = combine(
         c.accounts.accounts, c.categories.categories, c.db.txns().observePosted(), c.settings.display, inputs,
@@ -157,6 +161,8 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             cashbook = r.cashbook(null, range),
             accountNames = accs.associate { it.id to it.name },
             currency = disp.homeCurrency,
+            byPerson = app.khutru.data.SpentBy.totals(txns.map { it.txn }, accs, disp.homeCurrency, range.start, range.endInclusive, zone),
+            personNames = inp.people.associate { it.id to it.name },
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReportsState())
 
@@ -239,6 +245,20 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = viewMode
                 }
             }
             if (range.days <= 400) item { Section("Daily spending") { SpendHeatmap(range.start, range.endInclusive, s.daily) } }
+            if (s.byPerson.isNotEmpty()) item {
+                Section("Spent by") {
+                    val max = s.byPerson.first().amount.coerceAtLeast(1)
+                    s.byPerson.forEach { p ->
+                        Column(Modifier.padding(vertical = 4.dp)) {
+                            Row {
+                                Text(p.personId?.let { s.personNames[it] ?: "Removed person" } ?: "Not set", Modifier.weight(1f), maxLines = 1)
+                                Text(d.money(p.amount))
+                            }
+                            ShareBar(p.amount.toFloat() / max, MaterialTheme.colorScheme.tertiary)
+                        }
+                    }
+                }
+            }
             if (s.payees.isNotEmpty()) item {
                 Section("Top payees") {
                     val max = s.payees.first().amount.coerceAtLeast(1)

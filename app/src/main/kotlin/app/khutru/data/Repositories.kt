@@ -146,6 +146,7 @@ data class TxnDraft(
     val title: String = "",
     val payeeId: String? = null,
     val note: String? = null,
+    val spentBy: String? = null,
     val status: TxnStatus = TxnStatus.POSTED,
     val tagIds: List<String> = emptyList(),
     val lines: List<LineDraft> = emptyList(),
@@ -185,6 +186,7 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
             cleared = existing?.txn?.cleared ?: false, recurringId = existing?.txn?.recurringId ?: draft.recurringId,
             loanId = existing?.txn?.loanId ?: draft.loanId, source = existing?.txn?.source ?: draft.source,
             sourceRef = existing?.txn?.sourceRef ?: draft.sourceRef, fxRateToHome = existing?.txn?.fxRateToHome,
+            spentBy = draft.spentBy,
             createdAt = existing?.txn?.createdAt ?: t, updatedAt = t,
             createdBy = existing?.txn?.createdBy ?: user, updatedBy = user,
         )

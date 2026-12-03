@@ -181,7 +181,7 @@ class SyncEngine(private val db: KhutruDatabase) {
         /** Push order follows the server's foreign keys. fx_rate (different key), audit_log (server-written) and the SMS inbox stay local. */
         val TABLES = listOf(
             SyncTable("account", listOf("id")), SyncTable("account_share", listOf("account_id", "user_id")),
-            SyncTable("category", listOf("id")), SyncTable("payee", listOf("id")), SyncTable("tag", listOf("id")),
+            SyncTable("category", listOf("id")), SyncTable("payee", listOf("id")), SyncTable("person", listOf("id")), SyncTable("tag", listOf("id")),
             SyncTable("budget", listOf("id")), SyncTable("budget_limit", listOf("budget_id", "category_id")),
             SyncTable("recurring_rule", listOf("id")), SyncTable("template", listOf("id")), SyncTable("rule", listOf("id")),
             SyncTable("loan", listOf("id")), SyncTable("txn", listOf("id")), SyncTable("txn_line", listOf("id")),

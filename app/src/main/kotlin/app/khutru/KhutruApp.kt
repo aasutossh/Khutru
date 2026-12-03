@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import androidx.room.InvalidationTracker
 import app.khutru.sync.SyncRepository
+import app.khutru.data.PeopleRepository
 import app.khutru.work.SyncWorker
 
 class KhutruApp : Application() {
@@ -58,6 +59,7 @@ class AppContainer(app: Application) {
     val accounts = AccountRepository(db, session)
     val categories = CategoryRepository(db, session, settings)
     val txns = TxnRepository(db, session)
+    val people = PeopleRepository(db, session)
     val capture = CaptureRepository(db)
     val recurring = RecurringRepository(db, session, txns)
     val budgets = BudgetRepository(db, session, settings)

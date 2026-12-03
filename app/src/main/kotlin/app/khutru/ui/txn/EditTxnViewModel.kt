@@ -67,6 +67,8 @@ data class EditTxnUi(
     val loanMode: LoanMode? = null,
     val loanId: String? = null,
     val interestExpr: String = "",
+    /** Person who spent it (expenses only). */
+    val spentBy: String? = null,
     val error: String? = null,
     val saved: Boolean = false,
 )
@@ -87,6 +89,9 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         c.accounts.accounts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val categories: StateFlow<List<CategoryEntity>> =
         c.categories.categories.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val people: StateFlow<List<app.khutru.data.db.PersonEntity>> =
+        c.people.people.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Open loans, for recording a payment. */
     val loans: StateFlow<List<app.khutru.data.LoanView>> = c.loans.views
@@ -135,7 +140,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                     toExpr = t.toAmount?.let { fmt(it) } ?: "",
                     accountId = t.accountId, toAccountId = t.toAccountId,
                     categoryId = live.singleOrNull()?.categoryId,
-                    title = t.title, note = t.note ?: "",
+                    title = t.title, note = t.note ?: "", spentBy = t.spentBy,
                     date = java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate(),
                     split = live.size > 1,
                     lines = if (live.size > 1) live.map { SplitLineUi(it.id, it.categoryId, fmt(it.amount), it.note ?: "") } else emptyList(),
@@ -216,6 +221,13 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     fun setCategory(id: String?) = _ui.update { it.copy(categoryId = id, suggestedCategoryId = null, error = null) }
     fun setDate(d: LocalDate) = _ui.update { it.copy(date = d) }
     fun setNote(n: String) = _ui.update { it.copy(note = n) }
+    /** Tapping the selected person again clears it. */
+    fun toggleSpentBy(id: String) = _ui.update { it.copy(spentBy = if (it.spentBy == id) null else id) }
+    fun addPerson(name: String) = viewModelScope.launch {
+        if (name.isBlank()) return@launch
+        val id = c.people.add(name)
+        _ui.update { it.copy(spentBy = id) }
+    }
     fun setTitle(t: String) {
         val s = learner.suggest(t)?.takeIf { it.confidence >= 0.5 }?.categoryId
         _ui.update { it.copy(title = t, suggestedCategoryId = if (it.categoryId == null) s else null) }
@@ -260,6 +272,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 id = s.id, type = s.type, accountId = account, toAccountId = s.toAccountId.takeIf { s.type == TxnType.TRANSFER },
                 amount = amount, toAmount = toAmount, date = s.date.atTime(time).atZone(zone).toInstant().toEpochMilli(),
                 title = s.title, note = s.note, lines = lines,
+                spentBy = s.spentBy.takeIf { s.type == TxnType.EXPENSE },
                 source = if (inboxId != null) app.khutru.data.db.TxnSource.SMS else app.khutru.data.db.TxnSource.MANUAL,
                 sourceRef = inboxId,
             ))

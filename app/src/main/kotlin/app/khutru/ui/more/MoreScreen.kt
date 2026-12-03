@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +43,7 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry("Planning", "Budgets", "Monthly, yearly and festival budgets", Icons.Filled.Savings, Routes.BUDGETS),
     MoreEntry("Planning", "Recurring payments", "Rent, EMI, bills: shown as Due, you post them", Icons.Filled.EventRepeat, Routes.RECURRING),
     MoreEntry("Planning", "Categories", "Add, rename, archive or merge", Icons.Filled.Category, Routes.CATEGORIES),
+    MoreEntry("Planning", "People", "Who spent it: family members for \"Spent by\"", Icons.Filled.People, Routes.PEOPLE),
     MoreEntry("Capture", "SMS inbox", "Bank SMS waiting for review", Icons.Filled.Sms, Routes.INBOX),
     MoreEntry("Data", "Sync & family", "Your own Supabase project: several phones, shared accounts", Icons.Filled.Sync, Routes.SYNC),
     MoreEntry("Data", "Backup & restore", "Save everything to one file, or restore it", Icons.Filled.Backup, Routes.BACKUP),

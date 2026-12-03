@@ -130,6 +130,12 @@ create table if not exists public.payee (
   created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
   deleted boolean not null default false
 );
+create table if not exists public.person (
+  id uuid primary key, owner_id uuid not null default auth.uid(),
+  name text not null, sort_order int not null default 0,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
 create table if not exists public.tag (
   id uuid primary key, owner_id uuid not null default auth.uid(),
   name text not null, color int,
@@ -196,6 +202,8 @@ create table if not exists public.txn (
   created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
   deleted boolean not null default false
 );
+-- "Spent by" (a person); added after the first release, so also applied to existing projects.
+alter table public.txn add column if not exists spent_by uuid;
 create index if not exists txn_account_date on public.txn(account_id, date);
 create index if not exists txn_updated on public.txn(updated_at);
 
@@ -244,7 +252,7 @@ create table if not exists public.audit_log (
 do $$
 declare t text;
 begin
-  foreach t in array array['account','account_share','category','payee','tag','budget','budget_limit',
+  foreach t in array array['account','account_share','category','payee','person','tag','budget','budget_limit',
     'recurring_rule','template','rule','fx_rate','txn','txn_line','txn_tag','attachment','loan']
   loop
     execute format('drop trigger if exists trg_touch on public.%I', t);
@@ -261,6 +269,7 @@ alter table public.account enable row level security;
 alter table public.account_share enable row level security;
 alter table public.category enable row level security;
 alter table public.payee enable row level security;
+alter table public.person enable row level security;
 alter table public.tag enable row level security;
 alter table public.budget enable row level security;
 alter table public.budget_limit enable row level security;
@@ -336,7 +345,7 @@ create policy p_share_write on public.account_share for all using (
 do $$
 declare t text;
 begin
-  foreach t in array array['category','payee','tag','budget','budget_limit','recurring_rule','template','rule','fx_rate']
+  foreach t in array array['category','payee','person','tag','budget','budget_limit','recurring_rule','template','rule','fx_rate']
   loop
     execute format('drop policy if exists p_owner on public.%I', t);
     execute format('create policy p_owner on public.%I for all using (owner_id = auth.uid()) with check (owner_id = auth.uid())', t);
@@ -478,7 +487,7 @@ revoke all on all functions in schema public from anon, public;
 
 grant select, insert, update on
   public.profile, public.family, public.account, public.account_share,
-  public.category, public.payee, public.tag, public.budget, public.budget_limit,
+  public.category, public.payee, public.person, public.tag, public.budget, public.budget_limit,
   public.recurring_rule, public.template, public.rule, public.fx_rate,
   public.txn, public.txn_line, public.txn_tag, public.attachment, public.loan
   to authenticated;
@@ -487,7 +496,7 @@ grant update (role, updated_at) on public.family_member to authenticated;
 grant select on public.audit_log to authenticated;
 revoke delete on
   public.profile, public.family, public.account, public.account_share,
-  public.category, public.payee, public.tag, public.budget, public.budget_limit,
+  public.category, public.payee, public.person, public.tag, public.budget, public.budget_limit,
   public.recurring_rule, public.template, public.rule, public.fx_rate,
   public.txn, public.txn_line, public.txn_tag, public.attachment, public.loan
   from authenticated;

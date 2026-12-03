@@ -93,6 +93,8 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
     val s by vm.ui.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val loans by vm.loans.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    var addingPerson by remember { mutableStateOf(false) }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     // The keypad shows only while an amount is being typed. A new entry starts on the amount; an edit starts closed.
@@ -236,6 +238,16 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     }
                 }
 
+                if (loanMode == null && s.type == TxnType.EXPENSE) {
+                    Label("Spent by")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        people.forEach { p ->
+                            FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
+                        }
+                        AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "+ Add person (e.g. Me, spouse)" else "+ Person") })
+                    }
+                }
+
                 if (loanMode != LoanMode.REPAY) OutlinedTextField(
                     value = s.title, onValueChange = vm::setTitle,
                     label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title / payee" }) },
@@ -308,6 +320,19 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 else s.lines.firstOrNull { it.id == target }?.let { vm.updateLine(it.copy(categoryId = id)) }
                 pickCategoryFor = null
             },
+        )
+    }
+    if (addingPerson) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { addingPerson = false },
+            title = { Text("Add person") },
+            text = {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
+            },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.addPerson(name); addingPerson = false }) { Text("Add") } },
+            dismissButton = { TextButton(onClick = { addingPerson = false }) { Text("Cancel") } },
         )
     }
     if (showDate) KDatePickerDialog(s.date, onDismiss = { showDate = false }) { vm.setDate(it); showDate = false }

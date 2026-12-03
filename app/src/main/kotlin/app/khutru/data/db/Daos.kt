@@ -99,6 +99,16 @@ interface PayeeDao {
 }
 
 @Dao
+interface PersonDao {
+    @Query("SELECT * FROM person WHERE deleted = 0 ORDER BY sortOrder, name COLLATE NOCASE") fun observeAll(): Flow<List<PersonEntity>>
+    @Query("SELECT * FROM person WHERE id = :id") suspend fun get(id: String): PersonEntity?
+    @Upsert suspend fun upsert(p: PersonEntity)
+    /** Clears the person from entries (when the person is removed); the entries are marked for sync. */
+    @Query("UPDATE txn SET spentBy = NULL, updatedAt = :at, updatedBy = :by, dirty = 1 WHERE spentBy = :id")
+    suspend fun clearFromTxns(id: String, at: Long, by: String)
+}
+
+@Dao
 interface TagDao {
     @Query("SELECT * FROM tag WHERE deleted = 0 ORDER BY name") fun observeAll(): Flow<List<TagEntity>>
     @Upsert suspend fun upsert(tag: TagEntity)

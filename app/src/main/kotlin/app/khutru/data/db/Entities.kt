@@ -77,6 +77,18 @@ data class CategoryEntity(
     val deleted: Boolean = false, val dirty: Boolean = true,
 )
 
+/** Someone who spends from the family's money (Me, spouse, parents…); needs no app or account. */
+@Entity(tableName = "person", indices = [Index("name")])
+data class PersonEntity(
+    @PrimaryKey val id: String,
+    val ownerId: String,
+    val name: String,
+    val sortOrder: Int = 0,
+    val createdAt: Long, val updatedAt: Long,
+    val createdBy: String, val updatedBy: String,
+    val deleted: Boolean = false, val dirty: Boolean = true,
+)
+
 @Entity(tableName = "payee", indices = [Index("name")])
 data class PayeeEntity(
     @PrimaryKey val id: String,
@@ -91,7 +103,7 @@ data class PayeeEntity(
 @Entity(
     tableName = "txn",
     indices = [Index("accountId", "date"), Index("toAccountId"), Index("date"), Index("status"),
-        Index("recurringId"), Index("loanId"), Index("sourceRef")],
+        Index("recurringId"), Index("loanId"), Index("sourceRef"), Index("spentBy")],
 )
 data class TxnEntity(
     @PrimaryKey val id: String,
@@ -116,6 +128,8 @@ data class TxnEntity(
     val sourceRef: String? = null,
     /** Rate to the home currency on [date]; null = not yet known (flagged in reports). */
     val fxRateToHome: String? = null,
+    /** Person who spent the money (optional, see [PersonEntity]). */
+    val spentBy: String? = null,
     val createdAt: Long, val updatedAt: Long,
     val createdBy: String, val updatedBy: String,
     val deleted: Boolean = false, val dirty: Boolean = true,
