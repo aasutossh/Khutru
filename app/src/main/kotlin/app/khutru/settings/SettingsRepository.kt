@@ -58,6 +58,7 @@ class SettingsRepository(private val context: Context) {
         val seeded = booleanPreferencesKey("defaults_seeded")
         val appLock = booleanPreferencesKey("app_lock")
         val secure = booleanPreferencesKey("hide_in_recents")
+        val salary = stringPreferencesKey("salary_profile")
     }
 
     val appearance: Flow<AppearanceSettings> = context.dataStore.data.map { p ->
@@ -94,6 +95,10 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setAppLock(on: Boolean) = context.dataStore.edit { it[Keys.appLock] = on }
     suspend fun setHideInRecents(on: Boolean) = context.dataStore.edit { it[Keys.secure] = on }
+
+    /** Salary profile as JSON (see app.khutru.data.SalaryProfile); null until set up. */
+    val salaryJson: Flow<String?> = context.dataStore.data.map { it[Keys.salary] }
+    suspend fun setSalaryJson(json: String) = context.dataStore.edit { it[Keys.salary] = json }
 
     /** Stable id for this install when no server account is signed in. */
     suspend fun localUserId(): String {

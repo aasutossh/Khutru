@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -35,6 +36,7 @@ data class MoreEntry(val section: String, val title: String, val subtitle: Strin
 
 val moreEntries: List<MoreEntry> = listOf(
     MoreEntry("Planning", "Cash-flow forecast", "Money left after upcoming bills, EMIs and salary", Icons.AutoMirrored.Filled.TrendingUp, Routes.FORECAST),
+    MoreEntry("Planning", "Salary, SSF & CIT", "Record payday with fund contributions and tax", Icons.Filled.Work, Routes.SALARY),
     MoreEntry("Planning", "Loans", "EMI, friend loans, money you lent", Icons.Filled.Handshake, Routes.LOANS),
     MoreEntry("Planning", "Budgets", "Monthly, yearly and festival budgets", Icons.Filled.Savings, Routes.BUDGETS),
     MoreEntry("Planning", "Recurring payments", "Rent, EMI, bills: shown as Due, you post them", Icons.Filled.EventRepeat, Routes.RECURRING),
