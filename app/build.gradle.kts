@@ -6,6 +6,7 @@ plugins {
 }
 
 android {
+    testOptions { unitTests.isIncludeAndroidResources = true }
     namespace = "app.khutru"
     compileSdk = 37
     compileSdkMinor = 2
@@ -59,4 +60,7 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.material.kolor)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.coroutines.test)
 }
