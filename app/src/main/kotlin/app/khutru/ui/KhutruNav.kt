@@ -13,6 +13,9 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -136,6 +139,11 @@ fun KhutruNav(
             )
         },
     ) { inner ->
+        // Tab screens keep the padding they had with the bottom bar visible. Otherwise, while a detail screen opens,
+        // the bar disappears, the tab screen's viewport grows and its scroll offset is saved at that size, so on
+        // return the last rows sit under the bar.
+        var tabPadding by remember { mutableStateOf(inner) }
+        if (onTab) tabPadding = inner
         NavHost(nav, startDestination = Routes.HOME) {
             composable(Routes.HOME) {
                 HomeScreen(
@@ -144,15 +152,15 @@ fun KhutruNav(
                     onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
                     onSeeAllActivity = { nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } },
                     onTogglePrivacy = onTogglePrivacy,
-                    contentPadding = inner,
+                    contentPadding = tabPadding,
                     onOpenInbox = { nav.navigate(Routes.INBOX) },
                     onOpenBudgets = { nav.navigate(Routes.BUDGETS) },
                     onOpenBudget = { nav.navigate(Routes.editBudget(it)) },
                 )
             }
-            composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = inner) }
-            composable(Routes.REPORTS) { ReportsScreen(contentPadding = inner) }
-            composable(Routes.MORE) { MoreScreen(onNavigate = { nav.navigate(it) }, contentPadding = inner) }
+            composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }
+            composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding) }
+            composable(Routes.MORE) { MoreScreen(onNavigate = { nav.navigate(it) }, contentPadding = tabPadding) }
             composable(
                 Routes.EDIT_TXN,
                 arguments = listOf(
