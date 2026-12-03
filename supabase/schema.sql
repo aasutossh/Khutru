@@ -492,6 +492,8 @@ revoke delete on
   public.txn, public.txn_line, public.txn_tag, public.attachment, public.loan
   from authenticated;
 revoke insert, update, delete on public.audit_log from authenticated;
+-- Supabase's default "grant all" also gives TRUNCATE (bypasses RLS), REFERENCES and TRIGGER. Remove them.
+revoke truncate, references, trigger on all tables in schema public from authenticated, anon;
 revoke insert, update on public.family_member from authenticated;
 grant update (role, updated_at) on public.family_member to authenticated;
 
