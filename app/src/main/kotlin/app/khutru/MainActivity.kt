@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.khutru.settings.AppearanceSettings
 import app.khutru.settings.DisplaySettings
@@ -27,20 +29,24 @@ import app.khutru.ui.theme.KhutruTheme
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+/** Unlock state lives in a ViewModel: kept across rotation, never across process death (no saved-state restore). */
+class LockState : ViewModel() {
+    var unlocked by mutableStateOf(false)
+    var backgroundedAt = 0L
+}
+
 /** FragmentActivity because BiometricPrompt needs one. */
 class MainActivity : FragmentActivity() {
-    /** Unlocked state survives rotation; a fresh process starts locked. */
-    private var unlocked by mutableStateOf(false)
-    private var backgroundedAt = 0L
+    private val lock: LockState by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        unlocked = savedInstanceState?.getBoolean(KEY_UNLOCKED) ?: false
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStop(owner: LifecycleOwner) { backgroundedAt = SystemClock.elapsedRealtime() }
+            override fun onStop(owner: LifecycleOwner) { if (!isChangingConfigurations) lock.backgroundedAt = SystemClock.elapsedRealtime() }
             override fun onStart(owner: LifecycleOwner) {
-                if (backgroundedAt != 0L && SystemClock.elapsedRealtime() - backgroundedAt > RELOCK_AFTER_MS) unlocked = false
+                if (lock.backgroundedAt != 0L && SystemClock.elapsedRealtime() - lock.backgroundedAt > RELOCK_AFTER_MS) lock.unlocked = false
+                lock.backgroundedAt = 0L
             }
         })
         val container = (application as KhutruApp).container
@@ -57,8 +63,8 @@ class MainActivity : FragmentActivity() {
             }
             KhutruTheme(appearance) {
                 val sec = security ?: return@KhutruTheme
-                if (sec.appLock && !unlocked) {
-                    LockScreen(this@MainActivity) { unlocked = true }
+                if (sec.appLock && !lock.unlocked) {
+                    LockScreen(this@MainActivity) { lock.unlocked = true }
                     return@KhutruTheme
                 }
                 CompositionLocalProvider(LocalDisplay provides display) {
@@ -70,13 +76,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_UNLOCKED, unlocked)
-    }
-
     private companion object {
-        const val KEY_UNLOCKED = "unlocked"
         const val RELOCK_AFTER_MS = 60_000L
     }
 }
