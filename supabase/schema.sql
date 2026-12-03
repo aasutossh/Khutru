@@ -292,6 +292,9 @@ create policy p_fm_read on public.family_member for select using (user_id = auth
 drop policy if exists p_fm_owner on public.family_member;
 -- No INSERT policy: people join only with consent, through join_family(invite code).
 -- The owner row is added by the family insert trigger.
+-- Owners may change only a member's role, never who the row refers to.
+revoke update on public.family_member from authenticated, anon;
+grant update (role, updated_at) on public.family_member to authenticated;
 drop policy if exists p_fm_owner_update on public.family_member;
 create policy p_fm_owner_update on public.family_member for update using (public.is_family_owner(family_id))
   with check (public.is_family_owner(family_id));
@@ -426,13 +429,40 @@ create policy p_loan_update on public.loan for update
 drop policy if exists p_audit_read on public.audit_log;
 create policy p_audit_read on public.audit_log for select using (
   user_id = auth.uid() or (account_id is not null and public.can_read_account(account_id)));
+-- Clients can never write audit rows: they come only from the server-side triggers below.
 drop policy if exists p_audit_insert on public.audit_log;
--- Audit rows are written only by the acting user, only for accounts they can edit,
--- and a txn audit row must point at a txn that really lives in that account.
-create policy p_audit_insert on public.audit_log for insert with check (
-  user_id = auth.uid()
-  and (account_id is null or public.can_write_account(account_id))
-  and (entity <> 'txn' or exists (select 1 from public.txn t where t.id = entity_id and t.account_id = audit_log.account_id)));
+revoke insert, update, delete on public.audit_log from authenticated, anon;
+
+create or replace function public.audit_row() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  j jsonb := to_jsonb(new);   -- jsonb access avoids "record has no field" errors across tables
+  acc uuid;
+  ent_id uuid;
+begin
+  ent_id := case when tg_table_name = 'account_share' then (j->>'account_id')::uuid else (j->>'id')::uuid end;
+  acc := case tg_table_name
+           when 'account' then (j->>'id')::uuid
+           when 'txn_line' then (select t.account_id from txn t where t.id = (j->>'txn_id')::uuid)
+           else (j->>'account_id')::uuid
+         end;
+  insert into audit_log(id, entity, entity_id, account_id, user_id, at, before_json, after_json)
+  values (gen_random_uuid(), tg_table_name, ent_id, acc, coalesce(auth.uid(), (j->>'updated_by')::uuid),
+          (extract(epoch from now()) * 1000)::bigint,
+          case when tg_op = 'UPDATE' then to_jsonb(old) end, to_jsonb(new));
+  return new;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['account','account_share','txn','txn_line','loan']
+  loop
+    execute format('drop trigger if exists trg_audit on public.%I', t);
+    execute format('create trigger trg_audit after insert or update on public.%I
+                    for each row execute function public.audit_row()', t);
+  end loop;
+end $$;
 
 -- No DELETE policies anywhere: rows are soft-deleted (deleted = true) so sync can propagate removals.
 

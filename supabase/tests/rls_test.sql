@@ -1,8 +1,4 @@
 \set ON_ERROR_STOP 0
-grant usage on schema public, auth, storage to authenticated;
-grant all on all tables in schema public to authenticated;
-grant all on all tables in schema storage to authenticated;
-grant execute on all functions in schema public, auth, storage to authenticated;
 insert into auth.users values ('aaaaaaaa-0000-0000-0000-000000000001'), ('bbbbbbbb-0000-0000-0000-000000000002'), ('cccccccc-0000-0000-0000-000000000003');
 set role authenticated;
 -- user A
@@ -76,5 +72,12 @@ set request.jwt.claim.sub = 'bbbbbbbb-0000-0000-0000-000000000002';
 with d as (delete from txn_line returning 1) select 'R8 viewer B hard-deletes lines (expect 0)' as t, count(*) from d;
 with u as (update txn_line set amount = 1 returning 1) select 'R9 viewer B updates lines (expect 0)' as t, count(*) from u;
 select 'R10 viewer B still reads lines (expect 2)' as t, count(*) from txn_line;
-\echo R11 B audit on own account should SUCCEED:
+\echo R11 B direct audit insert even on own account should FAIL (server writes audit):
 insert into audit_log(id,entity,entity_id,account_id,at) values (gen_random_uuid(),'account','22222222-0000-0000-0000-000000000002','22222222-0000-0000-0000-000000000002',1);
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+select 'R12 A sees server audit rows for txn+lines (expect >=3)' as t, count(*) from audit_log where entity in ('txn','txn_line') and account_id = '11111111-0000-0000-0000-000000000001';
+\echo R13 owner A rewrites member user_id should FAIL:
+update family_member set user_id = 'cccccccc-0000-0000-0000-000000000003' where user_id = 'bbbbbbbb-0000-0000-0000-000000000002';
+with u as (update family_member set role = 'member' where user_id = 'bbbbbbbb-0000-0000-0000-000000000002' returning 1) select 'R14 owner A changes role (expect 1)' as t, count(*) from u;
+set request.jwt.claim.sub = 'cccccccc-0000-0000-0000-000000000003';
+select 'R15 C sees A audit (expect 0)' as t, count(*) from audit_log where account_id = '11111111-0000-0000-0000-000000000001';
