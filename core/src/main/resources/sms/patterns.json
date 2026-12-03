@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "patterns": [
+    {
+      "id": "nabil_debit",
+      "institution": "Nabil Bank",
+      "kind": "BANK",
+      "senderRegex": "nabil",
+      "bodyRegex": "Your\\s+(?<account>[0-9A-Za-z#*]+)\\s+has\\s+been\\s+(?<direction>withdrawn|debited)\\s+by\\s+NPR\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+on\\s+(?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}\\s+[0-9]{2}:[0-9]{2}:[0-9]{2})(?:,\\s*Remarks:\\s*(?<ref>[A-Za-z0-9~-]+))?",
+      "verified": true,
+      "source": "Third-party sample: github.com/sarim2000/pennywiseai-tracker parser-core NabilBankParserTest (sender NABIL_ALERT)"
+    },
+    {
+      "id": "nabil_credit",
+      "institution": "Nabil Bank",
+      "kind": "BANK",
+      "senderRegex": "nabil",
+      "bodyRegex": "Your\\s+(?<account>[0-9A-Za-z#*]+)\\s+has\\s+been\\s+(?<direction>deposited|credited)\\s+(?:by|with)\\s+NPR\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+on\\s+(?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}\\s+[0-9]{2}:[0-9]{2}:[0-9]{2})(?:,\\s*Remarks:\\s*(?<ref>[A-Za-z0-9~-]+))?",
+      "verified": false,
+      "source": "Inferred by mirroring the verified nabil_debit wording"
+    },
+    {
+      "id": "nepal_bank",
+      "institution": "Nepal Bank",
+      "kind": "BANK",
+      "senderRegex": "nbl[_-]?alert",
+      "bodyRegex": ",\\s*(?<account>#*[0-9]+)\\s+(?<direction>credited|debited)\\s+NPR\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}\\s+[0-9]{2}:[0-9]{2}:[0-9]{2}),\\s*(?<ref>[^\\s,]+)",
+      "verified": true,
+      "source": "Third-party sample (sanitised): github.com/sarim2000/pennywiseai-tracker NepalBankParserTest (sender NBL_Alert)"
+    },
+    {
+      "id": "siddhartha",
+      "institution": "Siddhartha Bank",
+      "kind": "BANK",
+      "senderRegex": "sbl[_-]?alert|siddhartha",
+      "bodyRegex": "AC\\s+(?<account>[#Xx0-9]+),\\s*NPR\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?<direction>withdrawn|deposited)\\s+on\\s+(?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}\\s+[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\\s+for\\s+(?:QR\\s+Payment\\s+to\\s+)?(?<merchant>.+))?",
+      "verified": true,
+      "source": "Third-party sample: github.com/sarim2000/pennywiseai-tracker SiddharthaBankParserTest (sender SBL_Alert)"
+    },
+    {
+      "id": "everest",
+      "institution": "Everest Bank",
+      "kind": "BANK",
+      "senderRegex": "everest|ebl|cwrd|^[0-9]{7,10}$",
+      "bodyRegex": "Your\\s+A/c\\s+(?<account>[#0-9]+)\\s+is\\s+(?<direction>debited|credited)\\s+by\\s+NPR\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+For:\\s*(?<merchant>.+?)(?:\\.\\s*Never|\\s*$)",
+      "verified": true,
+      "source": "Third-party sample: github.com/sarim2000/pennywiseai-tracker TestEverestBankParser (senders EBL_ALERT, EVEREST, numeric short codes)"
+    },
+    {
+      "id": "laxmi_sunrise",
+      "institution": "Laxmi Sunrise Bank",
+      "kind": "BANK",
+      "senderRegex": "laxmi|lsbl",
+      "bodyRegex": "Your\\s+#(?<account>[0-9]+)\\s+has\\s+been\\s+(?<direction>debited|credited)\\s+by\\s+NPR\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+on\\s+(?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})\\.\\s*Remarks:\\s*\\(?(?<merchant>[^)\\n]+)",
+      "verified": true,
+      "source": "Third-party sample: github.com/sarim2000/pennywiseai-tracker TestLaxmiBankParser (sender LAXMI_ALERT)"
+    },
+    {
+      "id": "nmb_account",
+      "institution": "NMB Bank",
+      "kind": "BANK",
+      "senderRegex": "nmb",
+      "bodyRegex": "A/C\\s+(?<account>[#0-9]+)\\s+(?<direction>withdrawn|deposited|debited|credited)\\s+NPR\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+on\\s+(?<date>[0-9]{2}/[0-9]{2}/[0-9]{4})(?:\\s*\\((?<ref>[^)]+)\\))?",
+      "verified": true,
+      "source": "Third-party sample: github.com/sarim2000/pennywiseai-tracker NMBBankParser / TestNMBBankParser (sender NMB_ALERT)"
+    },
+    {
+      "id": "nmb_fund_transfer",
+      "institution": "NMB Bank",
+      "kind": "BANK",
+      "senderRegex": "nmb",
+      "fixedDirection": "DEBIT",
+      "bodyRegex": "Fund\\s+transfer\\s+of\\s+NPR\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+to\\s+A/C\\s+(?<merchant>[0-9]+)\\s+was\\s+successful(?:\\s+on\\s+(?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}\\s+[0-9]{2}:[0-9]{2}:[0-9]{2}))?",
+      "verified": true,
+      "source": "Third-party sample: github.com/sarim2000/pennywiseai-tracker TestNMBBankParser (sender NMB_ALERT)"
+    },
+    {
+      "id": "nmb_esewa_load",
+      "institution": "NMB Bank",
+      "kind": "BANK",
+      "senderRegex": "nmb",
+      "fixedDirection": "DEBIT",
+      "bodyRegex": "Esewa\\s+Wallet\\s+Load\\s+for\\s+(?<merchant>[0-9]+)\\s+of\\s+(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+is\\s+successful",
+      "verified": true,
+      "source": "Third-party sample: github.com/sarim2000/pennywiseai-tracker TestNMBBankParser (sender NMB_ALERT)"
+    },
+    {
+      "id": "global_ime",
+      "institution": "Global IME Bank",
+      "kind": "BANK",
+      "senderRegex": "gibl|global",
+      "bodyRegex": "(?:Your\\s+)?A/?C\\s*(?<account>[X*#0-9]+)\\s+(?:has\\s+been\\s+)?(?<direction>debited|credited|withdrawn|deposited)\\s+(?:with|by)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+on\\s+(?<date>[0-9]{2}[/-][0-9A-Za-z]{2,3}[/-][0-9]{2,4}))?(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "himalayan",
+      "institution": "Himalayan Bank",
+      "kind": "BANK",
+      "senderRegex": "hbl|himalayan",
+      "bodyRegex": "(?:Your\\s+)?A/?C\\s*(?<account>[X*#0-9]+)\\s+(?:has\\s+been\\s+)?(?<direction>debited|credited|withdrawn|deposited)\\s+(?:with|by)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+on\\s+(?<date>[0-9]{2}[/-][0-9A-Za-z]{2,3}[/-][0-9]{2,4}))?(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "sanima",
+      "institution": "Sanima Bank",
+      "kind": "BANK",
+      "senderRegex": "sanima",
+      "bodyRegex": "(?:Your\\s+)?A/?C\\s*(?<account>[X*#0-9]+)\\s+(?:has\\s+been\\s+)?(?<direction>debited|credited|withdrawn|deposited)\\s+(?:with|by)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+on\\s+(?<date>[0-9]{2}[/-][0-9A-Za-z]{2,3}[/-][0-9]{2,4}))?(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "kumari",
+      "institution": "Kumari Bank",
+      "kind": "BANK",
+      "senderRegex": "kumari|kbl",
+      "bodyRegex": "(?:Your\\s+)?A/?C\\s*(?<account>[X*#0-9]+)\\s+(?:has\\s+been\\s+)?(?<direction>debited|credited|withdrawn|deposited)\\s+(?:with|by)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+on\\s+(?<date>[0-9]{2}[/-][0-9A-Za-z]{2,3}[/-][0-9]{2,4}))?(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "nic_asia",
+      "institution": "NIC Asia Bank",
+      "kind": "BANK",
+      "senderRegex": "nic.?asia|nica",
+      "bodyRegex": "(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?:has\\s+been\\s+)?(?<direction>debited|credited|withdrawn|deposited)\\s+(?:from|to|in|into)\\s+(?:your\\s+)?A/?C\\s*(?:No\\.?)?\\s*(?<account>[X*#0-9]+)(?:\\s+on\\s+(?<date>[0-9]{2}[/-][0-9A-Za-z]{2,3}[/-][0-9]{2,4}))?(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?(?:.*?Ref(?:erence)?[:.\\s#]*(?<ref>[A-Za-z0-9-]+))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "prabhu",
+      "institution": "Prabhu Bank",
+      "kind": "BANK",
+      "senderRegex": "prabhu|pbl",
+      "bodyRegex": "(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?:has\\s+been\\s+)?(?<direction>debited|credited|withdrawn|deposited)\\s+(?:from|to|in|into)\\s+(?:your\\s+)?A/?C\\s*(?:No\\.?)?\\s*(?<account>[X*#0-9]+)(?:\\s+on\\s+(?<date>[0-9]{2}[/-][0-9A-Za-z]{2,3}[/-][0-9]{2,4}))?(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?(?:.*?Ref(?:erence)?[:.\\s#]*(?<ref>[A-Za-z0-9-]+))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "nibl",
+      "institution": "Nepal Investment Mega Bank",
+      "kind": "BANK",
+      "senderRegex": "nibl|nimb",
+      "bodyRegex": "(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?:has\\s+been\\s+)?(?<direction>debited|credited|withdrawn|deposited)\\s+(?:from|to|in|into)\\s+(?:your\\s+)?A/?C\\s*(?:No\\.?)?\\s*(?<account>[X*#0-9]+)(?:\\s+on\\s+(?<date>[0-9]{2}[/-][0-9A-Za-z]{2,3}[/-][0-9]{2,4}))?(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?(?:.*?Ref(?:erence)?[:.\\s#]*(?<ref>[A-Za-z0-9-]+))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "esewa_load",
+      "institution": "eSewa",
+      "kind": "WALLET",
+      "senderRegex": "esewa",
+      "packageRegex": "com\\.f1soft\\.esewa",
+      "fixedDirection": "CREDIT",
+      "bodyRegex": "(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?:has\\s+been\\s+)?(?:loaded|added|credited)\\s+(?:to|in|into)\\s+your\\s+eSewa(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "esewa_txn",
+      "institution": "eSewa",
+      "kind": "WALLET",
+      "senderRegex": "esewa",
+      "packageRegex": "com\\.f1soft\\.esewa",
+      "bodyRegex": "(?<direction>paid|sent|received|credited|debited)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+(?:to|from)\\s+(?<merchant>.+?))?(?=\\.\\s|\\.$|\\s+Bal|$)(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "khalti_load",
+      "institution": "Khalti",
+      "kind": "WALLET",
+      "senderRegex": "khalti",
+      "packageRegex": "com\\.khalti",
+      "fixedDirection": "CREDIT",
+      "bodyRegex": "(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?:has\\s+been\\s+)?(?:loaded|added|credited)\\s+(?:to|in|into)\\s+your\\s+Khalti(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "khalti_txn",
+      "institution": "Khalti",
+      "kind": "WALLET",
+      "senderRegex": "khalti",
+      "packageRegex": "com\\.khalti",
+      "bodyRegex": "(?<direction>paid|sent|received|credited|debited)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+(?:to|from)\\s+(?<merchant>.+?))?(?=\\.\\s|\\.$|\\s+Bal|$)(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "imepay_load",
+      "institution": "IME Pay",
+      "kind": "WALLET",
+      "senderRegex": "ime.?pay",
+      "packageRegex": "com\\.(?:f1soft\\.)?imepay",
+      "fixedDirection": "CREDIT",
+      "bodyRegex": "(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?:has\\s+been\\s+)?(?:loaded|added|credited)\\s+(?:to|in|into)\\s+your\\s+IME\\s*Pay(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    },
+    {
+      "id": "imepay_txn",
+      "institution": "IME Pay",
+      "kind": "WALLET",
+      "senderRegex": "ime.?pay",
+      "packageRegex": "com\\.(?:f1soft\\.)?imepay",
+      "bodyRegex": "(?<direction>paid|sent|received|credited|debited)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+(?:to|from)\\s+(?<merchant>.+?))?(?=\\.\\s|\\.$|\\s+Bal|$)(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "verified": false,
+      "source": "Plausible guess, no real sample found"
+    }
+  ]
+}

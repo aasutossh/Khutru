@@ -9,3 +9,6 @@ captures/
 *.keystore
 *.jks
 private/
+.omc/
+**/.omc/
+graphify-out/

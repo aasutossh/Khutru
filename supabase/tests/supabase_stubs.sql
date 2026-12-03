@@ -10,7 +10,7 @@ create role authenticated;
 create role anon;
 -- Mirror Supabase defaults: API roles get table privileges automatically; schema.sql then narrows them.
 grant usage on schema public, auth, storage to authenticated;
-alter default privileges in schema public grant all on tables to authenticated;
-alter default privileges in schema public grant execute on functions to authenticated;
+-- Simulate "Grant API access to new tables automatically" = OFF: no default privileges.
+-- schema.sql must grant everything itself.
 grant all on all tables in schema storage to authenticated;
 grant execute on all functions in schema auth, storage to authenticated;

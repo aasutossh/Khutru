@@ -469,6 +469,40 @@ begin
   end loop;
 end $$;
 
+-- ---------- explicit API grants ----------
+-- Works whether or not "Grant API access to new tables automatically" is enabled in the project:
+-- signed-in users get exactly these privileges (RLS still decides which rows); anonymous gets nothing.
+grant usage on schema public to authenticated;
+revoke all on all tables in schema public from anon;
+revoke all on all functions in schema public from anon, public;
+
+grant select, insert, update on
+  public.profile, public.family, public.account, public.account_share,
+  public.category, public.payee, public.tag, public.budget, public.budget_limit,
+  public.recurring_rule, public.template, public.rule, public.fx_rate,
+  public.txn, public.txn_line, public.txn_tag, public.attachment, public.loan
+  to authenticated;
+grant select, delete on public.family_member to authenticated;
+grant update (role, updated_at) on public.family_member to authenticated;
+grant select on public.audit_log to authenticated;
+revoke delete on
+  public.profile, public.family, public.account, public.account_share,
+  public.category, public.payee, public.tag, public.budget, public.budget_limit,
+  public.recurring_rule, public.template, public.rule, public.fx_rate,
+  public.txn, public.txn_line, public.txn_tag, public.attachment, public.loan
+  from authenticated;
+revoke insert, update, delete on public.audit_log from authenticated;
+revoke insert, update on public.family_member from authenticated;
+grant update (role, updated_at) on public.family_member to authenticated;
+
+-- Functions callable by signed-in users (RLS helpers are also used inside policies).
+grant execute on function
+  public.join_family(text), public.can_read_account(uuid), public.can_write_account(uuid),
+  public.is_family_peer(uuid), public.is_family_member(uuid), public.is_family_owner(uuid),
+  public.can_read_category(uuid), public.category_fits_txn(uuid, uuid),
+  public.can_read_txn(uuid), public.can_write_txn(uuid)
+  to authenticated;
+
 -- No DELETE policies anywhere: rows are soft-deleted (deleted = true) so sync can propagate removals.
 
 -- ---------- receipts storage ----------
