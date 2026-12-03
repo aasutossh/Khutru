@@ -1,0 +1,395 @@
+-- Khutru: Supabase schema + row-level security.
+-- Run once in your Supabase project: Dashboard → SQL Editor → paste → Run.
+-- Safe to re-run (idempotent where possible).
+--
+-- Access model:
+--   * Every user owns their own accounts. Accounts are private by default.
+--   * An account becomes visible to another user only through account_share.
+--   * Family membership grants NO account access; it is only a directory for inviting/sharing.
+--   * Owner-level objects (categories, tags, payees, budgets, rules, templates, recurring) are private to the owner.
+
+create extension if not exists "pgcrypto";
+
+-- ---------- helpers ----------
+create or replace function public.touch_updated_at() returns trigger
+language plpgsql as $$
+begin
+  new.updated_at := (extract(epoch from now()) * 1000)::bigint;
+  return new;
+end $$;
+
+-- ---------- profiles / family ----------
+create table if not exists public.profile (
+  id uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null default '',
+  email text,
+  updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint
+);
+
+create table if not exists public.family (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  owner_id uuid not null references auth.users(id) default auth.uid(),
+  invite_code text unique default encode(gen_random_bytes(6), 'hex'),
+  updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint
+);
+
+create table if not exists public.family_member (
+  family_id uuid references public.family(id) on delete cascade,
+  user_id uuid references auth.users(id) on delete cascade,
+  role text not null default 'member' check (role in ('owner','member')),
+  updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  primary key (family_id, user_id)
+);
+
+-- ---------- accounts & sharing ----------
+create table if not exists public.account (
+  id uuid primary key,
+  owner_id uuid not null references auth.users(id) default auth.uid(),
+  name text not null,
+  kind text not null default 'NORMAL',
+  subtype text not null default 'CASH',
+  icon text, color int,
+  currency text not null default 'NPR',
+  opening_balance bigint not null default 0,
+  locked boolean not null default false,
+  archived boolean not null default false,
+  exclude_from_reports boolean not null default false,
+  sort int not null default 0,
+  institution text, account_hint text, notes text,
+  credit_limit bigint, statement_day int, due_day int,
+  interest_rate_bp int, maturity_date bigint,
+  created_at bigint not null, updated_at bigint not null,
+  created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+
+create table if not exists public.account_share (
+  account_id uuid references public.account(id) on delete cascade,
+  user_id uuid references auth.users(id) on delete cascade,
+  role text not null check (role in ('EDITOR','VIEWER')),
+  created_at bigint not null, updated_at bigint not null,
+  created_by uuid, updated_by uuid,
+  deleted boolean not null default false,
+  primary key (account_id, user_id)
+);
+
+-- Visibility helpers (security definer so policies don't recurse).
+create or replace function public.can_read_account(acc uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from account a where a.id = acc and a.owner_id = auth.uid())
+      or exists (select 1 from account_share s where s.account_id = acc and s.user_id = auth.uid() and not s.deleted);
+$$;
+
+create or replace function public.can_write_account(acc uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from account a where a.id = acc and a.owner_id = auth.uid())
+      or exists (select 1 from account_share s where s.account_id = acc and s.user_id = auth.uid()
+                 and s.role = 'EDITOR' and not s.deleted);
+$$;
+
+create or replace function public.is_family_peer(other uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from family_member me join family_member them using (family_id)
+                 where me.user_id = auth.uid() and them.user_id = other);
+$$;
+
+create or replace function public.is_family_member(fid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from family_member m where m.family_id = fid and m.user_id = auth.uid());
+$$;
+
+create or replace function public.is_family_owner(fid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from family f where f.id = fid and f.owner_id = auth.uid());
+$$;
+
+-- The creator of a family automatically becomes its owner-member.
+create or replace function public.family_add_owner() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into family_member(family_id, user_id, role) values (new.id, new.owner_id, 'owner')
+  on conflict do nothing;
+  return new;
+end $$;
+drop trigger if exists trg_family_owner on public.family;
+create trigger trg_family_owner after insert on public.family
+  for each row execute function public.family_add_owner();
+
+-- ---------- owner-private reference data ----------
+create table if not exists public.category (
+  id uuid primary key, owner_id uuid not null default auth.uid(),
+  parent_id uuid, name text not null, type text not null,
+  icon text, color int, sort int not null default 0, archived boolean not null default false,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+create table if not exists public.payee (
+  id uuid primary key, owner_id uuid not null default auth.uid(),
+  name text not null, default_category_id uuid,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+create table if not exists public.tag (
+  id uuid primary key, owner_id uuid not null default auth.uid(),
+  name text not null, color int,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+create table if not exists public.budget (
+  id uuid primary key, owner_id uuid not null default auth.uid(),
+  name text not null, period text not null, calendar text not null default 'BS',
+  start bigint, "end" bigint, amount bigint not null, rollover boolean not null default false,
+  account_ids jsonb not null default '[]', category_ids jsonb not null default '[]', tag_ids jsonb not null default '[]',
+  archived boolean not null default false,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+create table if not exists public.budget_limit (
+  budget_id uuid references public.budget(id) on delete cascade, category_id uuid,
+  owner_id uuid not null default auth.uid(), amount bigint not null,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false,
+  primary key (budget_id, category_id)
+);
+create table if not exists public.recurring_rule (
+  id uuid primary key, owner_id uuid not null default auth.uid(),
+  name text not null, template_json jsonb not null, freq text not null, "interval" int not null default 1,
+  anchor_date bigint not null, calendar text not null default 'AD', end_date bigint,
+  remind_days_before int not null default 0, generated_through bigint, active boolean not null default true,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+create table if not exists public.template (
+  id uuid primary key, owner_id uuid not null default auth.uid(),
+  name text not null, template_json jsonb not null, sort int not null default 0,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+create table if not exists public.rule (
+  id uuid primary key, owner_id uuid not null default auth.uid(),
+  name text not null, priority int not null, enabled boolean not null default true,
+  conditions_json jsonb not null, actions_json jsonb not null,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+create table if not exists public.fx_rate (
+  owner_id uuid not null default auth.uid(),
+  date bigint not null, from_ccy text not null, to_ccy text not null, rate numeric not null,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false,
+  primary key (owner_id, date, from_ccy, to_ccy)
+);
+
+-- ---------- account-scoped data ----------
+create table if not exists public.txn (
+  id uuid primary key,
+  type text not null,
+  account_id uuid not null references public.account(id),
+  to_account_id uuid references public.account(id),
+  amount bigint not null, to_amount bigint,
+  date bigint not null,
+  title text not null default '', payee_id uuid, note text,
+  status text not null default 'POSTED', cleared boolean not null default false,
+  recurring_id uuid, loan_id uuid,
+  source text not null default 'MANUAL', source_ref text, fx_rate_to_home text,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+create index if not exists txn_account_date on public.txn(account_id, date);
+create index if not exists txn_updated on public.txn(updated_at);
+
+create table if not exists public.txn_line (
+  id uuid primary key,
+  txn_id uuid not null references public.txn(id) on delete cascade,
+  category_id uuid, amount bigint not null, note text, role text, sort int not null default 0,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+create index if not exists txn_line_txn on public.txn_line(txn_id);
+
+create table if not exists public.txn_tag (
+  txn_id uuid references public.txn(id) on delete cascade, tag_id uuid,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false,
+  primary key (txn_id, tag_id)
+);
+
+create table if not exists public.attachment (
+  id uuid primary key,
+  txn_id uuid not null references public.txn(id) on delete cascade,
+  remote_path text, bytes bigint not null, width int not null, height int not null,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+
+create table if not exists public.loan (
+  id uuid primary key,
+  account_id uuid not null references public.account(id),
+  direction text not null, counterparty text not null, principal bigint not null,
+  start_date bigint not null, first_due_date bigint, interest_type text not null,
+  annual_rate_bp int not null default 0, compounding text not null default 'MONTHLY',
+  tenure_months int, emi_amount bigint, linked_account_id uuid, closed boolean not null default false,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
+
+create table if not exists public.audit_log (
+  id uuid primary key, entity text not null, entity_id uuid not null, account_id uuid,
+  user_id uuid not null default auth.uid(), at bigint not null,
+  before_json jsonb, after_json jsonb
+);
+
+-- ---------- updated_at triggers (server time wins for sync ordering) ----------
+do $$
+declare t text;
+begin
+  foreach t in array array['account','account_share','category','payee','tag','budget','budget_limit',
+    'recurring_rule','template','rule','fx_rate','txn','txn_line','txn_tag','attachment','loan']
+  loop
+    execute format('drop trigger if exists trg_touch on public.%I', t);
+    execute format('create trigger trg_touch before insert or update on public.%I
+                    for each row execute function public.touch_updated_at()', t);
+  end loop;
+end $$;
+
+-- ---------- RLS ----------
+alter table public.profile enable row level security;
+alter table public.family enable row level security;
+alter table public.family_member enable row level security;
+alter table public.account enable row level security;
+alter table public.account_share enable row level security;
+alter table public.category enable row level security;
+alter table public.payee enable row level security;
+alter table public.tag enable row level security;
+alter table public.budget enable row level security;
+alter table public.budget_limit enable row level security;
+alter table public.recurring_rule enable row level security;
+alter table public.template enable row level security;
+alter table public.rule enable row level security;
+alter table public.fx_rate enable row level security;
+alter table public.txn enable row level security;
+alter table public.txn_line enable row level security;
+alter table public.txn_tag enable row level security;
+alter table public.attachment enable row level security;
+alter table public.loan enable row level security;
+alter table public.audit_log enable row level security;
+
+-- profiles: yourself + family peers (needed to pick whom to share with)
+drop policy if exists p_profile_read on public.profile;
+create policy p_profile_read on public.profile for select using (id = auth.uid() or public.is_family_peer(id));
+drop policy if exists p_profile_write on public.profile;
+create policy p_profile_write on public.profile for all using (id = auth.uid()) with check (id = auth.uid());
+
+-- family: members read; owner writes
+drop policy if exists p_family_read on public.family;
+create policy p_family_read on public.family for select using (owner_id = auth.uid() or public.is_family_member(id));
+drop policy if exists p_family_write on public.family;
+create policy p_family_write on public.family for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+drop policy if exists p_fm_read on public.family_member;
+create policy p_fm_read on public.family_member for select using (user_id = auth.uid() or public.is_family_peer(user_id));
+drop policy if exists p_fm_owner on public.family_member;
+-- Owner manages members; a member may remove (soft-leave) only themselves. Joining goes through join_family().
+create policy p_fm_owner on public.family_member for all using (public.is_family_owner(family_id) or user_id = auth.uid())
+  with check (public.is_family_owner(family_id));
+
+-- Join a family with an invite code (members can't insert themselves directly).
+create or replace function public.join_family(code text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare fid uuid;
+begin
+  select id into fid from family where invite_code = code;
+  if fid is null then raise exception 'invalid invite code'; end if;
+  insert into family_member(family_id, user_id, role) values (fid, auth.uid(), 'member')
+  on conflict do nothing;
+  return fid;
+end $$;
+
+-- accounts
+drop policy if exists p_account_read on public.account;
+create policy p_account_read on public.account for select using (public.can_read_account(id));
+drop policy if exists p_account_insert on public.account;
+create policy p_account_insert on public.account for insert with check (owner_id = auth.uid());
+drop policy if exists p_account_update on public.account;
+create policy p_account_update on public.account for update using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+-- shares: owner manages; the shared user can see their own share row
+drop policy if exists p_share_read on public.account_share;
+create policy p_share_read on public.account_share for select using (
+  user_id = auth.uid() or exists (select 1 from public.account a where a.id = account_id and a.owner_id = auth.uid()));
+drop policy if exists p_share_write on public.account_share;
+create policy p_share_write on public.account_share for all using (
+  exists (select 1 from public.account a where a.id = account_id and a.owner_id = auth.uid()))
+  with check (exists (select 1 from public.account a where a.id = account_id and a.owner_id = auth.uid())
+              and public.is_family_peer(user_id));
+
+-- owner-private tables
+do $$
+declare t text;
+begin
+  foreach t in array array['category','payee','tag','budget','budget_limit','recurring_rule','template','rule','fx_rate']
+  loop
+    execute format('drop policy if exists p_owner on public.%I', t);
+    execute format('create policy p_owner on public.%I for all using (owner_id = auth.uid()) with check (owner_id = auth.uid())', t);
+  end loop;
+end $$;
+
+-- Categories referenced by shared transactions must be readable by people who can read those transactions.
+drop policy if exists p_category_shared_read on public.category;
+create policy p_category_shared_read on public.category for select using (
+  exists (select 1 from public.txn_line l join public.txn t on t.id = l.txn_id
+          where l.category_id = category.id and public.can_read_account(t.account_id)));
+
+-- transactions: visible if either side's account is visible; writable with editor rights on the source account
+drop policy if exists p_txn_read on public.txn;
+create policy p_txn_read on public.txn for select using (
+  public.can_read_account(account_id) or (to_account_id is not null and public.can_read_account(to_account_id)));
+drop policy if exists p_txn_write on public.txn;
+create policy p_txn_write on public.txn for insert with check (public.can_write_account(account_id));
+drop policy if exists p_txn_update on public.txn;
+create policy p_txn_update on public.txn for update using (public.can_write_account(account_id))
+  with check (public.can_write_account(account_id));
+
+drop policy if exists p_line_all on public.txn_line;
+create policy p_line_all on public.txn_line for all using (
+  exists (select 1 from public.txn t where t.id = txn_id and public.can_read_account(t.account_id)))
+  with check (exists (select 1 from public.txn t where t.id = txn_id and public.can_write_account(t.account_id)));
+
+drop policy if exists p_txn_tag_all on public.txn_tag;
+create policy p_txn_tag_all on public.txn_tag for all using (
+  exists (select 1 from public.txn t where t.id = txn_id and public.can_read_account(t.account_id)))
+  with check (exists (select 1 from public.txn t where t.id = txn_id and public.can_write_account(t.account_id)));
+
+drop policy if exists p_attach_all on public.attachment;
+create policy p_attach_all on public.attachment for all using (
+  exists (select 1 from public.txn t where t.id = txn_id and public.can_read_account(t.account_id)))
+  with check (exists (select 1 from public.txn t where t.id = txn_id and public.can_write_account(t.account_id)));
+
+drop policy if exists p_loan_read on public.loan;
+create policy p_loan_read on public.loan for select using (public.can_read_account(account_id));
+drop policy if exists p_loan_write on public.loan;
+create policy p_loan_write on public.loan for insert with check (public.can_write_account(account_id));
+drop policy if exists p_loan_update on public.loan;
+create policy p_loan_update on public.loan for update using (public.can_write_account(account_id));
+
+drop policy if exists p_audit_read on public.audit_log;
+create policy p_audit_read on public.audit_log for select using (
+  user_id = auth.uid() or (account_id is not null and public.can_read_account(account_id)));
+drop policy if exists p_audit_insert on public.audit_log;
+create policy p_audit_insert on public.audit_log for insert with check (user_id = auth.uid());
+
+-- No DELETE policies anywhere: rows are soft-deleted (deleted = true) so sync can propagate removals.
+
+-- ---------- receipts storage ----------
+-- Bucket: receipts (private). Object path: {account_id}/{txn_id}/{attachment_id}.webp
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('receipts', 'receipts', false, 81920, array['image/webp'])
+on conflict (id) do update set file_size_limit = 81920, allowed_mime_types = array['image/webp'];
+
+drop policy if exists p_receipts_read on storage.objects;
+create policy p_receipts_read on storage.objects for select using (
+  bucket_id = 'receipts' and public.can_read_account(((storage.foldername(name))[1])::uuid));
+drop policy if exists p_receipts_write on storage.objects;
+create policy p_receipts_write on storage.objects for insert with check (
+  bucket_id = 'receipts' and public.can_write_account(((storage.foldername(name))[1])::uuid));

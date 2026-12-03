@@ -1,0 +1,223 @@
+package app.khutru.data.db
+
+import androidx.room.Dao
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/*
+ * Sign convention used by every balance query:
+ *   INCOME +amount, EXPENSE -amount, ADJUSTMENT +amount (ADJUSTMENT amount is signed),
+ *   TRANSFER -amount on accountId and +COALESCE(toAmount, amount) on toAccountId.
+ * Only POSTED, non-deleted rows count. DUE/SKIPPED never touch balances.
+ */
+private const val SIGNED_AMOUNT = """
+    CASE t.type WHEN 'INCOME' THEN t.amount WHEN 'EXPENSE' THEN -t.amount
+                WHEN 'ADJUSTMENT' THEN t.amount WHEN 'TRANSFER' THEN -t.amount ELSE 0 END"""
+
+data class AccountBalance(val accountId: String, val balance: Long, val clearedBalance: Long)
+
+@Dao
+interface AccountDao {
+    @Query("SELECT * FROM account WHERE deleted = 0 ORDER BY archived, sort, name")
+    fun observeAll(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM account WHERE id = :id")
+    suspend fun get(id: String): AccountEntity?
+
+    @Upsert suspend fun upsert(account: AccountEntity)
+
+    @Query(
+        """
+        SELECT a.id AS accountId,
+          a.openingBalance
+            + COALESCE((SELECT SUM($SIGNED_AMOUNT) FROM txn t
+                        WHERE t.accountId = a.id AND t.status = 'POSTED' AND t.deleted = 0), 0)
+            + COALESCE((SELECT SUM(COALESCE(t.toAmount, t.amount)) FROM txn t
+                        WHERE t.toAccountId = a.id AND t.type = 'TRANSFER' AND t.status = 'POSTED' AND t.deleted = 0), 0)
+            AS balance,
+          a.openingBalance
+            + COALESCE((SELECT SUM($SIGNED_AMOUNT) FROM txn t
+                        WHERE t.accountId = a.id AND t.status = 'POSTED' AND t.cleared = 1 AND t.deleted = 0), 0)
+            + COALESCE((SELECT SUM(COALESCE(t.toAmount, t.amount)) FROM txn t
+                        WHERE t.toAccountId = a.id AND t.type = 'TRANSFER' AND t.status = 'POSTED' AND t.cleared = 1 AND t.deleted = 0), 0)
+            AS clearedBalance
+        FROM account a WHERE a.deleted = 0
+        """
+    )
+    fun observeBalances(): Flow<List<AccountBalance>>
+
+    @Query(
+        """
+        SELECT a.openingBalance
+          + COALESCE((SELECT SUM($SIGNED_AMOUNT) FROM txn t
+                      WHERE t.accountId = a.id AND t.status = 'POSTED' AND t.deleted = 0 AND t.date <= :at), 0)
+          + COALESCE((SELECT SUM(COALESCE(t.toAmount, t.amount)) FROM txn t
+                      WHERE t.toAccountId = a.id AND t.type = 'TRANSFER' AND t.status = 'POSTED' AND t.deleted = 0 AND t.date <= :at), 0)
+        FROM account a WHERE a.id = :accountId
+        """
+    )
+    suspend fun balanceAt(accountId: String, at: Long): Long
+
+    @Query("SELECT * FROM account WHERE dirty = 1") suspend fun dirty(): List<AccountEntity>
+}
+
+@Dao
+interface AccountShareDao {
+    @Query("SELECT * FROM account_share WHERE accountId = :accountId AND deleted = 0")
+    fun observeForAccount(accountId: String): Flow<List<AccountShareEntity>>
+    @Upsert suspend fun upsert(share: AccountShareEntity)
+    @Query("SELECT * FROM account_share WHERE dirty = 1") suspend fun dirty(): List<AccountShareEntity>
+}
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM category WHERE deleted = 0 ORDER BY type, sort, name")
+    fun observeAll(): Flow<List<CategoryEntity>>
+    @Query("SELECT * FROM category WHERE deleted = 0") suspend fun all(): List<CategoryEntity>
+    @Query("SELECT COUNT(*) FROM category WHERE deleted = 0") suspend fun count(): Int
+    @Upsert suspend fun upsert(category: CategoryEntity)
+    @Upsert suspend fun upsertAll(categories: List<CategoryEntity>)
+    @Query("SELECT * FROM category WHERE dirty = 1") suspend fun dirty(): List<CategoryEntity>
+}
+
+@Dao
+interface PayeeDao {
+    @Query("SELECT * FROM payee WHERE deleted = 0 ORDER BY name") fun observeAll(): Flow<List<PayeeEntity>>
+    @Query("SELECT * FROM payee WHERE deleted = 0 AND name LIKE :prefix || '%' ORDER BY name LIMIT 20")
+    suspend fun search(prefix: String): List<PayeeEntity>
+    @Upsert suspend fun upsert(payee: PayeeEntity)
+}
+
+@Dao
+interface TagDao {
+    @Query("SELECT * FROM tag WHERE deleted = 0 ORDER BY name") fun observeAll(): Flow<List<TagEntity>>
+    @Upsert suspend fun upsert(tag: TagEntity)
+    @Query("SELECT tagId FROM txn_tag WHERE txnId = :txnId AND deleted = 0") suspend fun tagIdsFor(txnId: String): List<String>
+}
+
+data class TxnWithLines(
+    @androidx.room.Embedded val txn: TxnEntity,
+    @androidx.room.Relation(parentColumn = "id", entityColumn = "txnId")
+    val lines: List<TxnLineEntity>,
+)
+
+@Dao
+interface TxnDao {
+    @Transaction
+    @Query(
+        """SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED'
+           AND (:accountId IS NULL OR accountId = :accountId OR toAccountId = :accountId)
+           AND date BETWEEN :from AND :to ORDER BY date DESC, createdAt DESC"""
+    )
+    fun observeRange(accountId: String?, from: Long, to: Long): Flow<List<TxnWithLines>>
+
+    @Transaction
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'DUE' ORDER BY date")
+    fun observeDue(): Flow<List<TxnWithLines>>
+
+    @Transaction
+    @Query("SELECT * FROM txn WHERE id = :id") suspend fun get(id: String): TxnWithLines?
+
+    @Upsert suspend fun upsertTxn(txn: TxnEntity)
+    @Upsert suspend fun upsertLines(lines: List<TxnLineEntity>)
+    @Upsert suspend fun upsertTags(tags: List<TxnTagEntity>)
+
+    @Query("UPDATE txn_line SET deleted = 1, dirty = 1, updatedAt = :now WHERE txnId = :txnId AND id NOT IN (:keep)")
+    suspend fun softDeleteLinesExcept(txnId: String, keep: List<String>, now: Long)
+
+    /** Saves header + lines atomically; lines must sum to the header amount (checked by the repository). */
+    @Transaction
+    suspend fun save(txn: TxnEntity, lines: List<TxnLineEntity>, tags: List<TxnTagEntity> = emptyList()) {
+        upsertTxn(txn)
+        softDeleteLinesExcept(txn.id, lines.map { it.id }, txn.updatedAt)
+        upsertLines(lines)
+        if (tags.isNotEmpty()) upsertTags(tags)
+    }
+
+    @Query("UPDATE txn SET deleted = 1, dirty = 1, updatedAt = :now, updatedBy = :user WHERE id = :id")
+    suspend fun softDelete(id: String, now: Long, user: String)
+
+    @Query("UPDATE txn SET deleted = 0, dirty = 1, updatedAt = :now, updatedBy = :user WHERE id = :id")
+    suspend fun restore(id: String, now: Long, user: String)
+
+    @Query("SELECT * FROM txn WHERE deleted = 1 AND updatedAt > :since ORDER BY updatedAt DESC")
+    fun observeTrash(since: Long): Flow<List<TxnEntity>>
+
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND sourceRef = :ref LIMIT 1")
+    suspend fun findBySourceRef(ref: String): TxnEntity?
+
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND date BETWEEN :from AND :to")
+    suspend fun inRange(from: Long, to: Long): List<TxnEntity>
+
+    @Query("SELECT title, (SELECT categoryId FROM txn_line l WHERE l.txnId = t.id AND l.deleted = 0 LIMIT 1) AS categoryId FROM txn t WHERE deleted = 0 AND type IN ('EXPENSE','INCOME') AND title != '' ORDER BY date DESC LIMIT 2000")
+    suspend fun titleHistory(): List<TitleCategory>
+
+    @Query("SELECT * FROM txn WHERE dirty = 1") suspend fun dirtyTxns(): List<TxnEntity>
+    @Query("SELECT * FROM txn_line WHERE dirty = 1") suspend fun dirtyLines(): List<TxnLineEntity>
+}
+
+data class TitleCategory(val title: String, val categoryId: String?)
+
+@Dao
+interface BudgetDao {
+    @Query("SELECT * FROM budget WHERE deleted = 0 AND archived = 0") fun observeAll(): Flow<List<BudgetEntity>>
+    @Query("SELECT * FROM budget_limit WHERE budgetId = :budgetId AND deleted = 0") suspend fun limits(budgetId: String): List<BudgetLimitEntity>
+    @Upsert suspend fun upsert(budget: BudgetEntity)
+    @Upsert suspend fun upsertLimits(limits: List<BudgetLimitEntity>)
+}
+
+@Dao
+interface RecurringDao {
+    @Query("SELECT * FROM recurring_rule WHERE deleted = 0 ORDER BY name") fun observeAll(): Flow<List<RecurringRuleEntity>>
+    @Query("SELECT * FROM recurring_rule WHERE deleted = 0 AND active = 1") suspend fun active(): List<RecurringRuleEntity>
+    @Upsert suspend fun upsert(rule: RecurringRuleEntity)
+}
+
+@Dao
+interface TemplateDao {
+    @Query("SELECT * FROM template WHERE deleted = 0 ORDER BY sort, name") fun observeAll(): Flow<List<TemplateEntity>>
+    @Upsert suspend fun upsert(template: TemplateEntity)
+}
+
+@Dao
+interface RuleDao {
+    @Query("SELECT * FROM rule WHERE deleted = 0 ORDER BY priority") fun observeAll(): Flow<List<RuleEntity>>
+    @Query("SELECT * FROM rule WHERE deleted = 0 AND enabled = 1 ORDER BY priority") suspend fun enabled(): List<RuleEntity>
+    @Upsert suspend fun upsert(rule: RuleEntity)
+}
+
+@Dao
+interface LoanDao {
+    @Query("SELECT * FROM loan WHERE deleted = 0 ORDER BY closed, startDate DESC") fun observeAll(): Flow<List<LoanEntity>>
+    @Query("SELECT * FROM loan WHERE id = :id") suspend fun get(id: String): LoanEntity?
+    @Upsert suspend fun upsert(loan: LoanEntity)
+}
+
+@Dao
+interface FxRateDao {
+    @Query("SELECT * FROM fx_rate WHERE deleted = 0 AND fromCcy = :from AND toCcy = :to AND date <= :at ORDER BY date DESC LIMIT 1")
+    suspend fun latestOnOrBefore(from: String, to: String, at: Long): FxRateEntity?
+    @Upsert suspend fun upsert(rate: FxRateEntity)
+}
+
+@Dao
+interface InboxDao {
+    @Query("SELECT * FROM inbox_item WHERE status = 'NEW' ORDER BY receivedAt DESC") fun observeNew(): Flow<List<InboxItemEntity>>
+    @Query("SELECT * FROM inbox_item WHERE receivedAt >= :since") suspend fun since(since: Long): List<InboxItemEntity>
+    @Upsert suspend fun upsert(item: InboxItemEntity)
+}
+
+@Dao
+interface AuditDao {
+    @Query("SELECT * FROM audit_log WHERE entityId = :entityId ORDER BY at DESC") fun observeFor(entityId: String): Flow<List<AuditLogEntity>>
+    @Upsert suspend fun insert(entry: AuditLogEntity)
+}
+
+@Dao
+interface AttachmentDao {
+    @Query("SELECT * FROM attachment WHERE txnId = :txnId AND deleted = 0") fun observeFor(txnId: String): Flow<List<AttachmentEntity>>
+    @Query("SELECT * FROM attachment WHERE deleted = 0 AND remotePath IS NULL") suspend fun pendingUpload(): List<AttachmentEntity>
+    @Upsert suspend fun upsert(attachment: AttachmentEntity)
+}
