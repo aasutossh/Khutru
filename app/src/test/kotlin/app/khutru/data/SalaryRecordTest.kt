@@ -72,6 +72,15 @@ class SalaryRecordTest {
         assertEquals(9_750_00L, salary.taxFor(q, mangsir))
     }
 
+    @Test fun payDayInEitherCalendar() {
+        val today = LocalDate.of(2026, 12, 3) // 17 Mangsir 2083
+        assertEquals(LocalDate.of(2026, 12, 31), salary.payDate(SalaryProfile(payCalendar = "AD", payDay = 0), today))
+        assertEquals(LocalDate.of(2026, 12, 25), salary.payDate(SalaryProfile(payCalendar = "AD", payDay = 25), today))
+        // 1 Mangsir 2083 = 17 Nov 2026; one salary per Nepali month and per English month are told apart.
+        assertEquals(LocalDate.of(2026, 11, 17), salary.payDate(SalaryProfile(payCalendar = "BS", payDay = 1), today))
+        assertTrue(salary.refFor(today, "AD") != salary.refFor(today, "BS"))
+    }
+
     @Test fun incompleteProfileIsRejected() {
         try { salary.split(SalaryProfile(gross = 1000, ssf = true)); fail() } catch (e: SalaryException) { assertEquals("Choose the SSF account", e.message) }
         try { salary.split(SalaryProfile(gross = 0)); fail() } catch (_: SalaryException) {}

@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Tune
@@ -150,6 +151,7 @@ class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHand
 fun AccountDetailScreen(
     onBack: () -> Unit, onEdit: (String) -> Unit, onOpenTxn: (String) -> Unit,
     onPayBill: (cardId: String, amount: Long) -> Unit = { _, _ -> },
+    onReconcile: (String) -> Unit = {},
     vm: AccountDetailViewModel = viewModel(factory = AccountDetailViewModel.Factory),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -163,6 +165,7 @@ fun AccountDetailScreen(
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             title = { Text(a.name) },
             actions = {
+                IconButton(onClick = { onReconcile(a.id) }) { Icon(Icons.Filled.FactCheck, "Check against bank") }
                 IconButton(onClick = { correcting = true }) { Icon(Icons.Filled.Tune, "Correct balance") }
                 IconButton(onClick = { onEdit(a.id) }) { Icon(Icons.Filled.Edit, "Edit account") }
             },
@@ -181,6 +184,10 @@ fun AccountDetailScreen(
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                         a.institution?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        Text(a.reconciledAt?.let { "Checked against bank " + d.date(it) } ?: "Not checked against the bank yet",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
+                        androidx.compose.material3.AssistChip(onClick = { onReconcile(a.id) }, label = { Text("Check against bank") },
+                            leadingIcon = { Icon(Icons.Filled.FactCheck, null) })
                     }
                 }
             }

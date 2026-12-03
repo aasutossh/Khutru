@@ -105,16 +105,30 @@ class CaptureRepository(private val db: KhutruDatabase) {
             if (accountId == null) return null
             val window = windowDays * 86_400_000L
             val out = p.direction == Direction.DEBIT
-            return txns.filter { kotlin.math.abs(it.date - p.occurredAt) <= window }
-                .firstOrNull { t ->
-                    when (t.type) {
-                        TxnType.EXPENSE -> out && t.accountId == accountId && t.amount == p.amountMinor
-                        TxnType.INCOME -> !out && t.accountId == accountId && t.amount == p.amountMinor
-                        TxnType.TRANSFER -> if (out) t.accountId == accountId && t.amount == p.amountMinor
-                            else t.toAccountId == accountId && (t.toAmount ?: t.amount) == p.amountMinor
-                        TxnType.ADJUSTMENT -> false
+            fun same(t: TxnEntity) = when (t.type) {
+                TxnType.EXPENSE -> out && t.accountId == accountId && t.amount == p.amountMinor
+                TxnType.INCOME -> !out && t.accountId == accountId && t.amount == p.amountMinor
+                TxnType.TRANSFER -> if (out) t.accountId == accountId && t.amount == p.amountMinor
+                    else t.toAccountId == accountId && (t.toAmount ?: t.amount) == p.amountMinor
+                TxnType.ADJUSTMENT -> false
+            }
+            txns.firstOrNull { kotlin.math.abs(it.date - p.occurredAt) <= window && same(it) }?.let { return it }
+            // A salary is recorded in one go on pay day; the bank credit and the SSF/CIT deposit SMS can come any time
+            // that month, so salary entries match within 35 days.
+            val salary = txns.filter { it.sourceRef?.startsWith("salary:") == true && kotlin.math.abs(it.date - p.occurredAt) <= 35 * 86_400_000L }
+            salary.firstOrNull(::same)?.let { return it }
+            // The bank credits the take-home only: salary income minus fund transfers and tax out of that account.
+            if (!out) salary.groupBy { it.sourceRef!!.split(':').take(3).joinToString(":") }.values.forEach { g ->
+                val net = g.sumOf { t ->
+                    when {
+                        t.type == TxnType.INCOME && t.accountId == accountId -> t.amount
+                        (t.type == TxnType.TRANSFER || t.type == TxnType.EXPENSE) && t.accountId == accountId -> -t.amount
+                        else -> 0L
                     }
                 }
+                if (net == p.amountMinor) return g.firstOrNull { it.type == TxnType.INCOME } ?: g.first()
+            }
+            return null
         }
 
         /** Where a transfer probably goes, from the remark hint. */

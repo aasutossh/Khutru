@@ -48,6 +48,9 @@ data class AccountEntity(
     val createdAt: Long, val updatedAt: Long,
     val createdBy: String, val updatedBy: String,
     val deleted: Boolean = false, val dirty: Boolean = true,
+    /** Last reconciliation with the bank: when (epoch ms, the "as of" date) and the balance agreed. */
+    val reconciledAt: Long? = null,
+    val reconciledBalance: Long? = null,
 )
 
 @Entity(tableName = "account_share", primaryKeys = ["accountId", "userId"], indices = [Index("userId")])

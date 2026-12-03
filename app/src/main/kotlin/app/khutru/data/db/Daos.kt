@@ -152,6 +152,16 @@ interface TxnDao {
     @Query("SELECT * FROM txn WHERE id = :id") suspend fun get(id: String): TxnWithLines?
 
     @Upsert suspend fun upsertTxn(txn: TxnEntity)
+
+    /** Marks every posted entry touching [accountId] up to [upTo] as cleared (agreed with the bank). */
+    @Query("""UPDATE txn SET cleared = 1, dirty = 1, updatedAt = :now, updatedBy = :user
+        WHERE deleted = 0 AND status = 'POSTED' AND cleared = 0 AND date <= :upTo AND (accountId = :accountId OR toAccountId = :accountId)""")
+    suspend fun markCleared(accountId: String, upTo: Long, now: Long, user: String): Int
+
+    /** Posted entries touching [accountId] in [from]..[to], oldest first. */
+    @Query("""SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' AND date BETWEEN :from AND :to
+        AND (accountId = :accountId OR toAccountId = :accountId) ORDER BY date""")
+    suspend fun postedFor(accountId: String, from: Long, to: Long): List<TxnEntity>
     @Upsert suspend fun upsertLines(lines: List<TxnLineEntity>)
     @Upsert suspend fun upsertTags(tags: List<TxnTagEntity>)
 
@@ -274,6 +284,8 @@ interface InboxDao {
     @Upsert suspend fun upsert(item: InboxItemEntity)
     @Query("SELECT * FROM inbox_item WHERE id = :id") suspend fun get(id: String): InboxItemEntity?
     @Query("SELECT COUNT(*) FROM inbox_item WHERE status = 'NEW'") suspend fun countNew(): Int
+    /** Every captured message, newest first (for search and balance checks). */
+    @Query("SELECT * FROM inbox_item ORDER BY receivedAt DESC") fun observeAll(): Flow<List<InboxItemEntity>>
     @Query("UPDATE inbox_item SET status = :status, txnId = :txnId WHERE id = :id")
     suspend fun setStatus(id: String, status: String, txnId: String? = null)
 }

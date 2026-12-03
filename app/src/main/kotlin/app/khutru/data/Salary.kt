@@ -56,7 +56,8 @@ data class SalaryProfile(
     val priorFy: String? = null,
     val priorIncome: Long? = null,
     val priorTds: Long? = null,
-    /** Day of the Nepali month from which Home asks whether the salary came. */
+    /** Pay day: day [payDay] (0 = last day) of each Nepali ("BS") or English ("AD") month; Home asks from then on. */
+    val payCalendar: String = "BS",
     val payDay: Int = 1,
     /** Home doesn't ask again before this day (epoch day), after "Not yet". */
     val snoozedUntil: Long? = null,
@@ -112,11 +113,21 @@ class SalaryRepository(
     }
 
     /** One salary per Nepali month. */
-    fun refFor(date: LocalDate): String = date.toBsDate().let { "salary:bs:${it.year}-${it.month}" }
+    fun refFor(date: LocalDate, calendar: String = "BS"): String =
+        if (calendar == "AD") "salary:ad:${date.year}-${date.monthValue}" else date.toBsDate().let { "salary:bs:${it.year}-${it.month}" }
+
+    /** This month's pay day (in the pay calendar) for the month containing [today]. */
+    fun payDate(p: SalaryProfile, today: LocalDate): LocalDate = if (p.payCalendar == "AD") {
+        val len = today.lengthOfMonth()
+        today.withDayOfMonth(if (p.payDay <= 0) len else p.payDay.coerceAtMost(len))
+    } else {
+        val b = today.toBsDate(); val len = b.lengthOfMonth()
+        b.withDayOfMonth(if (p.payDay <= 0) len else p.payDay.coerceAtMost(len)).toLocalDate()
+    }
     private fun legacyRefFor(month: LocalDate) = "salary:${month.year}-${month.monthValue}"
 
-    suspend fun alreadyRecorded(date: LocalDate): Boolean =
-        db.txns().findBySourceRef(refFor(date)) != null || db.txns().findBySourceRef(legacyRefFor(date)) != null
+    suspend fun alreadyRecorded(date: LocalDate, calendar: String = "BS"): Boolean =
+        db.txns().findBySourceRef(refFor(date, calendar)) != null || db.txns().findBySourceRef(legacyRefFor(date)) != null
 
     /**
      * The year's tax from the salary entries already recorded this fiscal year plus the current salary for the months
@@ -130,7 +141,7 @@ class SalaryRepository(
         val from = fy.start.atStartOfDay(zone).toInstant().toEpochMilli()
         val to = fy.endInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
         val past = db.txns().bySourcePrefixBetween("salary:", from, to)
-        val thisRef = refFor(date)
+        val thisRef = refFor(date, p.payCalendar)
         val counted = past.filter { !it.sourceRef.orEmpty().startsWith(thisRef) } // re-recording a month replaces it
         val income = counted.filter { it.type == TxnType.INCOME }.sumOf { it.amount }
         val retirement = counted.filter { it.type == TxnType.TRANSFER }.sumOf { it.amount }
@@ -172,7 +183,8 @@ class SalaryRepository(
     /** Whether Home should ask "Salary received?" today. */
     suspend fun shouldAsk(p: SalaryProfile, today: LocalDate = LocalDate.now(zone)): Boolean =
         p.gross > 0 && p.bankAccountId != null && runCatching { split(p) }.isSuccess &&
-            today.toBsDate().day >= p.payDay && (p.snoozedUntil == null || today.toEpochDay() >= p.snoozedUntil) && !alreadyRecorded(today)
+            !today.isBefore(payDate(p, today)) && (p.snoozedUntil == null || today.toEpochDay() >= p.snoozedUntil) &&
+            !alreadyRecorded(today, p.payCalendar)
 
     /** Creates a locked retirement account for SSF or CIT and returns its id. */
     suspend fun createFundAccount(name: String, currency: String): String = accounts.save(AccountEntity(
@@ -193,7 +205,7 @@ class SalaryRepository(
         val cats = db.categories().all()
         val salaryCat = cats.firstOrNull { it.type == CategoryType.INCOME && it.parentId == null && it.name.equals("Salary", true) }?.id
         val taxCat = cats.firstOrNull { it.type == CategoryType.EXPENSE && it.name.equals("Taxes", true) }?.id
-        val ref = refFor(date)
+        val ref = refFor(date, p.payCalendar)
         db.withTransaction {
             txns.save(TxnDraft(type = TxnType.INCOME, accountId = bank, amount = s.totalIncome, date = ms, title = "Salary",
                 lines = listOf(LineDraft(salaryCat, s.totalIncome)), source = TxnSource.RECURRING, sourceRef = ref))

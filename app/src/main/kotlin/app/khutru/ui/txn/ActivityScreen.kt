@@ -11,6 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -204,7 +207,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
             },
         ) else if (searching) TopAppBar(
             navigationIcon = { IconButton(onClick = { searching = false; vm.setQuery("") }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close search") } },
-            title = { SearchField(s.query, vm::setQuery) },
+            title = { CompactSearchField(s.query, vm::setQuery, modifier = Modifier.fillMaxWidth().padding(end = 12.dp)) },
         ) else TopAppBar(
             title = { Text("Activity", fontWeight = FontWeight.Bold) },
             actions = {
@@ -307,26 +310,34 @@ private fun periodLabel(s: ActivityState, d: app.khutru.ui.components.Display): 
     return d.range(r.first, r.second)
 }
 
-/** Rounded, borderless search box for the app bar. */
+/** Rounded, borderless search box for the app bar: 44dp pill, not a full 56dp text field. */
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
+fun CompactSearchField(query: String, onChange: (String) -> Unit, placeholder: String = "Search entries", modifier: Modifier = Modifier, autoFocus: Boolean = true) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val fm = androidx.compose.ui.platform.LocalFocusManager.current
-    androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
-    androidx.compose.material3.TextField(
+    if (autoFocus) androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
+    androidx.compose.foundation.text.BasicTextField(
         value = query, onValueChange = onChange, singleLine = true,
-        placeholder = { Text("Search entries") },
-        leadingIcon = { Icon(Icons.Filled.Search, null) },
-        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Filled.Close, "Clear") } },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-        colors = androidx.compose.material3.TextFieldDefaults.colors(
-            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { fm.clearFocus() }),
-        modifier = Modifier.fillMaxWidth().padding(end = 12.dp).focusRequester(focus),
+        modifier = modifier.focusRequester(focus),
+        decorationBox = { inner ->
+            Row(
+                Modifier.height(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                    if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    inner()
+                }
+                if (query.isNotEmpty()) IconButton(onClick = { onChange("") }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Close, "Clear", Modifier.size(18.dp))
+                }
+            }
+        },
     )
 }

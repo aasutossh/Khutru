@@ -77,7 +77,7 @@ class TableBuilder(private val d: Display, private val ccy: Currency, private va
     )
 
     fun payees(p: List<PayeeTotal>) = ReportTable(
-        "Top payees", listOf("Payee / title", "Amount", "Entries"),
+        "Top titles", listOf("Title", "Amount", "Entries"),
         p.map { listOf(text(it.name), m(it.amount), text(it.count.toString())) }, listOf(rangeNote),
     )
 

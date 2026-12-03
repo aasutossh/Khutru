@@ -282,7 +282,7 @@ fun ReportsScreen(contentPadding: PaddingValues, vm: ReportsViewModel = viewMode
                 }
             }
             if (s.payees.isNotEmpty()) item {
-                Section("Top payees") {
+                Section("Top titles") {
                     val max = s.payees.first().amount.coerceAtLeast(1)
                     s.payees.forEach { p ->
                         Column(Modifier.padding(vertical = 4.dp)) {

@@ -175,14 +175,40 @@ fun RecurringListScreen(
             EmptyState(Icons.Filled.EventRepeat, "No recurring payments",
                 "Rent, EMI, internet, school fees, SIP… They show up as Due on Home; nothing is posted until you tap Post.")
         }
+        val (subs, others) = rules.partition { it.first.template.subscription }
         LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(bottom = 96.dp)) {
-            items(rules, key = { it.first.rule.id }) { (v, ccyCode) ->
+            if (subs.isNotEmpty()) {
+                val home = d.settings.homeCurrency
+                val active = subs.filter { it.first.rule.active && it.second == home }
+                val perMonth = active.sumOf { app.khutru.data.monthlyCost(it.first.template.amount, it.first.rule.freq, it.first.rule.interval) }
+                item(key = "subs-h") {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+                        Text("Subscriptions", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("${active.size} active · ${d.money(perMonth)} a month · ${d.money(perMonth * 12)} a year",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                items(subs, key = { it.first.rule.id }) { (v, ccyCode) -> RuleRow(v, ccyCode, status[v.rule.id], onEdit, onPay, onOpenEntry) }
+                if (others.isNotEmpty()) item(key = "others-h") {
+                    Text("Bills and payments", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            items(others, key = { it.first.rule.id }) { (v, ccyCode) -> RuleRow(v, ccyCode, status[v.rule.id], onEdit, onPay, onOpenEntry) }
+        }
+    }
+}
+
+@Composable
+private fun RuleRow(v: RecurringView, ccyCode: String, st: RuleStatus?, onEdit: (String?) -> Unit,
+                    onPay: (String, LocalDate) -> Unit, onOpenEntry: (String) -> Unit) {
+    val d = LocalDisplay.current
+            run {
                 val ccy = d.currency(ccyCode)
                 ListItem(
                     modifier = Modifier.clickable { onEdit(v.rule.id) },
                     headlineContent = { Text(v.rule.name) },
                     supportingContent = {
-                        val st = status[v.rule.id]
                         Column {
                             Text(describe(v.rule, d) + (v.next?.let { " · next " + d.shortDate(it) } ?: if (!v.rule.active) " · paused" else " · ended"))
                             if ((st?.missing ?: 0) > 0) Text("${st!!.missing} missing payment${if (st.missing == 1) "" else "s"}: open to link or add",
@@ -192,7 +218,7 @@ fun RecurringListScreen(
                     trailingContent = {
                         Column(horizontalAlignment = Alignment.End) {
                             Text(d.money(v.template.amount, ccy), style = MaterialTheme.typography.titleMedium)
-                            status[v.rule.id]?.next?.takeIf { v.rule.active }?.let { n ->
+                            st?.next?.takeIf { v.rule.active }?.let { n ->
                                 TextButton(onClick = { n.entry?.let { onOpenEntry(it.id) } ?: onPay(v.rule.id, n.date) }) {
                                     Text(if (n.state == app.khutru.data.PaymentState.DUE) "Pay" else "Pay early")
                                 }
@@ -201,8 +227,6 @@ fun RecurringListScreen(
                     },
                 )
             }
-        }
-    }
 }
 
 // ---------------- edit ----------------
@@ -224,6 +248,7 @@ data class RecurringForm(
     val end: LocalDate? = null,
     val remindDays: Int = 0,
     val active: Boolean = true,
+    val subscription: Boolean = false,
     val error: String? = null,
     val saved: Boolean = false,
 )
@@ -255,7 +280,7 @@ class EditRecurringViewModel(private val c: AppContainer, handle: SavedStateHand
                     interval = r.interval.toString(), calendar = if (r.calendar == "BS") CalendarMode.BS else CalendarMode.AD,
                     start = Instant.ofEpochMilli(r.anchorDate).atZone(zone).toLocalDate(),
                     end = r.endDate?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() },
-                    remindDays = r.remindDaysBefore, active = r.active,
+                    remindDays = r.remindDaysBefore, active = r.active, subscription = t.subscription,
                 )
             }
         }
@@ -302,6 +327,7 @@ class EditRecurringViewModel(private val c: AppContainer, handle: SavedStateHand
             type = f.type, accountId = acc.id, toAccountId = f.toAccountId.takeIf { f.type == TxnType.TRANSFER },
             amount = amount, title = name,
             lines = if (f.type == TxnType.TRANSFER) emptyList() else listOf(TemplateLine(f.categoryId, amount)),
+            subscription = f.subscription && f.type == TxnType.EXPENSE,
         )
         val o = original
         val scheduleChanged = o == null || o.freq != f.freq.name || o.interval != interval || o.anchorDate != millis(f.start) ||
@@ -363,8 +389,13 @@ fun EditRecurringScreen(
     }) { inner ->
         Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(f.name, { v -> vm.update { it.copy(name = v) } }, label = { Text("Name (e.g. Rent, Internet, EMI)") },
+            OutlinedTextField(f.name, { v -> vm.update { it.copy(name = v) } }, label = { Text("Name (e.g. Rent, Internet, Netflix)") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (f.type == TxnType.EXPENSE) ListItem(
+                headlineContent = { Text("Subscription") },
+                supportingContent = { Text("Netflix, Spotify, YouTube, iCloud…: grouped with a monthly and yearly total") },
+                trailingContent = { Switch(f.subscription, { v -> vm.update { it.copy(subscription = v) } }) },
+            )
             val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 types.forEachIndexed { i, (t, l) ->

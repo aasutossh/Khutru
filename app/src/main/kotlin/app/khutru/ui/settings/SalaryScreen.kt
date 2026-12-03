@@ -101,7 +101,7 @@ class SalaryViewModel(private val c: AppContainer) : ViewModel() {
         update { if (ssf) it.copy(ssfAccountId = id) else it.copy(citAccountId = id) }
     }
 
-    suspend fun alreadyRecorded(date: LocalDate) = c.salary.alreadyRecorded(date)
+    suspend fun alreadyRecorded(date: LocalDate) = c.salary.alreadyRecorded(date, profile.value?.payCalendar ?: "BS")
     suspend fun taxFor(date: LocalDate, extra: Long) = profile.value?.let { c.salary.taxFor(it, date, extra) } ?: 0
 
     fun record(date: LocalDate, extra: Long) = viewModelScope.launch {
@@ -211,10 +211,7 @@ fun SalaryScreen(onBack: () -> Unit, vm: SalaryViewModel = viewModel(factory = S
                     }.onFailure { Text(it.message ?: "Incomplete", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
-            var dayText by remember { mutableStateOf(p.payDay.toString()) }
-            OutlinedTextField(dayText, { t -> dayText = t.filter(Char::isDigit).take(2); dayText.toIntOrNull()?.takeIf { it in 1..32 }?.let { v -> vm.update { it.copy(payDay = v) } } },
-                label = { Text("Ask on Home from this day of each Nepali month") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            PayDayPicker(p) { f -> vm.update(f) }
             Button(enabled = split.isSuccess && vm.missing(p) == null && p.bankAccountId != null, onClick = { pick = true }) { Text("Record salary…") }
             msg?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
         }
@@ -309,4 +306,30 @@ private fun FundPicker(label: String, selected: String?, funds: List<app.khutru.
     if (funds.isNotEmpty()) AccountChips(funds, selected, onPick)
     AssistChip(onClick = onCreate, label = { Text("+ New $label") })
     if (selected == null) Text("Choose or create the $label", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
+/** When the salary comes: a day of each Nepali or English month, or the month's last day. */
+@Composable
+private fun PayDayPicker(p: SalaryProfile, update: ((SalaryProfile) -> SalaryProfile) -> Unit) {
+    Text("Salary comes on", style = MaterialTheme.typography.labelLarge)
+    val cals = listOf("BS" to "Nepali month", "AD" to "English month")
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        cals.forEachIndexed { i, (k, l) ->
+            SegmentedButton(p.payCalendar == k, { update { it.copy(payCalendar = k) } }, SegmentedButtonDefaults.itemShape(i, cals.size)) { Text(l) }
+        }
+    }
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        var dayText by remember(p.payDay) { mutableStateOf(if (p.payDay > 0) p.payDay.toString() else "") }
+        OutlinedTextField(dayText, { t ->
+            dayText = t.filter(Char::isDigit).take(2)
+            dayText.toIntOrNull()?.takeIf { it in 1..32 }?.let { v -> update { it.copy(payDay = v) } }
+        }, label = { Text("Day") }, singleLine = true, modifier = Modifier.weight(1f),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        androidx.compose.material3.FilterChip(p.payDay == 0, { update { it.copy(payDay = if (it.payDay == 0) 1 else 0) } }, label = { Text("Last day") })
+    }
+    Text(
+        (if (p.payDay == 0) "Last day" else "Day ${p.payDay}") + " of each " + (if (p.payCalendar == "AD") "English" else "Nepali") +
+            " month. From then, Home asks whether it came; one salary per " + (if (p.payCalendar == "AD") "English" else "Nepali") + " month.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

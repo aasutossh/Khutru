@@ -268,7 +268,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
 
                 if (loanMode != LoanMode.REPAY) OutlinedTextField(
                     value = s.title, onValueChange = vm::setTitle,
-                    label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title / payee" }) },
+                    label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title (e.g. Momo, Groceries, Rent)" }) },
                     singleLine = true, modifier = Modifier.fillMaxWidth().then(closesKeypad),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )

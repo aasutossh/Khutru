@@ -210,6 +210,9 @@ alter table public.txn add column if not exists spent_by uuid;
 -- Which scheduled payment (epoch day) of recurring_id an entry pays.
 alter table public.txn add column if not exists occurrence bigint;
 alter table public.category add column if not exists default_spent_by uuid;
+-- Last agreement with the bank (reconciliation).
+alter table public.account add column if not exists reconciled_at bigint;
+alter table public.account add column if not exists reconciled_balance bigint;
 create index if not exists txn_account_date on public.txn(account_id, date);
 create index if not exists txn_updated on public.txn(updated_at);
 

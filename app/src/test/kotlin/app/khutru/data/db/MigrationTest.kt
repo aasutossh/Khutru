@@ -49,5 +49,9 @@ class MigrationTest {
         val v4 = helper.runMigrationsAndValidate(4, emptyList())
         v4.prepare("SELECT occurrence FROM txn WHERE id = 't'").use { st -> assertTrue(st.step()); assertTrue(st.isNull(0)) }
         v4.close()
+        // v5: account.reconciledAt / reconciledBalance.
+        val v5 = helper.runMigrationsAndValidate(5, emptyList())
+        v5.prepare("SELECT reconciledAt FROM account").use { st -> if (st.step()) assertTrue(st.isNull(0)) }
+        v5.close()
     }
 }

@@ -26,7 +26,20 @@ data class TxnTemplate(
     val title: String = "",
     val note: String? = null,
     val lines: List<TemplateLine> = emptyList(),
+    /** A subscription (Netflix, Spotify, YouTube, iCloud, ChatGPT…): listed and totalled separately. */
+    val subscription: Boolean = false,
 )
+
+/** What a rule costs per month on average (yearly rules / 12, weekly × 52 / 12, …). */
+fun monthlyCost(amount: Long, freq: String, interval: Int): Long {
+    val n = interval.coerceAtLeast(1)
+    return when (freq) {
+        "DAILY", "CUSTOM_DAYS" -> amount * 365 / 12 / n
+        "WEEKLY" -> amount * 52 / 12 / n
+        "YEARLY" -> amount / 12 / n
+        else -> amount / n
+    }
+}
 
 @Serializable
 data class TemplateLine(val categoryId: String?, val amount: Long, val note: String? = null)

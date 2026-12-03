@@ -7,6 +7,7 @@ import app.khutru.data.BudgetRepository
 import app.khutru.data.CategoryRepository
 import app.khutru.data.LoanRepository
 import app.khutru.data.SalaryRepository
+import app.khutru.data.ReconcileRepository
 import app.khutru.data.BackupManager
 import app.khutru.data.CashewImporter
 import app.khutru.data.RecurringRepository
@@ -66,6 +67,7 @@ class AppContainer(app: Application) {
     val loans = LoanRepository(db, session, accounts, txns)
     val backup = BackupManager(db)
     val salary = SalaryRepository(db, settings, accounts, txns)
+    val reconcile = ReconcileRepository(db, session, capture, txns)
     val cashew = CashewImporter(app, db, accounts, categories, txns, settings, session)
     val sync = SyncRepository(settings, session, db)
 }

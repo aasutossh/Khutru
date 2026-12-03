@@ -26,7 +26,8 @@ class Display(val settings: DisplaySettings) {
     private val lang = if (settings.nepaliLanguage) CalendarLanguage.NE else CalendarLanguage.EN
     private val digits = settings.devanagariDigits
     private val bsLong = BsDateFormatter.ofPattern("d MMMM yyyy", lang, digits)
-    private val bsShort = BsDateFormatter.ofPattern("d MMM", lang, digits)
+    // Full Nepali month names: "16 Man" reads badly, and the names are short anyway.
+    private val bsShort = BsDateFormatter.ofPattern("d MMMM", lang, digits)
     private val bsMonth = BsDateFormatter.ofPattern("MMMM yyyy", lang, digits)
     private val bsDay = BsDateFormatter.ofPattern("EEEE, d MMMM", lang, digits)
     private val adLong = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)

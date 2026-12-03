@@ -54,7 +54,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
                     val today = LocalDate.now(zone)
                     val split = c.salary.split(p)
                     val tax = c.salary.taxFor(p, today)
-                    SalaryPrompt(app.khutru.core.calendar.BsNames.monthName(app.khutru.core.calendar.BsDate.fromLocalDate(today).month),
+                    SalaryPrompt(if (p.payCalendar == "AD") today.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+                        else app.khutru.core.calendar.BsNames.monthName(app.khutru.core.calendar.BsDate.fromLocalDate(today).month),
                         split.netTakeHome - tax, tax, c.settings.display.first().homeCurrency)
                 }
             }

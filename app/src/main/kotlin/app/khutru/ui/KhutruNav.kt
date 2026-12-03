@@ -100,6 +100,8 @@ object Routes {
     fun editRecurring(id: String?) = "recurring/edit" + (id?.let { "?id=$it" } ?: "")
     const val EDIT_ACCOUNT = "account/edit?id={id}"
     const val ACCOUNT = "account/{id}"
+    const val RECONCILE = "account/{id}/reconcile"
+    fun reconcile(id: String) = "account/$id/reconcile"
     const val APPEARANCE = "settings/appearance"
     const val BACKUP = "settings/backup"
     const val CASHEW = "settings/cashew"
@@ -213,10 +215,16 @@ fun KhutruNav(
                     onEdit = { nav.navigate(Routes.editAccount(it)) },
                     onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
                     onPayBill = { card, amount -> nav.navigate(Routes.editTxn(payTo = card, amount = amount)) },
+                    onReconcile = { nav.navigate(Routes.reconcile(it)) },
                 )
             }
+            composable(Routes.RECONCILE, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                app.khutru.ui.accounts.ReconcileScreen(onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
+                    onOpenInbox = { nav.navigate(Routes.INBOX) })
+            }
             composable(Routes.INBOX) {
-                InboxScreen(onBack = { nav.popBackStack() }, onReview = { nav.navigate(Routes.editTxn(inboxId = it)) })
+                InboxScreen(onBack = { nav.popBackStack() }, onReview = { nav.navigate(Routes.editTxn(inboxId = it)) },
+                    onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) })
             }
             composable(Routes.LOANS) {
                 LoansScreen(onBack = { nav.popBackStack() }, onNew = { nav.navigate(Routes.editLoan(null)) }, onOpen = { nav.navigate(Routes.loan(it)) })

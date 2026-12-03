@@ -75,6 +75,8 @@ import app.khutru.ui.container
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import app.khutru.data.db.InboxItemEntity
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -83,8 +85,8 @@ import java.time.ZoneId
 data class InboxRow(val entry: InboxEntry, val account: AccountEntity?, val existing: TxnEntity? = null)
 
 class InboxViewModel(private val c: AppContainer) : ViewModel() {
-    // Entries from the last 60 days, to flag messages that are already recorded (e.g. both sides of a card bill).
-    private val recent = c.db.txns().observePostedSince(System.currentTimeMillis() - 60 * 86_400_000L)
+    // Entries from the last ~13 months (scans go back a year), to flag messages that are already recorded.
+    private val recent = c.db.txns().observePostedSince(System.currentTimeMillis() - 400 * 86_400_000L)
 
     val rows: StateFlow<List<InboxRow>> = combine(c.capture.inbox, c.accounts.accounts, recent) { items, accs, txns ->
         items.mapNotNull { i ->
@@ -95,6 +97,21 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val query = kotlinx.coroutines.flow.MutableStateFlow("")
+    /** Search over every captured SMS (new, added, dismissed): sender, text, amount. */
+    val results: StateFlow<List<Pair<InboxItemEntity, app.khutru.core.sms.ParsedTxn?>>> = combine(c.db.inbox().observeAll(), query) { all, q ->
+        if (q.isBlank()) emptyList() else {
+            // "50000" finds "NPR 50,000.00": numbers are compared without grouping commas, whole numbers only.
+            val digits = q.replace(",", "").substringBefore('.').takeIf { it.length >= 2 && it.all(Char::isDigit) }
+            val number = Regex("""\d[\d,]*(?:\.\d+)?""")
+            all.filter { i ->
+                i.raw.contains(q, ignoreCase = true) || i.sender.contains(q, ignoreCase = true) ||
+                    (digits != null && number.findAll(i.raw).any { it.value.replace(",", "").substringBefore('.').startsWith(digits) })
+            }.take(200).map { it to c.capture.decode(it) }
+        }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun restore(id: String) = viewModelScope.launch { c.db.inbox().setStatus(id, "NEW") }
     fun dismiss(id: String) = viewModelScope.launch { c.capture.dismiss(id) }
     suspend fun backfill(context: android.content.Context, days: Int = 30) = c.capture.backfill(context, days)
 
@@ -107,7 +124,9 @@ private val SMS_PERMISSIONS = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, vm: InboxViewModel = viewModel(factory = InboxViewModel.Factory)) {
+fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (String) -> Unit = {}, vm: InboxViewModel = viewModel(factory = InboxViewModel.Factory)) {
+    val query by vm.query.collectAsStateWithLifecycle()
+    val results by vm.results.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val rows by vm.rows.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -163,6 +182,24 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, vm: InboxViewMod
         )
     }) { inner ->
         LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                app.khutru.ui.txn.CompactSearchField(query, { vm.query.value = it }, placeholder = "Search SMS: bank, text, amount",
+                    modifier = Modifier.fillMaxWidth(), autoFocus = false)
+            }
+            if (query.isNotBlank()) {
+                item { Text("${results.size} message${if (results.size == 1) "" else "s"} (all, including added and dismissed)",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(results, key = { "s-" + it.first.id }) { (item, parsed) ->
+                    SearchResultCard(item, parsed, onOpen = {
+                        when (item.status) {
+                            "POSTED" -> item.txnId?.let(onOpenTxn)
+                            "NEW" -> onReview(item.id)
+                            else -> {}
+                        }
+                    }, onRestore = { vm.restore(item.id) })
+                }
+                return@LazyColumn
+            }
             if (!hasPermission) item {
                 PermissionCard(blocked = blocked, onAllow = { launcher.launch(SMS_PERMISSIONS) }, onOpenSettings = {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
@@ -258,4 +295,30 @@ private fun hintLabel(k: HintKind, counterparty: String?): String = when (k) {
     HintKind.BANK_TRANSFER -> "Bank transfer" + (counterparty?.let { " · $it" } ?: "")
     HintKind.QR_PAYMENT -> "QR payment"
     HintKind.PAYMENT -> "Payment"
+}
+
+@Composable
+private fun SearchResultCard(item: InboxItemEntity, p: app.khutru.core.sms.ParsedTxn?, onOpen: () -> Unit, onRestore: () -> Unit) {
+    val d = LocalDisplay.current
+    Card(onClick = onOpen) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(item.sender, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(d.shortDate(Instant.ofEpochMilli(item.receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(item.raw, style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                val (label, color) = when (item.status) {
+                    "POSTED" -> "Added · tap to open" to MaterialTheme.colorScheme.primary
+                    "DISMISSED" -> "Dismissed" to MaterialTheme.colorScheme.onSurfaceVariant
+                    "DUPLICATE" -> "Duplicate" to MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> "Waiting · tap to review" to MaterialTheme.colorScheme.tertiary
+                }
+                Text(label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.labelLarge)
+                p?.balanceMinor?.let { Text("Bal " + d.money(it, compact = true), style = MaterialTheme.typography.labelMedium) }
+                if (item.status == "DISMISSED" || item.status == "DUPLICATE") TextButton(onClick = onRestore) { Text("Back to inbox") }
+            }
+        }
+    }
 }
