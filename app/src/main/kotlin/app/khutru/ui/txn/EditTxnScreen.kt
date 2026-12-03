@@ -73,6 +73,8 @@ import app.khutru.data.db.AccountEntity
 import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.TxnType
 import app.khutru.ui.components.IconBadge
+import app.khutru.ui.components.CalculatorPad
+import app.khutru.core.money.CalcInput
 import app.khutru.ui.components.KDatePickerDialog
 import app.khutru.ui.components.KIcons
 import app.khutru.ui.components.LocalDisplay
@@ -82,12 +84,14 @@ import app.khutru.ui.components.colorOf
 /** What the calculator keypad types into: the main amount, the received amount, or a split line (by line id). */
 private const val MAIN = "main"
 private const val RECEIVED = "received"
+private const val INTEREST = "interest"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory = EditTxnViewModel.Factory)) {
     val s by vm.ui.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
+    val loans by vm.loans.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     var keypadFor by rememberSaveable { mutableStateOf<String?>(MAIN) }
@@ -98,13 +102,18 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
     LaunchedEffect(s.saved) { if (s.saved) onDone() }
     if (!s.loaded) return
 
-    val active = accounts.filter { !it.archived }
+    val loanMode = s.loanMode
+    val payingLoan = loans.firstOrNull { it.loan.id == s.loanId }
+    val active = accounts.filter { !it.archived && (loanMode == null || it.kind != app.khutru.data.db.AccountKind.LOAN) }
+        .filter { payingLoan == null || loanMode != LoanMode.REPAY || it.currency == payingLoan.currency }
     val ccy = vm.currencyOf(s.accountId)
     val toCcy = vm.currencyOf(s.toAccountId)
     val crossCurrency = s.type == TxnType.TRANSFER && s.toAccountId != null && ccy.code != toCcy.code
     val catById = categories.associateBy { it.id }
-    val typeColor = when (s.type) {
-        TxnType.INCOME -> MoneyColors.income(); TxnType.EXPENSE -> MoneyColors.expense(); else -> MaterialTheme.colorScheme.primary
+    val lentSide = loanMode == LoanMode.LEND || (loanMode == LoanMode.REPAY && payingLoan?.direction == app.khutru.core.loan.LoanDirection.LENT)
+    val typeColor = when {
+        loanMode != null -> MaterialTheme.colorScheme.tertiary
+        s.type == TxnType.INCOME -> MoneyColors.income(); s.type == TxnType.EXPENSE -> MoneyColors.expense(); else -> MaterialTheme.colorScheme.primary
     }
 
     Scaffold(
@@ -124,18 +133,45 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
                 if (s.type != TxnType.ADJUSTMENT) {
-                    val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer")
+                    // "Loan" starts a loan or pays one; only for new entries (saved loan entries edit as transfers).
+                    val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer") +
+                        (if (s.isNew) listOf(null to "Loan") else emptyList())
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         types.forEachIndexed { i, (t, label) ->
-                            SegmentedButton(selected = s.type == t, onClick = { vm.setType(t) },
-                                shape = SegmentedButtonDefaults.itemShape(i, types.size)) { Text(label) }
+                            SegmentedButton(
+                                selected = if (t == null) loanMode != null else loanMode == null && s.type == t,
+                                onClick = { if (t == null) vm.setLoanMode(loanMode ?: LoanMode.BORROW) else vm.setType(t) },
+                                shape = SegmentedButtonDefaults.itemShape(i, types.size),
+                            ) { Text(label, maxLines = 1) }
+                        }
+                    }
+                }
+                if (loanMode != null) {
+                    val modes = listOf(LoanMode.BORROW to "Borrow", LoanMode.LEND to "Lend", LoanMode.REPAY to "Pay / receive back")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        modes.forEach { (m, label) -> FilterChip(selected = loanMode == m, onClick = { vm.setLoanMode(m) }, label = { Text(label) }) }
+                    }
+                    if (loanMode == LoanMode.REPAY) {
+                        Label("Loan")
+                        if (loans.isEmpty()) Text("No open loans. Choose Borrow or Lend to add one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            loans.forEach { l ->
+                                FilterChip(selected = l.loan.id == s.loanId, onClick = { vm.setLoan(l.loan.id) },
+                                    label = { Text((if (l.direction == app.khutru.core.loan.LoanDirection.LENT) "Lent · " else "") + l.loan.counterparty +
+                                        " · " + d.money(l.outstanding, d.currency(l.currency), compact = true)) })
+                            }
                         }
                     }
                 }
 
                 // Amount display: tap to bring up the calculator keypad.
                 AmountDisplay(
-                    label = if (crossCurrency) "Sent (${ccy.code})" else ccy.code,
+                    label = when (loanMode) {
+                        LoanMode.BORROW -> "Amount borrowed (${ccy.code})"
+                        LoanMode.LEND -> "Amount lent (${ccy.code})"
+                        LoanMode.REPAY -> (if (lentSide) "Received back" else "Total paid") + " (${ccy.code})"
+                        null -> if (crossCurrency) "Sent (${ccy.code})" else ccy.code
+                    },
                     expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
                     color = typeColor, focused = keypadFor == MAIN,
                     onClick = { keypadFor = MAIN },
@@ -149,14 +185,31 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     )
                 }
 
-                Label(if (s.type == TxnType.TRANSFER) "From" else "Account")
+                if (loanMode == LoanMode.REPAY && s.loanId != null) {
+                    AmountDisplay(
+                        label = "of which interest", expr = s.interestExpr,
+                        preview = vm.evalMinor(s.interestExpr, ccy)?.let { d.money(it, ccy) },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, focused = keypadFor == INTEREST,
+                        onClick = { keypadFor = INTEREST },
+                    )
+                    val total = vm.amountMinor(s) ?: 0
+                    val interest = vm.evalMinor(s.interestExpr, ccy) ?: 0
+                    Text("Principal ${d.money(total - interest, ccy)} goes to the loan; interest is recorded as ${if (lentSide) "income" else "an expense"}.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                Label(when {
+                    loanMode != null -> if (lentSide) (if (loanMode == LoanMode.LEND) "Paid from" else "Received into") else (if (loanMode == LoanMode.BORROW) "Received into" else "Paid from")
+                    s.type == TxnType.TRANSFER -> "From"
+                    else -> "Account"
+                })
                 AccountChips(active, s.accountId, onPick = vm::setAccount)
-                if (s.type == TxnType.TRANSFER) {
+                if (s.type == TxnType.TRANSFER && loanMode == null) {
                     Label("To")
                     AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
                 }
 
-                if (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME) {
+                if (loanMode == null && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)) {
                     if (!s.split) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Label("Category", Modifier.weight(1f))
@@ -172,13 +225,14 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     }
                 }
 
-                OutlinedTextField(
-                    value = s.title, onValueChange = vm::setTitle, label = { Text("Title / payee") },
+                if (loanMode != LoanMode.REPAY) OutlinedTextField(
+                    value = s.title, onValueChange = vm::setTitle,
+                    label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title / payee" }) },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
                 val suggestion = s.suggestedCategoryId?.let { catById[it] }
-                if (suggestion != null && !s.split && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)) {
+                if (suggestion != null && loanMode == null && !s.split && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)) {
                     AssistChip(onClick = { vm.setCategory(suggestion.id) },
                         leadingIcon = { Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp)) },
                         label = { Text("Use ${suggestion.name}") })
@@ -194,7 +248,11 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     }
                 }
 
-                OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
+                if (loanMode == LoanMode.BORROW || loanMode == LoanMode.LEND) {
+                    Text("Interest, EMI and tenure can be added later: More → Loans → this loan → Edit.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
                     modifier = Modifier.fillMaxWidth(), minLines = 2)
 
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -210,17 +268,20 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
             ) {
                 Surface(tonalElevation = 3.dp) {
-                    CalculatorKeypad(
+                    fun cur(t: String) = when (t) { MAIN -> s.expr; RECEIVED -> s.toExpr; INTEREST -> s.interestExpr; else -> s.lines.firstOrNull { it.id == t }?.expr }
+                    fun set(t: String, v: String) = when (t) {
+                        MAIN -> vm.setExpr(v); RECEIVED -> vm.setToExpr(v); INTEREST -> vm.setInterestExpr(v)
+                        else -> s.lines.firstOrNull { it.id == t }?.let { vm.updateLine(it.copy(expr = v)) }
+                    }
+                    val decimals = (if (lastTarget == RECEIVED) toCcy else ccy).decimals
+                    CalculatorPad(
                         modifier = Modifier.navigationBarsPadding(),
-                        onKey = { k ->
-                            val target = lastTarget
-                            when (target) {
-                                MAIN -> vm.setExpr(applyKey(s.expr, k))
-                                RECEIVED -> vm.setToExpr(applyKey(s.toExpr, k))
-                                else -> s.lines.firstOrNull { it.id == target }?.let { vm.updateLine(it.copy(expr = applyKey(it.expr, k))) }
-                            }
+                        onKey = { k -> cur(lastTarget)?.let { set(lastTarget, CalcInput.apply(it, k, decimals)) } },
+                        onDone = {
+                            // Done works the expression out, like "=", then closes the keypad.
+                            cur(lastTarget)?.let { e -> if (CalcInput.isExpression(e)) CalcInput.evaluate(e, decimals)?.let { set(lastTarget, it) } }
+                            keypadFor = null
                         },
-                        onDone = { keypadFor = null },
                     )
                 }
             }
@@ -263,7 +324,7 @@ private fun AmountDisplay(label: String, expr: String, preview: String?, color: 
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(expr.ifEmpty { "0" }, style = MaterialTheme.typography.displaySmall, color = color,
                 fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 2)
-            val isExpression = expr.any { it in "+-×÷*/%()" }
+            val isExpression = CalcInput.isExpression(expr)
             if (isExpression && preview != null) Text("= $preview", style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -336,7 +397,7 @@ private fun SplitEditor(
                     modifier = Modifier.widthIn(min = 88.dp)) {
                     Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.End) {
                         Text(l.expr.ifEmpty { "0" }, style = MaterialTheme.typography.titleMedium, color = amountColor, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        if (l.expr.any { it in "+-×÷*/%()" }) vm.lineMinor(l)?.let {
+                        if (CalcInput.isExpression(l.expr)) vm.lineMinor(l)?.let {
                             Text("= " + d.money(it, ccy), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -354,51 +415,4 @@ private fun SplitEditor(
             style = MaterialTheme.typography.labelLarge)
     }
     HorizontalDivider()
-}
-
-@Composable
-private fun CalculatorKeypad(modifier: Modifier, onKey: (String) -> Unit, onDone: () -> Unit) {
-    val rows = listOf(
-        listOf("7", "8", "9", "⌫"),
-        listOf("4", "5", "6", "÷"),
-        listOf("1", "2", "3", "×"),
-        listOf(".", "0", "%", "−"),
-        listOf("(", ")", "+", "✓"),
-    )
-    Column(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { k ->
-                    val isOp = k in listOf("⌫", "÷", "×", "−", "+", "%", "(", ")")
-                    val isDone = k == "✓"
-                    Surface(
-                        onClick = { if (isDone) onDone() else onKey(k) },
-                        shape = MaterialTheme.shapes.medium,
-                        color = when {
-                            isDone -> MaterialTheme.colorScheme.primary
-                            isOp -> MaterialTheme.colorScheme.secondaryContainer
-                            else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        modifier = Modifier.weight(1f).height(52.dp),
-                    ) {
-                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Text(k, style = MaterialTheme.typography.titleLarge,
-                                color = if (isDone) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Keypad edits on the expression string. Operators are stored as ASCII-friendly symbols the parser accepts. */
-internal fun applyKey(cur: String, k: String): String = when (k) {
-    "⌫" -> cur.dropLast(1)
-    "−" -> cur + "-"
-    "." -> {
-        val lastNumber = cur.takeLastWhile { it.isDigit() || it == '.' }
-        if ('.' in lastNumber) cur else cur + (if (lastNumber.isEmpty()) "0." else ".")
-    }
-    else -> if (cur.length >= 40) cur else cur + k
 }

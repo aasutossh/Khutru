@@ -32,12 +32,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+
+/** Loan entries from the Add page: start a loan (borrow/lend) or record a payment on an existing one. */
+enum class LoanMode { BORROW, LEND, REPAY }
 
 data class SplitLineUi(val id: String = newId(), val categoryId: String? = null, val expr: String = "", val note: String = "")
 
@@ -59,6 +63,10 @@ data class EditTxnUi(
     val suggestedCategoryId: String? = null,
     /** ADJUSTMENT amounts are signed; the editor shows the absolute value and keeps the sign here. */
     val adjustmentNegative: Boolean = false,
+    /** Non-null when the "Loan" tab is chosen (new entries only). [title] holds the lender/borrower for a new loan. */
+    val loanMode: LoanMode? = null,
+    val loanId: String? = null,
+    val interestExpr: String = "",
     val error: String? = null,
     val saved: Boolean = false,
 )
@@ -78,6 +86,11 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         c.accounts.accounts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val categories: StateFlow<List<CategoryEntity>> =
         c.categories.categories.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Open loans, for recording a payment. */
+    val loans: StateFlow<List<app.khutru.data.LoanView>> = c.loans.views
+        .map { l -> l.filter { !it.loan.closed } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private var learner = CategoryLearner()
 
@@ -163,8 +176,30 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     fun currencyOf(accountId: String?): Currency =
         accounts.value.firstOrNull { it.id == accountId }?.currency?.let { Currencies.find(it) } ?: Currencies.NPR
 
+    fun setLoanMode(m: LoanMode) = _ui.update {
+        it.copy(loanMode = m, split = false, lines = emptyList(), error = null,
+            loanId = if (m == LoanMode.REPAY) it.loanId else null)
+    }.also { if (m == LoanMode.REPAY && _ui.value.loanId == null) loans.value.singleOrNull()?.let { l -> setLoan(l.loan.id) } }
+
+    /** Picks the loan to pay and suggests the amount due, split interest-first like the bank does. */
+    fun setLoan(id: String) {
+        val v = loans.value.firstOrNull { it.loan.id == id } ?: return
+        val ccy = Currencies.find(v.currency) ?: Currencies.NPR
+        fun fmt(x: Long) = if (x > 0) x.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else ""
+        val st = v.state
+        val total = st?.let { if (it.arrears > 0) it.arrears else it.nextDueAmount } ?: v.outstanding
+        val interest = st?.let { if (it.unpaidInterest > 0) it.unpaidInterest else it.nextDue?.interest ?: 0 } ?: 0
+        val sameCcy = accounts.value.filter { it.currency == v.currency && !it.archived && it.kind != AccountKind.LOAN }
+        _ui.update {
+            it.copy(loanId = id, expr = fmt(total), interestExpr = fmt(minOf(interest, total)), error = null,
+                accountId = v.loan.linkedAccountId?.takeIf { a -> sameCcy.any { x -> x.id == a } }
+                    ?: it.accountId?.takeIf { a -> sameCcy.any { x -> x.id == a } } ?: sameCcy.firstOrNull()?.id)
+        }
+    }
+    fun setInterestExpr(e: String) = _ui.update { it.copy(interestExpr = e, error = null) }
+
     fun setType(t: TxnType) = _ui.update {
-        it.copy(type = t, categoryId = if (t != it.type) null else it.categoryId, split = it.split && t != TxnType.TRANSFER, error = null)
+        it.copy(type = t, loanMode = null, categoryId = if (t != it.type) null else it.categoryId, split = it.split && t != TxnType.TRANSFER, error = null)
     }
     fun setExpr(e: String) = _ui.update { it.copy(expr = e, error = null) }
     fun setToExpr(e: String) = _ui.update { it.copy(toExpr = e, error = null) }
@@ -198,6 +233,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
 
     fun save() = viewModelScope.launch {
         val s = _ui.value
+        if (s.loanMode != null) return@launch saveLoan(s)
         val account = s.accountId ?: return@launch fail("Choose an account")
         val entered = amountMinor(s) ?: return@launch fail("Enter a valid amount")
         val amount = if (s.type == TxnType.ADJUSTMENT && s.adjustmentNegative) -entered else entered
@@ -222,6 +258,36 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             if (inboxId != null && s.isNew) c.capture.markPosted(inboxId, s.id)
             _ui.update { it.copy(saved = true) }
         } catch (e: TxnValidationException) {
+            fail(e.message ?: "Cannot save")
+        }
+    }
+
+    private suspend fun saveLoan(s: EditTxnUi) {
+        val account = s.accountId ?: return fail("Choose an account")
+        val ccy = currencyOf(account)
+        val total = amountMinor(s)?.takeIf { it > 0 } ?: return fail("Enter the amount")
+        val noon = s.date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        try {
+            when (s.loanMode) {
+                LoanMode.BORROW, LoanMode.LEND -> {
+                    val who = s.title.trim().ifEmpty { return fail(if (s.loanMode == LoanMode.LEND) "Who did you lend to?" else "Who lent you the money?") }
+                    c.loans.create(app.khutru.data.db.LoanEntity(
+                        id = newId(), accountId = "", direction = if (s.loanMode == LoanMode.LEND) "LENT" else "BORROWED",
+                        counterparty = who, principal = total, startDate = noon, firstDueDate = null,
+                        interestType = app.khutru.core.loan.InterestType.NONE.name, linkedAccountId = account,
+                        createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "",
+                    ), ccy.code, recordDisbursement = true)
+                }
+                LoanMode.REPAY -> {
+                    val loanId = s.loanId ?: return fail("Choose the loan")
+                    val interest = if (s.interestExpr.isBlank()) 0 else evalMinor(s.interestExpr, ccy)?.takeIf { it >= 0 } ?: return fail("Fix the interest amount")
+                    if (interest > total) return fail("Interest is more than the amount paid")
+                    c.loans.recordPayment(loanId, account, s.date, principal = total - interest, interest = interest)
+                }
+                null -> {}
+            }
+            _ui.update { it.copy(saved = true) }
+        } catch (e: Exception) {
             fail(e.message ?: "Cannot save")
         }
     }
