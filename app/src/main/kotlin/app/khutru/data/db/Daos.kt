@@ -235,6 +235,7 @@ interface InboxDao {
     @Query("SELECT * FROM inbox_item WHERE receivedAt >= :since") suspend fun since(since: Long): List<InboxItemEntity>
     @Upsert suspend fun upsert(item: InboxItemEntity)
     @Query("SELECT * FROM inbox_item WHERE id = :id") suspend fun get(id: String): InboxItemEntity?
+    @Query("SELECT COUNT(*) FROM inbox_item WHERE status = 'NEW'") suspend fun countNew(): Int
     @Query("UPDATE inbox_item SET status = :status, txnId = :txnId WHERE id = :id")
     suspend fun setStatus(id: String, status: String, txnId: String? = null)
 }

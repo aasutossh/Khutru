@@ -24,7 +24,8 @@ class SmsReceiver : BroadcastReceiver() {
                 for ((sender, parts) in grouped) {
                     if (sender.isBlank()) continue
                     val body = parts.joinToString("") { it.messageBody.orEmpty() }
-                    container.capture.ingestSms(sender, body, parts.first().timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis())
+                    val added = container.capture.ingest(sender, body, parts.first().timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis())
+                    if (added != null) CaptureNotifier.notify(context, added.first, added.second, container.capture.waitingCount())
                 }
             } finally {
                 pending.finish()

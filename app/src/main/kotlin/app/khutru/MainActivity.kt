@@ -18,6 +18,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.khutru.capture.CaptureNotifier
 import app.khutru.settings.AppearanceSettings
 import app.khutru.settings.DisplaySettings
 import app.khutru.settings.SecuritySettings
@@ -38,10 +39,18 @@ class LockState : ViewModel() {
 /** FragmentActivity because BiometricPrompt needs one. */
 class MainActivity : FragmentActivity() {
     private val lock: LockState by viewModels()
+    /** Route asked for by a notification; consumed by the nav host once shown. */
+    private var openRoute by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        openRoute = intent.getStringExtra(CaptureNotifier.EXTRA_OPEN)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) openRoute = intent?.getStringExtra(CaptureNotifier.EXTRA_OPEN)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStop(owner: LifecycleOwner) { if (!isChangingConfigurations) lock.backgroundedAt = SystemClock.elapsedRealtime() }
             override fun onStart(owner: LifecycleOwner) {
@@ -68,9 +77,10 @@ class MainActivity : FragmentActivity() {
                     return@KhutruTheme
                 }
                 CompositionLocalProvider(LocalDisplay provides display) {
-                    KhutruNav(onTogglePrivacy = {
-                        scope.launch { container.settings.setPrivacyMode(!displaySettings.privacyMode) }
-                    })
+                    KhutruNav(
+                        onTogglePrivacy = { scope.launch { container.settings.setPrivacyMode(!displaySettings.privacyMode) } },
+                        openRoute = openRoute, onRouteOpened = { openRoute = null },
+                    )
                 }
             }
         }

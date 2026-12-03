@@ -120,9 +120,15 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, vm: InboxViewMod
         status = if (n == 0) "No new bank messages found." else "Found $n bank messages."
     }
 
+    // Asked right after SMS access so new bank messages can raise a "tap to review" notification.
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         hasPermission = result.values.all { it }
-        if (hasPermission) runBackfill()
+        if (hasPermission) {
+            runBackfill()
+            if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         else {
             // No dialog shown and still denied: Android blocked it (restricted setting for sideloaded apps) or "don't ask again".
             val activity = context as? Activity

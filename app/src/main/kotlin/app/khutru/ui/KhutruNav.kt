@@ -93,7 +93,19 @@ private val tabs = listOf(
 )
 
 @Composable
-fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavController()) {
+fun KhutruNav(
+    onTogglePrivacy: () -> Unit,
+    openRoute: String? = null,
+    onRouteOpened: () -> Unit = {},
+    nav: NavHostController = rememberNavController(),
+) {
+    // Deep link from a notification. Only known top-level routes are accepted.
+    androidx.compose.runtime.LaunchedEffect(openRoute) {
+        if (openRoute != null) {
+            if (openRoute in setOf(Routes.INBOX, Routes.RECURRING)) nav.navigate(openRoute) { launchSingleTop = true }
+            onRouteOpened()
+        }
+    }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val onTab = tabs.any { it.route == route }

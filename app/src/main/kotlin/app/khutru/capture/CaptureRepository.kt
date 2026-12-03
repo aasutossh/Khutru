@@ -33,16 +33,21 @@ class CaptureRepository(private val db: KhutruDatabase) {
         item.parsedJson?.let { runCatching { json.decodeFromString(ParsedTxn.serializer(), it) }.getOrNull() }
 
     /** Returns true when a new inbox item was created. */
-    suspend fun ingestSms(sender: String, body: String, receivedAt: Long): Boolean {
+    suspend fun ingestSms(sender: String, body: String, receivedAt: Long): Boolean = ingest(sender, body, receivedAt) != null
+
+    /** Stores a bank SMS for review; returns its id and parse, or null for noise/duplicates. */
+    suspend fun ingest(sender: String, body: String, receivedAt: Long): Pair<String, ParsedTxn>? {
         val id = "sms:" + sha256("$sender\u0000$body")
-        if (db.inbox().get(id) != null) return false
-        if (db.txns().findBySourceRef(id) != null) return false
-        val parsed = parser.parse(sender, body, receivedAt) ?: return false
+        if (db.inbox().get(id) != null) return null
+        if (db.txns().findBySourceRef(id) != null) return null
+        val parsed = parser.parse(sender, body, receivedAt) ?: return null
         db.inbox().upsert(
             InboxItemEntity(id, TxnSource.SMS, sender, body, json.encodeToString(ParsedTxn.serializer(), parsed), receivedAt),
         )
-        return true
+        return id to parsed
     }
+
+    suspend fun waitingCount(): Int = db.inbox().countNew()
 
     /** Reads the phone's SMS inbox (needs READ_SMS) and ingests the last [days] days. Returns items added. */
     suspend fun backfill(context: Context, days: Int = 30): Int = withContext(Dispatchers.IO) {
