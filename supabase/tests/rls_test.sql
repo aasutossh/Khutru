@@ -49,3 +49,32 @@ set request.jwt.claim.sub = 'cccccccc-0000-0000-0000-000000000003';
 \echo T15 C upload receipt to A account should FAIL:
 insert into storage.objects(bucket_id,name) values ('receipts','11111111-0000-0000-0000-000000000001/x/y.webp');
 select 'T16 C sees receipts (expect 0)' as t, count(*) from storage.objects;
+-- ---- security-review regressions ----
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+insert into category(id,name,type,created_at,updated_at) values ('c1111111-0000-0000-0000-000000000001','A food','EXPENSE',1,1);
+insert into txn_line(id,txn_id,category_id,amount,created_at,updated_at) values ('31111111-0000-0000-0000-000000000001','21111111-0000-0000-0000-000000000001','c1111111-0000-0000-0000-000000000001',500,1,1);
+\echo R1 A transfer into B private wallet should FAIL:
+insert into txn(id,type,account_id,to_account_id,amount,date,created_at,updated_at) values ('21111111-0000-0000-0000-000000000020','TRANSFER','11111111-0000-0000-0000-000000000001','22222222-0000-0000-0000-000000000002',100,1,1,1);
+\echo R2 owner A adds C to family directly should FAIL:
+insert into family_member(family_id,user_id) values ('f0000000-0000-0000-0000-000000000001','cccccccc-0000-0000-0000-000000000003');
+set request.jwt.claim.sub = 'cccccccc-0000-0000-0000-000000000003';
+insert into account(id,name,created_at,updated_at) values ('33333333-0000-0000-0000-000000000003','C cash',1,1);
+insert into category(id,name,type,created_at,updated_at) values ('c3333333-0000-0000-0000-000000000003','C secret','EXPENSE',1,1);
+\echo R3 C audit forgery on A account should FAIL:
+insert into audit_log(id,entity,entity_id,account_id,at) values (gen_random_uuid(),'txn','21111111-0000-0000-0000-000000000001','11111111-0000-0000-0000-000000000001',1);
+select 'R4 C sees A categories (expect 0)' as t, count(*) from category where owner_id <> 'cccccccc-0000-0000-0000-000000000003';
+set request.jwt.claim.sub = 'bbbbbbbb-0000-0000-0000-000000000002';
+select 'R5 editor B sees A categories via share (expect 1)' as t, count(*) from category where owner_id = 'aaaaaaaa-0000-0000-0000-000000000001';
+\echo R6 B line on shared txn using C category should FAIL:
+insert into txn_line(id,txn_id,category_id,amount,created_at,updated_at) values ('31111111-0000-0000-0000-000000000006','21111111-0000-0000-0000-000000000010','c3333333-0000-0000-0000-000000000003',100,1,1);
+\echo R7 B line on shared txn using A category should SUCCEED:
+insert into txn_line(id,txn_id,category_id,amount,created_at,updated_at) values ('31111111-0000-0000-0000-000000000007','21111111-0000-0000-0000-000000000010','c1111111-0000-0000-0000-000000000001',100,1,1);
+-- downgrade B to viewer, then try deletes
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+update account_share set role='VIEWER' where user_id='bbbbbbbb-0000-0000-0000-000000000002';
+set request.jwt.claim.sub = 'bbbbbbbb-0000-0000-0000-000000000002';
+with d as (delete from txn_line returning 1) select 'R8 viewer B hard-deletes lines (expect 0)' as t, count(*) from d;
+with u as (update txn_line set amount = 1 returning 1) select 'R9 viewer B updates lines (expect 0)' as t, count(*) from u;
+select 'R10 viewer B still reads lines (expect 2)' as t, count(*) from txn_line;
+\echo R11 B audit on own account should SUCCEED:
+insert into audit_log(id,entity,entity_id,account_id,at) values (gen_random_uuid(),'account','22222222-0000-0000-0000-000000000002','22222222-0000-0000-0000-000000000002',1);

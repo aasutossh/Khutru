@@ -290,9 +290,14 @@ create policy p_family_write on public.family for all using (owner_id = auth.uid
 drop policy if exists p_fm_read on public.family_member;
 create policy p_fm_read on public.family_member for select using (user_id = auth.uid() or public.is_family_peer(user_id));
 drop policy if exists p_fm_owner on public.family_member;
--- Owner manages members; a member may remove (soft-leave) only themselves. Joining goes through join_family().
-create policy p_fm_owner on public.family_member for all using (public.is_family_owner(family_id) or user_id = auth.uid())
+-- No INSERT policy: people join only with consent, through join_family(invite code).
+-- The owner row is added by the family insert trigger.
+drop policy if exists p_fm_owner_update on public.family_member;
+create policy p_fm_owner_update on public.family_member for update using (public.is_family_owner(family_id))
   with check (public.is_family_owner(family_id));
+-- Owner may remove members; any member may leave.
+drop policy if exists p_fm_delete on public.family_member;
+create policy p_fm_delete on public.family_member for delete using (public.is_family_owner(family_id) or user_id = auth.uid());
 
 -- Join a family with an invite code (members can't insert themselves directly).
 create or replace function public.join_family(code text) returns uuid
@@ -335,49 +340,99 @@ begin
   end loop;
 end $$;
 
--- Categories referenced by shared transactions must be readable by people who can read those transactions.
+-- Entries in a shared account always use the ACCOUNT OWNER's categories.
+-- So a reader of a shared account may read exactly the categories owned by that account's owner.
+create or replace function public.can_read_category(cat_owner uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select cat_owner = auth.uid()
+      or exists (select 1 from account a join account_share s on s.account_id = a.id
+                 where a.owner_id = cat_owner and s.user_id = auth.uid() and not s.deleted);
+$$;
 drop policy if exists p_category_shared_read on public.category;
-create policy p_category_shared_read on public.category for select using (
-  exists (select 1 from public.txn_line l join public.txn t on t.id = l.txn_id
-          where l.category_id = category.id and public.can_read_account(t.account_id)));
+create policy p_category_shared_read on public.category for select using (public.can_read_category(owner_id));
 
--- transactions: visible if either side's account is visible; writable with editor rights on the source account
+-- A line's category must belong to the owner of the line's account (blocks pointing at other people's categories).
+create or replace function public.category_fits_txn(cat uuid, t_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select cat is null or exists (
+    select 1 from category c join txn t on t.id = t_id join account a on a.id = t.account_id
+    where c.id = cat and c.owner_id = a.owner_id);
+$$;
+
+-- Transactions: visible if either side's account is visible.
+-- Writing requires editor rights on the source account AND on the destination account of a transfer,
+-- so nobody can push entries into an account they cannot edit.
 drop policy if exists p_txn_read on public.txn;
 create policy p_txn_read on public.txn for select using (
   public.can_read_account(account_id) or (to_account_id is not null and public.can_read_account(to_account_id)));
 drop policy if exists p_txn_write on public.txn;
-create policy p_txn_write on public.txn for insert with check (public.can_write_account(account_id));
+create policy p_txn_write on public.txn for insert with check (
+  public.can_write_account(account_id) and (to_account_id is null or public.can_write_account(to_account_id)));
 drop policy if exists p_txn_update on public.txn;
-create policy p_txn_update on public.txn for update using (public.can_write_account(account_id))
-  with check (public.can_write_account(account_id));
+create policy p_txn_update on public.txn for update
+  using (public.can_write_account(account_id) and (to_account_id is null or public.can_write_account(to_account_id)))
+  with check (public.can_write_account(account_id) and (to_account_id is null or public.can_write_account(to_account_id)));
+
+-- Child rows: separate SELECT / INSERT / UPDATE policies. No DELETE policy (soft delete only).
+create or replace function public.can_read_txn(t_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from txn t where t.id = t_id and (public.can_read_account(t.account_id)
+                 or (t.to_account_id is not null and public.can_read_account(t.to_account_id))));
+$$;
+create or replace function public.can_write_txn(t_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from txn t where t.id = t_id and public.can_write_account(t.account_id)
+                 and (t.to_account_id is null or public.can_write_account(t.to_account_id)));
+$$;
 
 drop policy if exists p_line_all on public.txn_line;
-create policy p_line_all on public.txn_line for all using (
-  exists (select 1 from public.txn t where t.id = txn_id and public.can_read_account(t.account_id)))
-  with check (exists (select 1 from public.txn t where t.id = txn_id and public.can_write_account(t.account_id)));
+drop policy if exists p_line_read on public.txn_line;
+create policy p_line_read on public.txn_line for select using (public.can_read_txn(txn_id));
+drop policy if exists p_line_insert on public.txn_line;
+create policy p_line_insert on public.txn_line for insert
+  with check (public.can_write_txn(txn_id) and public.category_fits_txn(category_id, txn_id));
+drop policy if exists p_line_update on public.txn_line;
+create policy p_line_update on public.txn_line for update using (public.can_write_txn(txn_id))
+  with check (public.can_write_txn(txn_id) and public.category_fits_txn(category_id, txn_id));
 
 drop policy if exists p_txn_tag_all on public.txn_tag;
-create policy p_txn_tag_all on public.txn_tag for all using (
-  exists (select 1 from public.txn t where t.id = txn_id and public.can_read_account(t.account_id)))
-  with check (exists (select 1 from public.txn t where t.id = txn_id and public.can_write_account(t.account_id)));
+drop policy if exists p_txn_tag_read on public.txn_tag;
+create policy p_txn_tag_read on public.txn_tag for select using (public.can_read_txn(txn_id));
+drop policy if exists p_txn_tag_insert on public.txn_tag;
+create policy p_txn_tag_insert on public.txn_tag for insert with check (public.can_write_txn(txn_id));
+drop policy if exists p_txn_tag_update on public.txn_tag;
+create policy p_txn_tag_update on public.txn_tag for update using (public.can_write_txn(txn_id))
+  with check (public.can_write_txn(txn_id));
 
 drop policy if exists p_attach_all on public.attachment;
-create policy p_attach_all on public.attachment for all using (
-  exists (select 1 from public.txn t where t.id = txn_id and public.can_read_account(t.account_id)))
-  with check (exists (select 1 from public.txn t where t.id = txn_id and public.can_write_account(t.account_id)));
+drop policy if exists p_attach_read on public.attachment;
+create policy p_attach_read on public.attachment for select using (public.can_read_txn(txn_id));
+drop policy if exists p_attach_insert on public.attachment;
+create policy p_attach_insert on public.attachment for insert with check (public.can_write_txn(txn_id));
+drop policy if exists p_attach_update on public.attachment;
+create policy p_attach_update on public.attachment for update using (public.can_write_txn(txn_id))
+  with check (public.can_write_txn(txn_id));
 
 drop policy if exists p_loan_read on public.loan;
 create policy p_loan_read on public.loan for select using (public.can_read_account(account_id));
 drop policy if exists p_loan_write on public.loan;
-create policy p_loan_write on public.loan for insert with check (public.can_write_account(account_id));
+create policy p_loan_write on public.loan for insert with check (
+  public.can_write_account(account_id) and (linked_account_id is null or public.can_write_account(linked_account_id)));
 drop policy if exists p_loan_update on public.loan;
-create policy p_loan_update on public.loan for update using (public.can_write_account(account_id));
+create policy p_loan_update on public.loan for update
+  using (public.can_write_account(account_id))
+  with check (public.can_write_account(account_id) and (linked_account_id is null or public.can_write_account(linked_account_id)));
 
 drop policy if exists p_audit_read on public.audit_log;
 create policy p_audit_read on public.audit_log for select using (
   user_id = auth.uid() or (account_id is not null and public.can_read_account(account_id)));
 drop policy if exists p_audit_insert on public.audit_log;
-create policy p_audit_insert on public.audit_log for insert with check (user_id = auth.uid());
+-- Audit rows are written only by the acting user, only for accounts they can edit,
+-- and a txn audit row must point at a txn that really lives in that account.
+create policy p_audit_insert on public.audit_log for insert with check (
+  user_id = auth.uid()
+  and (account_id is null or public.can_write_account(account_id))
+  and (entity <> 'txn' or exists (select 1 from public.txn t where t.id = entity_id and t.account_id = audit_log.account_id)));
 
 -- No DELETE policies anywhere: rows are soft-deleted (deleted = true) so sync can propagate removals.
 
