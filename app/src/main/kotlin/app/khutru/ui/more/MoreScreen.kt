@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Handshake
@@ -34,6 +35,7 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry("Planning", "Loans", "EMI, friend loans, money you lent", Icons.Filled.Handshake, Routes.LOANS),
     MoreEntry("Planning", "Budgets", "Monthly, yearly and festival budgets", Icons.Filled.Savings, Routes.BUDGETS),
     MoreEntry("Planning", "Recurring payments", "Rent, EMI, bills: shown as Due, you post them", Icons.Filled.EventRepeat, Routes.RECURRING),
+    MoreEntry("Planning", "Categories", "Add, rename, archive or merge", Icons.Filled.Category, Routes.CATEGORIES),
     MoreEntry("Capture", "SMS inbox", "Bank SMS waiting for review", Icons.Filled.Sms, Routes.INBOX),
     MoreEntry("Data", "Backup & restore", "Save everything to one file, or restore it", Icons.Filled.Backup, Routes.BACKUP),
     MoreEntry("Data", "Import from Cashew", "Bring over accounts, categories and history", Icons.Filled.FileOpen, Routes.CASHEW),

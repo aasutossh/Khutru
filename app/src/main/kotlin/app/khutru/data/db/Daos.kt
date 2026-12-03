@@ -80,7 +80,15 @@ interface CategoryDao {
     @Upsert suspend fun upsert(category: CategoryEntity)
     @Upsert suspend fun upsertAll(categories: List<CategoryEntity>)
     @Query("SELECT * FROM category WHERE dirty = 1") suspend fun dirty(): List<CategoryEntity>
+    @Query("SELECT categoryId AS id, COUNT(*) AS n FROM txn_line WHERE deleted = 0 AND categoryId IS NOT NULL GROUP BY categoryId")
+    fun observeUsage(): Flow<List<CategoryUsage>>
+    @Query("UPDATE txn_line SET categoryId = :to, updatedAt = :at, dirty = 1 WHERE categoryId = :from AND deleted = 0")
+    suspend fun reassignLines(from: String, to: String, at: Long)
+    @Query("UPDATE category SET parentId = :to, updatedAt = :at, dirty = 1 WHERE parentId = :from AND deleted = 0")
+    suspend fun reparent(from: String, to: String, at: Long)
 }
+
+data class CategoryUsage(val id: String, val n: Int)
 
 @Dao
 interface PayeeDao {

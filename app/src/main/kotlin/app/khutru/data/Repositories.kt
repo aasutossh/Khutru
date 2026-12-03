@@ -1,9 +1,13 @@
 package app.khutru.data
 
 import androidx.room.withTransaction
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.coroutines.flow.first
 import app.khutru.data.db.AccountEntity
 import app.khutru.data.db.AuditLogEntity
 import app.khutru.data.db.CategoryEntity
+import app.khutru.data.db.CategoryType
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.data.db.TxnEntity
 import app.khutru.data.db.TxnLineEntity
@@ -58,6 +62,55 @@ class CategoryRepository(private val db: KhutruDatabase, private val session: Se
     suspend fun save(category: CategoryEntity) {
         val user = session.userId(); val t = now()
         db.categories().upsert(category.copy(updatedAt = t, updatedBy = user, dirty = true))
+    }
+
+    val usage = db.categories().observeUsage()
+
+    suspend fun create(name: String, type: CategoryType, parentId: String?, icon: String?, color: Int?): String {
+        val user = session.userId(); val t = now()
+        val sort = db.categories().all().count { it.parentId == parentId && it.type == type }
+        val e = CategoryEntity(newId(), user, parentId, name.trim(), type, icon, color, sort, false, t, t, user, user)
+        db.categories().upsert(e)
+        return e.id
+    }
+
+    /** Soft-deletes a category with no entries (and its subcategories, which must be unused too). */
+    suspend fun deleteUnused(id: String) {
+        val all = db.categories().all()
+        val victims = all.filter { it.id == id || it.parentId == id }
+        victims.forEach { save(it.copy(deleted = true)) }
+    }
+
+    /**
+     * Moves every entry from [fromId] to [toId] and removes [fromId]. Subcategories of a merged top-level category move
+     * under [toId] when it is top-level, otherwise their entries go to [toId] as well.
+     */
+    suspend fun merge(fromId: String, toId: String) = db.withTransaction {
+        require(fromId != toId)
+        val all = db.categories().all().associateBy { it.id }
+        val from = all[fromId] ?: return@withTransaction
+        val to = all[toId] ?: return@withTransaction
+        require(from.type == to.type) { "Cannot merge income and expense categories" }
+        val t = now()
+        db.categories().reassignLines(fromId, toId, t)
+        val children = all.values.filter { it.parentId == fromId }
+        if (to.parentId == null) db.categories().reparent(fromId, toId, t)
+        else children.forEach { c -> db.categories().reassignLines(c.id, toId, t); save(c.copy(deleted = true)) }
+        save(from.copy(deleted = true))
+        // Budgets and recurring templates keep category ids as JSON; ids are UUIDs, so a quoted replace is exact.
+        val gone = listOf(fromId) + if (to.parentId != null) children.map { it.id } else emptyList()
+        fun fix(json: String): String = gone.fold(json) { acc, id -> acc.replace("\"$id\"", "\"$toId\"") }
+        db.budgets().observeAll().first().forEach { b ->
+            val ids = fix(b.categoryIds)
+            if (ids != b.categoryIds) {
+                val dedup = Json.encodeToString(ListSerializer(String.serializer()), Json.decodeFromString(ListSerializer(String.serializer()), ids).distinct())
+                db.budgets().upsert(b.copy(categoryIds = dedup, updatedAt = t, dirty = true))
+            }
+        }
+        db.recurring().observeAll().first().forEach { r ->
+            val j = fix(r.templateJson)
+            if (j != r.templateJson) db.recurring().upsert(r.copy(templateJson = j, updatedAt = t, dirty = true))
+        }
     }
 
     /** Inserts the Nepal starter set once per install. */

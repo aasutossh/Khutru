@@ -39,6 +39,7 @@ import app.khutru.ui.reports.ReportsScreen
 import app.khutru.ui.settings.AppearanceScreen
 import app.khutru.ui.settings.BackupScreen
 import app.khutru.ui.settings.CashewImportScreen
+import app.khutru.ui.settings.CategoriesScreen
 import app.khutru.ui.txn.ActivityScreen
 import app.khutru.ui.txn.EditTxnScreen
 
@@ -66,6 +67,7 @@ object Routes {
     const val APPEARANCE = "settings/appearance"
     const val BACKUP = "settings/backup"
     const val CASHEW = "settings/cashew"
+    const val CATEGORIES = "settings/categories"
 
     fun editTxn(id: String? = null, accountId: String? = null, inboxId: String? = null) =
         "txn/edit?" + listOfNotNull(id?.let { "id=$it" }, accountId?.let { "accountId=$it" }, inboxId?.let { "inboxId=$it" }).joinToString("&")
@@ -171,6 +173,7 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
             }
             composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.CATEGORIES) { CategoriesScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.CASHEW) { CashewImportScreen(onBack = { nav.popBackStack() }) }
         }
     }
