@@ -61,6 +61,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.material3.Button
+import java.time.ZoneId
+import java.time.LocalDate
+import java.time.Instant
+import app.khutru.core.loan.CreditCardCycle
 
 /** A transaction with the account's balance right after it (cashbook / daybook view). */
 data class LedgerRow(val txn: TxnWithLines, val balanceAfter: Long)
@@ -72,7 +77,16 @@ data class AccountDetailState(
     val categories: Map<String, CategoryEntity> = emptyMap(),
     val accountNames: Map<String, String> = emptyMap(),
     val accountCurrency: Map<String, String> = emptyMap(),
+    val card: CardCycleInfo? = null,
 )
+
+/** Credit card bill status from the statement/due days. Amounts are positive minor units owed. */
+data class CardCycleInfo(
+    val periodStart: LocalDate, val periodEnd: LocalDate, val spentThisPeriod: Long,
+    val lastStatement: LocalDate, val statementOwed: Long, val paidSince: Long, val dueDate: LocalDate,
+) {
+    val leftToPay: Long get() = (statementOwed - paidSince).coerceAtLeast(0)
+}
 
 class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHandle) : ViewModel() {
     val accountId: String = checkNotNull(handle["id"])
@@ -89,11 +103,30 @@ class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHand
             LedgerRow(t, running)
         }.asReversed()
         AccountDetailState(acc, running, rows, cats.associateBy { it.id }, accs.associate { it.id to it.name },
-            accs.associate { it.id to it.currency })
+            accs.associate { it.id to it.currency }, acc?.let { cardInfo(it, asc, LocalDate.now(zone)) })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountDetailState())
 
     fun correctBalance(target: Long, note: String?) = viewModelScope.launch {
         c.accounts.correctBalance(accountId, target, note, c.txns)
+    }
+
+    private val zone = ZoneId.systemDefault()
+
+    private fun cardInfo(a: AccountEntity, asc: List<TxnWithLines>, today: LocalDate): CardCycleInfo? {
+        if (a.kind != AccountKind.CREDIT_CARD) return null
+        val cycle = CreditCardCycle(a.statementDay ?: return null, a.dueDay ?: return null)
+        fun day(t: TxnWithLines) = Instant.ofEpochMilli(t.txn.date).atZone(zone).toLocalDate()
+        val period = cycle.periodFor(today)
+        val lastStatement = period.start.minusDays(1)
+        val balanceAtStatement = a.openingBalance + asc.filter { !day(it).isAfter(lastStatement) }.sumOf { signedFor(it, a.id) }
+        val after = asc.filter { day(it).isAfter(lastStatement) }
+        return CardCycleInfo(
+            periodStart = period.start, periodEnd = period.end,
+            spentThisPeriod = after.filter { it.txn.type == TxnType.EXPENSE }.sumOf { it.txn.amount },
+            lastStatement = lastStatement, statementOwed = (-balanceAtStatement).coerceAtLeast(0),
+            paidSince = after.filter { it.txn.type == TxnType.TRANSFER && it.txn.toAccountId == a.id }.sumOf { it.txn.toAmount ?: it.txn.amount },
+            dueDate = cycle.dueDateFor(lastStatement),
+        )
     }
 
     companion object {
@@ -114,6 +147,7 @@ class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHand
 @Composable
 fun AccountDetailScreen(
     onBack: () -> Unit, onEdit: (String) -> Unit, onOpenTxn: (String) -> Unit,
+    onPayBill: (cardId: String, amount: Long) -> Unit = { _, _ -> },
     vm: AccountDetailViewModel = viewModel(factory = AccountDetailViewModel.Factory),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -145,6 +179,26 @@ fun AccountDetailScreen(
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                         a.institution?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+            }
+            s.card?.let { cc ->
+                item {
+                    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val today = LocalDate.now()
+                            val days = java.time.temporal.ChronoUnit.DAYS.between(today, cc.dueDate)
+                            if (cc.leftToPay > 0) {
+                                Text("Bill due " + d.date(cc.dueDate) + (if (days >= 0) " · $days days left" else " · overdue"),
+                                    fontWeight = FontWeight.SemiBold, color = if (days < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
+                                Text("Statement of ${d.date(cc.lastStatement)}: ${d.money(cc.statementOwed, ccy)}" +
+                                    (if (cc.paidSince > 0) " · paid ${d.money(cc.paidSince, ccy)}" else ""))
+                                Text("Left to pay " + d.money(cc.leftToPay, ccy), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            } else Text("Last statement (${d.date(cc.lastStatement)}) is paid.", color = MaterialTheme.colorScheme.primary)
+                            Text("This cycle ${d.shortDate(cc.periodStart)} – ${d.shortDate(cc.periodEnd)}: spent ${d.money(cc.spentThisPeriod, ccy)}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(onClick = { onPayBill(a.id, if (cc.leftToPay > 0) cc.leftToPay else (-s.balance).coerceAtLeast(0)) }) { Text("Pay bill") }
+                        }
                     }
                 }
             }

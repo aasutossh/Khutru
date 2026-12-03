@@ -50,7 +50,7 @@ object Routes {
     const val ACTIVITY = "activity"
     const val REPORTS = "reports"
     const val MORE = "more"
-    const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}&inboxId={inboxId}"
+    const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}&inboxId={inboxId}&payTo={payTo}&amount={amount}"
     const val INBOX = "inbox"
     const val RECURRING = "recurring"
     const val BUDGETS = "budgets"
@@ -71,8 +71,10 @@ object Routes {
     const val CATEGORIES = "settings/categories"
     const val SECURITY = "settings/security"
 
-    fun editTxn(id: String? = null, accountId: String? = null, inboxId: String? = null) =
-        "txn/edit?" + listOfNotNull(id?.let { "id=$it" }, accountId?.let { "accountId=$it" }, inboxId?.let { "inboxId=$it" }).joinToString("&")
+    /** [payTo] opens a transfer into that account (e.g. paying a card bill), prefilled with [amount] in minor units. */
+    fun editTxn(id: String? = null, accountId: String? = null, inboxId: String? = null, payTo: String? = null, amount: Long? = null) =
+        "txn/edit?" + listOfNotNull(id?.let { "id=$it" }, accountId?.let { "accountId=$it" }, inboxId?.let { "inboxId=$it" },
+            payTo?.let { "payTo=$it" }, amount?.let { "amount=$it" }).joinToString("&")
     fun editAccount(id: String? = null) = "account/edit" + (id?.let { "?id=$it" } ?: "")
     fun account(id: String) = "account/$id"
 }
@@ -139,6 +141,8 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
                     navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("accountId") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("inboxId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("payTo") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("amount") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { EditTxnScreen(onDone = { nav.popBackStack() }) }
             composable(Routes.EDIT_ACCOUNT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
@@ -149,6 +153,7 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
                     onBack = { nav.popBackStack() },
                     onEdit = { nav.navigate(Routes.editAccount(it)) },
                     onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
+                    onPayBill = { card, amount -> nav.navigate(Routes.editTxn(payTo = card, amount = amount)) },
                 )
             }
             composable(Routes.INBOX) {

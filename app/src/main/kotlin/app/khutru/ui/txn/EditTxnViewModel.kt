@@ -1,6 +1,7 @@
 package app.khutru.ui.txn
 
 import androidx.lifecycle.SavedStateHandle
+import app.khutru.data.db.AccountKind
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
@@ -66,6 +67,8 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private val editId: String? = handle.get<String>("id")
     private val presetAccount: String? = handle.get<String>("accountId")
     private val inboxId: String? = handle.get<String>("inboxId")
+    private val payTo: String? = handle.get<String>("payTo")
+    private val presetAmount: Long? = handle.get<String>("amount")?.toLongOrNull()
     private val zone = ZoneId.systemDefault()
 
     private val _ui = MutableStateFlow(EditTxnUi())
@@ -87,6 +90,14 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             if (fromInbox != null) {
                 _ui.value = fromInbox
                 setTitle(fromInbox.title)
+            } else if (existing == null && payTo != null) {
+                val card = accs.firstOrNull { it.id == payTo }
+                val from = accs.firstOrNull { it.id != payTo && it.kind != AccountKind.CREDIT_CARD && it.kind != AccountKind.LOAN && it.currency == card?.currency }
+                _ui.update {
+                    it.copy(loaded = true, type = TxnType.TRANSFER, accountId = from?.id, toAccountId = payTo,
+                        expr = presetAmount?.takeIf { a -> a > 0 }?.toMajorUnits(card?.currency?.let { Currencies.find(it) } ?: Currencies.NPR)?.stripTrailingZeros()?.toPlainString() ?: "",
+                        title = card?.let { c -> "${c.name} bill" } ?: "")
+                }
             } else if (existing == null) {
                 _ui.update { it.copy(loaded = true, accountId = presetAccount ?: accs.firstOrNull()?.id) }
             } else {
