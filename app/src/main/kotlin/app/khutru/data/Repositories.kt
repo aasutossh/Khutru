@@ -99,6 +99,8 @@ data class TxnDraft(
     val sourceRef: String? = null,
     /** Recurring rule that produced this entry (new entries only). */
     val recurringId: String? = null,
+    /** Loan this entry pays or disburses (new entries only). */
+    val loanId: String? = null,
 )
 
 class TxnValidationException(message: String) : IllegalArgumentException(message)
@@ -126,7 +128,7 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
             amount = draft.amount, toAmount = draft.toAmount, date = draft.date, title = draft.title.trim(),
             payeeId = draft.payeeId, note = draft.note?.trim()?.ifEmpty { null }, status = draft.status,
             cleared = existing?.txn?.cleared ?: false, recurringId = existing?.txn?.recurringId ?: draft.recurringId,
-            loanId = existing?.txn?.loanId, source = existing?.txn?.source ?: draft.source,
+            loanId = existing?.txn?.loanId ?: draft.loanId, source = existing?.txn?.source ?: draft.source,
             sourceRef = existing?.txn?.sourceRef ?: draft.sourceRef, fxRateToHome = existing?.txn?.fxRateToHome,
             createdAt = existing?.txn?.createdAt ?: t, updatedAt = t,
             createdBy = existing?.txn?.createdBy ?: user, updatedBy = user,

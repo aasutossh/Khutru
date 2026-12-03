@@ -29,6 +29,9 @@ import app.khutru.ui.budgets.BudgetsScreen
 import app.khutru.ui.budgets.EditBudgetScreen
 import app.khutru.ui.capture.InboxScreen
 import app.khutru.ui.home.HomeScreen
+import app.khutru.ui.loans.EditLoanScreen
+import app.khutru.ui.loans.LoanDetailScreen
+import app.khutru.ui.loans.LoansScreen
 import app.khutru.ui.recurring.EditRecurringScreen
 import app.khutru.ui.recurring.RecurringListScreen
 import app.khutru.ui.more.MoreScreen
@@ -47,6 +50,11 @@ object Routes {
     const val INBOX = "inbox"
     const val RECURRING = "recurring"
     const val BUDGETS = "budgets"
+    const val LOANS = "loans"
+    const val EDIT_LOAN = "loan/edit?id={id}"
+    const val LOAN = "loan/{id}"
+    fun editLoan(id: String?) = "loan/edit" + (id?.let { "?id=$it" } ?: "")
+    fun loan(id: String) = "loan/$id"
     const val EDIT_BUDGET = "budget/edit?id={id}"
     fun editBudget(id: String?) = "budget/edit" + (id?.let { "?id=$it" } ?: "")
     const val EDIT_RECURRING = "recurring/edit?id={id}"
@@ -137,6 +145,15 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
             }
             composable(Routes.INBOX) {
                 InboxScreen(onBack = { nav.popBackStack() }, onReview = { nav.navigate(Routes.editTxn(inboxId = it)) })
+            }
+            composable(Routes.LOANS) {
+                LoansScreen(onBack = { nav.popBackStack() }, onNew = { nav.navigate(Routes.editLoan(null)) }, onOpen = { nav.navigate(Routes.loan(it)) })
+            }
+            composable(Routes.EDIT_LOAN, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                EditLoanScreen(onDone = { nav.popBackStack() })
+            }
+            composable(Routes.LOAN, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                LoanDetailScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editLoan(it)) })
             }
             composable(Routes.BUDGETS) { BudgetsScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editBudget(it)) }) }
             composable(Routes.EDIT_BUDGET, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {

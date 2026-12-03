@@ -149,6 +149,9 @@ interface TxnDao {
     @Query("SELECT * FROM txn WHERE deleted = 1 AND updatedAt > :since ORDER BY updatedAt DESC")
     fun observeTrash(since: Long): Flow<List<TxnEntity>>
 
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' AND loanId IS NOT NULL ORDER BY date")
+    fun observeLoanTxns(): Flow<List<TxnEntity>>
+
     @Query("SELECT * FROM txn WHERE deleted = 0 AND sourceRef = :ref LIMIT 1")
     suspend fun findBySourceRef(ref: String): TxnEntity?
 

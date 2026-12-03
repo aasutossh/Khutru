@@ -1,0 +1,182 @@
+package app.khutru.data
+
+import androidx.room.withTransaction
+import app.khutru.core.loan.Compounding
+import app.khutru.core.loan.InterestType
+import app.khutru.core.loan.LoanDirection
+import app.khutru.core.loan.LoanState
+import app.khutru.core.loan.LoanSummary
+import app.khutru.core.loan.LoanTerms
+import app.khutru.core.loan.LoanTracker
+import app.khutru.core.loan.Payment
+import app.khutru.data.db.AccountEntity
+import app.khutru.data.db.AccountKind
+import app.khutru.data.db.AccountSubtype
+import app.khutru.data.db.CategoryType
+import app.khutru.data.db.KhutruDatabase
+import app.khutru.data.db.LoanEntity
+import app.khutru.data.db.TxnEntity
+import app.khutru.data.db.TxnType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** A loan with its live state. [state] is null for loans without a repayment plan (no EMI and no tenure). */
+data class LoanView(
+    val loan: LoanEntity,
+    val terms: LoanTerms?,
+    val state: LoanState?,
+    val summary: LoanSummary?,
+    val payments: List<Payment>,
+    val outstanding: Long,
+    val currency: String,
+) {
+    val direction: LoanDirection get() = if (loan.direction == "LENT") LoanDirection.LENT else LoanDirection.BORROWED
+}
+
+class LoanRepository(
+    private val db: KhutruDatabase,
+    private val session: Session,
+    private val accounts: AccountRepository,
+    private val txns: TxnRepository,
+) {
+    private val zone: ZoneId get() = ZoneId.systemDefault()
+
+    val views: Flow<List<LoanView>> = combine(db.loans().observeAll(), db.txns().observeLoanTxns(), accounts.accounts) { loans, ts, accs ->
+        val byLoan = ts.groupBy { it.loanId }
+        val ccy = accs.associate { it.id to it.currency }
+        loans.map { view(it, byLoan[it.id].orEmpty(), ccy[it.accountId] ?: "NPR") }
+    }
+
+    fun view(loan: LoanEntity, loanTxns: List<TxnEntity>, currency: String, today: LocalDate = LocalDate.now(zone)): LoanView {
+        val payments = payments(loan, loanTxns, zone)
+        val terms = terms(loan)
+        val state = terms?.let { runCatching { LoanTracker.evaluate(it, payments, today) }.getOrNull() }
+        val outstanding = state?.let { it.outstandingPrincipal } ?: (loan.principal - principalRepaid(loan, loanTxns)).coerceAtLeast(0)
+        return LoanView(loan, terms, state, state?.let { LoanSummary.of(it) }, payments, outstanding, currency)
+    }
+
+    fun terms(l: LoanEntity): LoanTerms? {
+        if (l.tenureMonths == null && l.emiAmount == null) return null
+        val start = l.startDate.toLocalDate()
+        return runCatching {
+            LoanTerms(
+                principal = l.principal, startDate = start,
+                firstDueDate = l.firstDueDate?.toLocalDate() ?: start.plusMonths(1),
+                interestType = runCatching { InterestType.valueOf(l.interestType) }.getOrDefault(InterestType.NONE),
+                annualRateBp = l.annualRateBp, tenureMonths = l.tenureMonths, emi = l.emiAmount,
+                compounding = runCatching { Compounding.valueOf(l.compounding) }.getOrDefault(Compounding.MONTHLY),
+                direction = if (l.direction == "LENT") LoanDirection.LENT else LoanDirection.BORROWED,
+            )
+        }.getOrNull()
+    }
+
+    suspend fun get(id: String) = db.loans().get(id)
+
+    /**
+     * Creates the loan and its LOAN account. With [linkedAccountId] and [recordDisbursement], the money changing
+     * hands is a transfer (never income/expense); otherwise the loan account opens at the principal.
+     */
+    suspend fun create(loan: LoanEntity, currency: String, recordDisbursement: Boolean): String {
+        val lent = loan.direction == "LENT"
+        val disburse = recordDisbursement && loan.linkedAccountId != null
+        val account = accounts.save(AccountEntity(
+            id = newId(), ownerId = "", name = (if (lent) "Lent · " else "Loan · ") + loan.counterparty,
+            kind = AccountKind.LOAN, subtype = AccountSubtype.OTHER, currency = currency,
+            // Borrowed money is owed (negative); lent money is an asset (positive).
+            openingBalance = if (disburse) 0 else if (lent) loan.principal else -loan.principal,
+            createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "",
+        ))
+        val user = session.userId(); val t = now()
+        val row = loan.copy(accountId = account.id, createdAt = t, updatedAt = t, createdBy = user, updatedBy = user, dirty = true)
+        db.loans().upsert(row)
+        if (disburse) {
+            val linked = loan.linkedAccountId!!
+            txns.save(TxnDraft(
+                type = TxnType.TRANSFER,
+                accountId = if (lent) linked else account.id, toAccountId = if (lent) account.id else linked,
+                amount = loan.principal, date = loan.startDate,
+                title = if (lent) "Lent to ${loan.counterparty}" else "Loan received: ${loan.counterparty}",
+                loanId = row.id,
+            ))
+        }
+        return row.id
+    }
+
+    suspend fun update(loan: LoanEntity) {
+        val existing = db.loans().get(loan.id) ?: return
+        db.loans().upsert(loan.copy(accountId = existing.accountId, createdAt = existing.createdAt, createdBy = existing.createdBy,
+            updatedAt = now(), updatedBy = session.userId(), dirty = true))
+    }
+
+    suspend fun setClosed(id: String, closed: Boolean) {
+        val l = db.loans().get(id) ?: return
+        db.loans().upsert(l.copy(closed = closed, updatedAt = now(), updatedBy = session.userId(), dirty = true))
+        accounts.get(l.accountId)?.let { accounts.save(it.copy(archived = closed)) }
+    }
+
+    /**
+     * Records one payment: principal moves as a transfer between [payAccountId] and the loan account; interest is an
+     * expense (borrowed) or income (lent) in the "Loan interest" / "Interest & Dividend" category.
+     */
+    suspend fun recordPayment(loanId: String, payAccountId: String, date: LocalDate, principal: Long, interest: Long) {
+        require(principal >= 0 && interest >= 0 && principal + interest > 0) { "nothing to record" }
+        val l = db.loans().get(loanId) ?: return
+        val lent = l.direction == "LENT"
+        val millis = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        db.withTransaction {
+            if (principal > 0) txns.save(TxnDraft(
+                type = TxnType.TRANSFER,
+                accountId = if (lent) l.accountId else payAccountId, toAccountId = if (lent) payAccountId else l.accountId,
+                amount = principal, date = millis,
+                title = if (lent) "Repayment from ${l.counterparty}" else "EMI principal: ${l.counterparty}", loanId = l.id,
+            ))
+            if (interest > 0) {
+                val cat = interestCategory(lent)
+                txns.save(TxnDraft(
+                    type = if (lent) TxnType.INCOME else TxnType.EXPENSE, accountId = payAccountId, amount = interest, date = millis,
+                    title = if (lent) "Interest from ${l.counterparty}" else "Loan interest: ${l.counterparty}",
+                    lines = listOf(LineDraft(cat, interest)), loanId = l.id,
+                ))
+            }
+        }
+    }
+
+    private suspend fun interestCategory(lent: Boolean): String? {
+        val all = db.categories().observeAll().first()
+        return if (lent) all.firstOrNull { it.type == CategoryType.INCOME && it.name.startsWith("Interest") }?.id
+        else all.firstOrNull { it.type == CategoryType.EXPENSE && it.name == "Loan interest" }?.id
+            ?: all.firstOrNull { it.type == CategoryType.EXPENSE && it.name.contains("interest", ignoreCase = true) }?.id
+    }
+
+    private fun Long.toLocalDate(): LocalDate = Instant.ofEpochMilli(this).atZone(zone).toLocalDate()
+
+    companion object {
+        /**
+         * Payments made on a loan, one per date: principal transfers into the loan account (borrowed) or out of it
+         * (lent), plus interest entries. The disbursement transfer is not a payment.
+         */
+        fun payments(loan: LoanEntity, loanTxns: List<TxnEntity>, zone: ZoneId): List<Payment> {
+            val lent = loan.direction == "LENT"
+            return loanTxns.filter { t ->
+                when (t.type) {
+                    TxnType.TRANSFER -> if (lent) t.accountId == loan.accountId else t.toAccountId == loan.accountId
+                    TxnType.EXPENSE -> !lent
+                    TxnType.INCOME -> lent
+                    TxnType.ADJUSTMENT -> false
+                }
+            }.groupBy { Instant.ofEpochMilli(it.date).atZone(zone).toLocalDate() }
+                .map { (d, list) -> Payment(d, list.sumOf { it.amount }) }
+                .sortedBy { it.date }
+        }
+
+        fun principalRepaid(loan: LoanEntity, loanTxns: List<TxnEntity>): Long {
+            val lent = loan.direction == "LENT"
+            return loanTxns.filter { it.type == TxnType.TRANSFER && (if (lent) it.accountId == loan.accountId else it.toAccountId == loan.accountId) }
+                .sumOf { it.amount }
+        }
+    }
+}

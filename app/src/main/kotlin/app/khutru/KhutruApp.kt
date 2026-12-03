@@ -5,6 +5,7 @@ import app.khutru.capture.CaptureRepository
 import app.khutru.data.AccountRepository
 import app.khutru.data.BudgetRepository
 import app.khutru.data.CategoryRepository
+import app.khutru.data.LoanRepository
 import app.khutru.data.RecurringRepository
 import app.khutru.data.Session
 import app.khutru.data.TxnRepository
@@ -43,4 +44,5 @@ class AppContainer(app: Application) {
     val capture = CaptureRepository(db)
     val recurring = RecurringRepository(db, session, txns)
     val budgets = BudgetRepository(db, session, settings)
+    val loans = LoanRepository(db, session, accounts, txns)
 }
