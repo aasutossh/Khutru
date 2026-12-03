@@ -197,7 +197,9 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         val interest = st?.let { if (it.unpaidInterest > 0) it.unpaidInterest else it.nextDue?.interest ?: 0 } ?: 0
         val sameCcy = accounts.value.filter { it.currency == v.currency && !it.archived && it.kind != AccountKind.LOAN }
         _ui.update {
-            it.copy(loanId = id, expr = fmt(total), interestExpr = fmt(minOf(interest, total)), error = null,
+            // Principal and interest are entered separately; the total paid is their sum.
+            val i = minOf(interest, total)
+            it.copy(loanId = id, expr = fmt(total - i), interestExpr = fmt(i), error = null,
                 accountId = v.loan.linkedAccountId?.takeIf { a -> sameCcy.any { x -> x.id == a } }
                     ?: it.accountId?.takeIf { a -> sameCcy.any { x -> x.id == a } } ?: sameCcy.firstOrNull()?.id)
         }
@@ -271,11 +273,12 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private suspend fun saveLoan(s: EditTxnUi) {
         val account = s.accountId ?: return fail("Choose an account")
         val ccy = currencyOf(account)
-        val total = amountMinor(s)?.takeIf { it > 0 } ?: return fail("Enter the amount")
+        val entered = amountMinor(s) ?: if (s.loanMode == LoanMode.REPAY && s.expr.isBlank()) 0L else return fail("Enter the amount")
         val noon = s.date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         try {
             when (s.loanMode) {
                 LoanMode.BORROW, LoanMode.LEND -> {
+                    val total = entered.takeIf { it > 0 } ?: return fail("Enter the amount")
                     val who = s.title.trim().ifEmpty { return fail(if (s.loanMode == LoanMode.LEND) "Who did you lend to?" else "Who lent you the money?") }
                     c.loans.create(app.khutru.data.db.LoanEntity(
                         id = newId(), accountId = "", direction = if (s.loanMode == LoanMode.LEND) "LENT" else "BORROWED",
@@ -287,8 +290,9 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 LoanMode.REPAY -> {
                     val loanId = s.loanId ?: return fail("Choose the loan")
                     val interest = if (s.interestExpr.isBlank()) 0 else evalMinor(s.interestExpr, ccy)?.takeIf { it >= 0 } ?: return fail("Fix the interest amount")
-                    if (interest > total) return fail("Interest is more than the amount paid")
-                    c.loans.recordPayment(loanId, account, s.date, principal = total - interest, interest = interest)
+                    if (entered < 0) return fail("Fix the principal amount")
+                    if (entered + interest <= 0) return fail("Enter the principal, the interest or both")
+                    c.loans.recordPayment(loanId, account, s.date, principal = entered, interest = interest)
                 }
                 null -> {}
             }

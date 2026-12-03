@@ -178,7 +178,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     label = when (loanMode) {
                         LoanMode.BORROW -> "Amount borrowed (${ccy.code})"
                         LoanMode.LEND -> "Amount lent (${ccy.code})"
-                        LoanMode.REPAY -> (if (lentSide) "Received back" else "Total paid") + " (${ccy.code})"
+                        LoanMode.REPAY -> "Principal" + (if (lentSide) " received back" else "") + " (${ccy.code})"
                         null -> if (crossCurrency) "Sent (${ccy.code})" else ccy.code
                     },
                     expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
@@ -196,14 +196,16 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
 
                 if (loanMode == LoanMode.REPAY && s.loanId != null) {
                     AmountDisplay(
-                        label = "of which interest", expr = s.interestExpr,
+                        label = "Interest (${ccy.code})", expr = s.interestExpr,
                         preview = vm.evalMinor(s.interestExpr, ccy)?.let { d.money(it, ccy) },
                         color = MaterialTheme.colorScheme.onSurfaceVariant, focused = keypadFor == INTEREST,
                         onClick = { openKeypad(INTEREST) },
                     )
-                    val total = vm.amountMinor(s) ?: 0
+                    val principal = vm.amountMinor(s) ?: 0
                     val interest = vm.evalMinor(s.interestExpr, ccy) ?: 0
-                    Text("Principal ${d.money(total - interest, ccy)} goes to the loan; interest is recorded as ${if (lentSide) "income" else "an expense"}.",
+                    Text((if (lentSide) "Total received " else "Total paid ") + d.money(principal + interest, ccy),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Principal reduces what is ${if (lentSide) "owed to you" else "owed"}; interest is recorded as ${if (lentSide) "income" else "an expense"}.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
