@@ -144,7 +144,8 @@ fun KhutruNav(
     // The bottom bar and the Add button float over the screens and slide away on detail screens. Tab screens always
     // keep room for the bar, so nothing under it changes size (or jumps) when it hides or comes back.
     Scaffold { inner ->
-        val tabPadding = PaddingValues(top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding() + NavBarHeight)
+        // No top padding: each tab screen's TopAppBar already makes room for the status bar.
+        val tabPadding = PaddingValues(bottom = inner.calculateBottomPadding() + NavBarHeight)
         Box(Modifier.fillMaxSize()) {
         NavHost(
             nav, startDestination = Routes.HOME,
