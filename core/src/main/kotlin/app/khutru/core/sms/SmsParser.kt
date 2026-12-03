@@ -19,7 +19,7 @@ class SmsParser(patterns: List<SmsPattern> = PatternLoader.load()) {
         val bad = ArrayList<String>()
         for (p in patterns.filter { it.enabled }) {
             try {
-                ok += Compiled(p, p.senderRegex?.toRegex(RE), p.packageRegex?.toRegex(RE), p.bodyRegex.toRegex(RE))
+                ok += Compiled(p, p.senderRegex?.toRegex(RE), p.packageRegex?.toRegex() /* case-sensitive: Android package names are */, p.bodyRegex.toRegex(RE))
             } catch (e: IllegalArgumentException) {
                 bad += p.id
             }

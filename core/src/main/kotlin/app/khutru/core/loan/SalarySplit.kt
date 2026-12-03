@@ -20,6 +20,13 @@ data class DeductionRule(
 
 enum class SalaryLineKind { INCOME, TRANSFER, TAKE_HOME }
 
+/**
+ * How the employer's contribution (e.g. SSF 20%) appears on the payslip.
+ * INCLUDED_IN_GROSS: the gross already contains it, so it is taken out of the gross like the employee share.
+ * ON_TOP: the employer pays it in addition to the gross; it is extra income that goes straight to the fund.
+ */
+enum class EmployerShareMode { INCLUDED_IN_GROSS, ON_TOP }
+
 data class SalaryLine(
     val kind: SalaryLineKind,
     val name: String,
@@ -29,9 +36,13 @@ data class SalaryLine(
     val share: DeductionShare? = null,
 )
 
-/** Invariant: gross == totalDeductions + netTakeHome. */
+/**
+ * Invariant: totalIncome == totalDeductions + netTakeHome.
+ * totalIncome == gross for INCLUDED_IN_GROSS; gross + employer contributions for ON_TOP.
+ */
 data class SalarySplit(
     val gross: Long,
+    val totalIncome: Long,
     val lines: List<SalaryLine>,
     val totalDeductions: Long,
     val netTakeHome: Long,
@@ -39,11 +50,17 @@ data class SalarySplit(
 
 object SalaryDeductions {
     /**
-     * Splits [gross] into: one INCOME line (gross), one TRANSFER line per rule (employee and employer
-     * shares both move money from the gross into the locked accounts), and a TAKE_HOME line for the
-     * remainder. Percent rules apply to [basic] (default: gross), rounded half-even to minor units.
+     * Splits a salary into: one INCOME line, one TRANSFER line per rule (into the locked retirement
+     * accounts), and a TAKE_HOME line for what reaches the bank account.
+     * Percent rules apply to [basic] (default: gross), rounded half-even to minor units.
+     * With [EmployerShareMode.ON_TOP] the employer lines are added to income instead of reducing take-home.
      */
-    fun split(gross: Long, rules: List<DeductionRule>, basic: Long = gross): SalarySplit {
+    fun split(
+        gross: Long,
+        rules: List<DeductionRule>,
+        basic: Long = gross,
+        employerMode: EmployerShareMode = EmployerShareMode.INCLUDED_IN_GROSS,
+    ): SalarySplit {
         require(gross > 0 && basic > 0) { "gross and basic must be positive" }
         val transfers = rules.map { rule ->
             val amount = rule.fixedAmount
@@ -51,10 +68,14 @@ object SalaryDeductions {
             SalaryLine(SalaryLineKind.TRANSFER, rule.name, amount, rule.targetAccountId, rule.share)
         }
         val total = transfers.sumOf { it.amount }
-        require(total <= gross) { "deductions ($total) exceed gross ($gross)" }
-        val net = gross - total
-        val lines = listOf(SalaryLine(SalaryLineKind.INCOME, "Gross salary", gross)) +
+        val employerOnTop = if (employerMode == EmployerShareMode.ON_TOP)
+            transfers.filter { it.share == DeductionShare.EMPLOYER }.sumOf { it.amount } else 0L
+        val income = gross + employerOnTop
+        require(total <= income) { "deductions ($total) exceed income ($income)" }
+        val net = income - total
+        val incomeName = if (employerOnTop > 0) "Gross salary + employer contribution" else "Gross salary"
+        val lines = listOf(SalaryLine(SalaryLineKind.INCOME, incomeName, income)) +
             transfers + SalaryLine(SalaryLineKind.TAKE_HOME, "Net take-home", net)
-        return SalarySplit(gross, lines, total, net)
+        return SalarySplit(gross, income, lines, total, net)
     }
 }

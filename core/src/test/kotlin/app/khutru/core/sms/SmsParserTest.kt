@@ -200,6 +200,8 @@ class SmsParserTest {
         // Whole-name match only: a look-alike app must not be treated as eSewa.
         assertNull(parser.parseNotification("com.f1soft.esewa.fake", "Payment Successful", "You have paid Rs. 500.00 to Foodmandu.", now))
         assertNull(parser.parseNotification("evil.com.f1soft.esewa", "Payment Successful", "You have paid Rs. 500.00 to Foodmandu.", now))
+        // Package names are case-sensitive on Android; a differently-cased package is a different app.
+        assertNull(parser.parseNotification("COM.F1SOFT.ESEWA", "Payment Successful", "You have paid Rs. 500.00 to Foodmandu.", now))
     }
 
     @Test fun phoneNumberSenderNeverMatchesBankPatternOrAutoPosts() {

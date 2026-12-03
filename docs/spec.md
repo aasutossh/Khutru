@@ -70,12 +70,12 @@ All IDs are UUID strings generated on the phone. Every synced table has `created
   - Flat: `(P + P·R·T)/n`.
   - Zero interest: `P/n`, or an EMI the user enters.
   - The schedule recalculates after a prepayment, with a choice between shortening the tenure or lowering the EMI.
-- **SSF / CIT / EPF**: locked accounts. A salary split template sends the gross salary to income and the deduction lines (SSF employee + employer, CIT) as transfers into the locked accounts. Yearly interest is posted as income.
+- **SSF / CIT / EPF**: locked accounts. Each salary template chooses whether the employer share is *included in gross* or *on top of gross*. A salary split template sends the gross salary to income and the deduction lines (SSF employee + employer, CIT) as transfers into the locked accounts. Yearly interest is posted as income.
 - **Currencies**: each currency defines its grouping (`LAKH` for NPR/INR/PKR/BDT/LKR, `THOUSAND` otherwise), symbol and decimals. The home currency is NPR. Reports convert flows at the rate on the transaction date and balances at the rate on the report date. Missing rates are flagged, never assumed to be 1.
 - **Calendar**: dates are stored in AD and displayed in BS or AD (a setting), and the date picker supports both. Optional Devanagari digits.
   - The fiscal year starts 1 Shrawan.
   - "Month" buckets follow the chosen calendar.
-- **SMS and notifications**: a `RECEIVE_SMS` receiver, a `READ_SMS` backfill, and a `NotificationListenerService` for eSewa, Khalti and IME Pay. Parsed items are either auto-posted or sent to the inbox (setting per pattern). Guided setup covers "Allow restricted settings" and battery optimisation.
+- **SMS and notifications**: a `RECEIVE_SMS` receiver, a `READ_SMS` backfill, and a `NotificationListenerService` for eSewa, Khalti and IME Pay. Parsed items are either auto-posted or sent to the inbox (setting per pattern). The notification listener also verifies the posting app's **signing certificate** (PackageManager) against a pinned digest for eSewa/Khalti/IME Pay, in addition to the exact, case-sensitive package-name allowlist. SMS from plain phone numbers never auto-post. Guided setup covers "Allow restricted settings" and battery optimisation.
 - **Privacy mode** blurs amounts; triggered from a toggle or by shaking the phone. Biometric app lock.
 - **Receipts**:
   - Capture with the camera or gallery, followed by a **mandatory crop**.

@@ -94,6 +94,20 @@ class CardAndSalaryTest {
     }
 
     @Test
+    fun salaryEmployerShareOnTop() {
+        // Gross Rs 1,00,000 excludes the employer's SSF 20% (Rs 12,000 on basic Rs 60,000).
+        val r = SalaryDeductions.split(10_000_000, listOf(ssfEmployee, ssfEmployer, cit), basic = 6_000_000,
+            employerMode = EmployerShareMode.ON_TOP)
+        assertEquals(10_000_000L, r.gross)
+        assertEquals(11_200_000L, r.totalIncome)
+        assertEquals(11_200_000L, r.lines.first().amount)
+        assertEquals(2_360_000L, r.totalDeductions)
+        // Take-home only loses the employee SSF 11% and CIT, not the employer share.
+        assertEquals(10_000_000L - 660_000L - 500_000L, r.netTakeHome)
+        assertEquals(r.totalIncome, r.totalDeductions + r.netTakeHome)
+    }
+
+    @Test
     fun salaryRoundingHalfEven() {
         // 11% of 100.05 NPR = 11.0055 NPR = 1100.55 paisa -> 1101
         val r = SalaryDeductions.split(10_005, listOf(ssfEmployee))
