@@ -427,8 +427,13 @@ create policy p_loan_update on public.loan for update
   with check (public.can_write_account(account_id) and (linked_account_id is null or public.can_write_account(linked_account_id)));
 
 drop policy if exists p_audit_read on public.audit_log;
+-- Share history is as private as the shares themselves (p_share_read): the account owner, or the shared user.
 create policy p_audit_read on public.audit_log for select using (
-  user_id = auth.uid() or (account_id is not null and public.can_read_account(account_id)));
+  user_id = auth.uid()
+  or (entity <> 'account_share' and account_id is not null and public.can_read_account(account_id))
+  or (entity = 'account_share' and (
+        exists (select 1 from public.account a where a.id = account_id and a.owner_id = auth.uid())
+        or (after_json->>'user_id')::uuid = auth.uid())));
 -- Clients can never write audit rows: they come only from the server-side triggers below.
 drop policy if exists p_audit_insert on public.audit_log;
 revoke insert, update, delete on public.audit_log from authenticated, anon;

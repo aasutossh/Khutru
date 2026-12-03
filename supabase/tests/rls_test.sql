@@ -81,3 +81,15 @@ update family_member set user_id = 'cccccccc-0000-0000-0000-000000000003' where 
 with u as (update family_member set role = 'member' where user_id = 'bbbbbbbb-0000-0000-0000-000000000002' returning 1) select 'R14 owner A changes role (expect 1)' as t, count(*) from u;
 set request.jwt.claim.sub = 'cccccccc-0000-0000-0000-000000000003';
 select 'R15 C sees A audit (expect 0)' as t, count(*) from audit_log where account_id = '11111111-0000-0000-0000-000000000001';
+-- share-audit privacy: D is a second sharee of A's account; D must not see B's share history
+reset role;
+insert into auth.users values ('dddddddd-0000-0000-0000-000000000004');
+set role authenticated;
+set request.jwt.claim.sub = 'dddddddd-0000-0000-0000-000000000004';
+select 'R16 D joins family' as t, public.join_family('CODE1') is not null as ok;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+insert into account_share(account_id,user_id,role,created_at,updated_at) values ('11111111-0000-0000-0000-000000000001','dddddddd-0000-0000-0000-000000000004','VIEWER',1,1);
+select 'R17 owner A sees all share audit (expect >=2)' as t, count(*) from audit_log where entity = 'account_share';
+set request.jwt.claim.sub = 'dddddddd-0000-0000-0000-000000000004';
+select 'R18 D sees only own share audit (expect 1)' as t, count(*) from audit_log where entity = 'account_share';
+select 'R19 D sees txn audit of shared account (expect >=1)' as t, count(*) from audit_log where entity = 'txn';
