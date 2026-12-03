@@ -16,7 +16,7 @@ enum class AmountLocale { COMMA, DOT }
  * One SMS / notification pattern. All regexes are compiled case-insensitively.
  *
  * Body regex named groups (all optional except amount): amount, direction, balance, account (last digits are kept),
- * ref, merchant, date. A pattern applies to an SMS when [senderRegex] is found in the sender id, and to a
+ * ref, merchant, remarks, date. A pattern applies to an SMS when [senderRegex] is found in the sender id, and to a
  * notification when [packageRegex] is found in the Android package name.
  *
  * Direction comes from [fixedDirection], else from the `direction` group looked up (lower-case) in
@@ -60,6 +60,10 @@ data class ParsedTxn(
     val accountHint: String? = null,
     val ref: String? = null,
     val merchant: String? = null,
+    /** Free-text narration from the bank (e.g. "LoadeSewa/123", "QR PAYMENT-..., SHOP"). */
+    val remarks: String? = null,
+    /** What the remarks suggest (wallet load, ATM, card bill, EMI...), used to propose transfers / loan payments. */
+    val hint: TxnHint? = null,
     /** Epoch millis: date from the message when parseable, else receive time. */
     val occurredAt: Long,
     val confidence: Double,

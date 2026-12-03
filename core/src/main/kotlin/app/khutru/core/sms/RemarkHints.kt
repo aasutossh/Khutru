@@ -1,0 +1,80 @@
+package app.khutru.core.sms
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class HintKind {
+    /** Cash taken from an ATM: a transfer from the bank account to Cash. */
+    ATM_WITHDRAWAL,
+    /** Money sent to a wallet (eSewa, Khalti, IME Pay). A transfer when [TxnHint.reference] is one of the user's wallets. */
+    WALLET_LOAD,
+    /** Bank account paying a credit-card bill; [TxnHint.reference] holds the card's last digits. */
+    CARD_PAYMENT,
+    LOAN_INSTALLMENT,
+    LOAN_INTEREST,
+    /** Interbank / fund transfer (IBFT, CIPS, Fonepay, XFR...). Could be the user's own account or someone else's. */
+    BANK_TRANSFER,
+    QR_PAYMENT,
+    /** A payment whose type is unknown but which carries the user's own note. */
+    PAYMENT,
+}
+
+@Serializable
+data class TxnHint(
+    val kind: HintKind,
+    /** Wallet or bank named in the remarks, e.g. "eSewa", "SIDDHARTHA". */
+    val counterparty: String? = null,
+    /** Wallet id, card last digits, etc. */
+    val reference: String? = null,
+    /** The user's own note typed at payment time, e.g. "taxi dai". */
+    val note: String? = null,
+    /** Merchant name when the remarks carry one (QR payments). */
+    val merchant: String? = null,
+)
+
+/** Reads bank narrations from Nepali banks. Rules are conservative: unknown text gives null. */
+object RemarkHints {
+    private val RE = RegexOption.IGNORE_CASE
+    private val WALLETS = """(eSewa|Khalti|IME\s*Pay|IMEPay)"""
+
+    private val MOS_WALLET = Regex("""^MOS/$WALLETS/([0-9]+)(?:/(.*))?$""", RE)
+    private val LOAD_WALLET = Regex("""Load\s*$WALLETS(?:\s*/\s*([0-9]+))?""", RE)
+    private val CARD_PMT = Regex("""Credit\s*Card\s*(?:PMT|Payment)\s*:?\s*[0-9X*#]*?([0-9]{4})\b""", RE)
+    private val ATM = Regex("""^CWDR\b|\bATM\b""", RE)
+    private val INSTALLMENT = Regex("""Installment\s+Recovery|\bEMI\b""", RE)
+    private val INTEREST = Regex("""Interest\s+Recovery""", RE)
+    private val QR = Regex("""^QR\s*PAYMENT[-\s]*[A-Za-z0-9]*\s*,\s*(.+)$""", RE)
+    private val XFR_FROM = Regex("""\bXFR\s+(?:From|To)\s+([A-Za-z][A-Za-z ]*)""", RE)
+    private val TRANSFER = Regex("""^(?:FPY|IBFT|CIPS|LAW|XFR|FT)\b|:IBFT:|\bFonepay\b""", RE)
+
+    /** User note after an account-number-like prefix: "23496881Gb4G,chamal" -> "chamal". */
+    private val TRAILING_NOTE = Regex("""^[A-Za-z0-9]{8,},\s*(.+)$""")
+
+    fun classify(remarks: String?, merchant: String? = null): TxnHint? {
+        val r = remarks?.trim().orEmpty()
+        val m = merchant?.trim().orEmpty()
+
+        MOS_WALLET.find(r)?.let { g ->
+            return TxnHint(HintKind.WALLET_LOAD, wallet(g.groupValues[1]), g.groupValues[2], g.groupValues[3].trim().ifEmpty { null })
+        }
+        LOAD_WALLET.find(r)?.let { g ->
+            return TxnHint(HintKind.WALLET_LOAD, wallet(g.groupValues[1]), g.groupValues[2].ifEmpty { null })
+        }
+        if (m.isNotEmpty() && Regex("""^$WALLETS$""", RE).matches(m)) return TxnHint(HintKind.WALLET_LOAD, wallet(m))
+        CARD_PMT.find(r)?.let { return TxnHint(HintKind.CARD_PAYMENT, reference = it.groupValues[1]) }
+        if (ATM.containsMatchIn(r)) return TxnHint(HintKind.ATM_WITHDRAWAL)
+        if (INTEREST.containsMatchIn(r)) return TxnHint(HintKind.LOAN_INTEREST)
+        if (INSTALLMENT.containsMatchIn(r)) return TxnHint(HintKind.LOAN_INSTALLMENT)
+        QR.find(r)?.let { return TxnHint(HintKind.QR_PAYMENT, merchant = it.groupValues[1].trim()) }
+        XFR_FROM.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, counterparty = it.groupValues[1].trim()) }
+        if (TRANSFER.containsMatchIn(r)) return TxnHint(HintKind.BANK_TRANSFER)
+        TRAILING_NOTE.find(r)?.let { return TxnHint(HintKind.PAYMENT, note = it.groupValues[1].trim()) }
+        return null
+    }
+
+    private fun wallet(raw: String): String = when (raw.lowercase().replace(" ", "")) {
+        "esewa" -> "eSewa"
+        "khalti" -> "Khalti"
+        else -> "IME Pay"
+    }
+}

@@ -15,7 +15,7 @@ object DateParser {
     private fun fmt(p: String): DateTimeFormatter =
         DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(p).toFormatter(Locale.ENGLISH)
 
-    private val dateTime = listOf("dd/MM/yyyy HH:mm:ss", "dd-MMM-yyyy HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "dd-MM-yyyy HH:mm:ss", "dd/MM/yyyy HH:mm")
+    private val dateTime = listOf("dd/MM/yyyy HH:mm:ss", "dd-MMM-yyyy HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "dd-MM-yyyy HH:mm:ss", "dd/MM/yyyy HH:mm", "ddMMMyy HH:mm:ss")
         .map(::fmt)
     private val dateOnly = listOf("dd/MM/yyyy", "dd/MM/yy", "dd-MMM-yyyy", "dd-MMM-yy", "yyyy-MM-dd", "dd-MM-yyyy", "dd-MM-yy")
         .map(::fmt)

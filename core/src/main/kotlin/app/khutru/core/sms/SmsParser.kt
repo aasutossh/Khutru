@@ -63,6 +63,8 @@ class SmsParser(patterns: List<SmsPattern> = PatternLoader.load()) {
             try { groups[name]?.value?.trim()?.takeIf { it.isNotEmpty() } } catch (e: IllegalArgumentException) { null }
 
         val p = c.p
+        val remarks = group("remarks")?.let(::clean)
+        val hint = RemarkHints.classify(remarks, group("merchant"))
         val amount = group("amount")?.let { AmountParser.parseMinor(it, p.amountLocale) } ?: return null
         val direction = p.fixedDirection
             ?: group("direction")?.lowercase()?.let { w ->
@@ -77,7 +79,9 @@ class SmsParser(patterns: List<SmsPattern> = PatternLoader.load()) {
             balanceMinor = group("balance")?.let { AmountParser.parseMinor(it, p.amountLocale) },
             accountHint = group("account")?.let(::accountTail),
             ref = group("ref"),
-            merchant = group("merchant")?.trimEnd('.', ',', ' ')?.takeIf { it.isNotEmpty() },
+            merchant = (group("merchant")?.let(::cleanMerchant) ?: hint?.merchant)?.takeIf { it.isNotEmpty() },
+            remarks = remarks,
+            hint = hint,
             occurredAt = group("date")?.let { DateParser.parse(it, receivedAt) } ?: receivedAt,
             confidence = if (p.verified) 0.95 else 0.75,
             patternId = p.id,
@@ -146,13 +150,25 @@ class SmsParser(patterns: List<SmsPattern> = PatternLoader.load()) {
             RE,
         )
 
+        /** Bill/EMI reminders mention amounts but are not transactions. */
+        private val REMINDER = Regex(
+            """falling\s+due|maintain\s+sufficient\s+balance|(?:total|min(?:imum)?)\s+amt\s+due|amount\s+due\s+on|remaining\s+card\s+balance""",
+            RE,
+        )
+
+        private fun clean(s: String): String = s.replace(Regex("""\s+"""), " ").trim().trimEnd('.', ',', ' ', '-')
+
+        /** Collapses padding and drops a trailing ",NP" country code from card-terminal names. */
+        private fun cleanMerchant(s: String): String = clean(s).replace(Regex(""",\s*NP$""", RegexOption.IGNORE_CASE), "").trim()
+
         /** True for OTP / promotional messages. The standard "Never share password/OTP" footer is ignored. */
         private val PHONE = Regex("""^\+?[0-9][0-9 -]{5,}$""")
 
         /** True for numeric senders (ordinary phone numbers), which are trivially spoofable. */
         fun isPhoneNumber(sender: String): Boolean = PHONE.matches(sender.trim())
 
-        fun isNoise(body: String): Boolean = NOISE.containsMatchIn(SHARE_WARNING.replace(body, " "))
+        fun isNoise(body: String): Boolean =
+            REMINDER.containsMatchIn(body) || NOISE.containsMatchIn(SHARE_WARNING.replace(body, " "))
 
         /** Last up-to-4 digits of the last digit run: "091##04118" -> "4118", "###439" -> "439". */
         fun accountTail(raw: String): String? =

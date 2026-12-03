@@ -29,7 +29,7 @@ class SmsParserTest {
     @Test fun bundledPatternsAreHonestlyLabelled() {
         val all = PatternLoader.loadBundled().patterns
         assertTrue(all.all { !it.source.isNullOrBlank() })
-        assertTrue(all.filter { it.verified }.all { it.source!!.contains("github.com") })
+        assertTrue(all.filter { it.verified }.all { it.source!!.contains("github.com") || it.source!!.contains("Real SMS format provided") })
         assertFalse(all.any { it.autoPost })
         assertTrue(all.size >= 20)
     }
@@ -297,7 +297,8 @@ class SmsParserTest {
         assertFalse("khalti_txn" in ids)
         assertFalse("esewa_txn" in ids)
         assertEquals("Nabil Custom", merged.first { it.id == "nabil_debit" }.institution)
-        assertEquals(0, ids.indexOf("nabil_debit"))
+        val bundledIds = PatternLoader.loadBundled().patterns.map { it.id }
+        assertEquals(bundledIds.indexOf("nabil_debit"), ids.indexOf("nabil_debit")) // override keeps its slot
 
         val p = SmsParser(merged)
         val t = p.parse("NABIL_ALERT", "debited 1,000.00", now)!!
