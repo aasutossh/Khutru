@@ -1,5 +1,7 @@
 package app.khutru
 
+import app.khutru.capture.CaptureRepository
+
 import android.app.Application
 import app.khutru.data.AccountRepository
 import app.khutru.data.CategoryRepository
@@ -32,4 +34,5 @@ class AppContainer(app: Application) {
     val accounts = AccountRepository(db, session)
     val categories = CategoryRepository(db, session, settings)
     val txns = TxnRepository(db, session)
+    val capture = CaptureRepository(db)
 }

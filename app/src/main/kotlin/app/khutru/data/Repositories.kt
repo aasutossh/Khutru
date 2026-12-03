@@ -94,6 +94,9 @@ data class TxnDraft(
     val status: TxnStatus = TxnStatus.POSTED,
     val tagIds: List<String> = emptyList(),
     val lines: List<LineDraft> = emptyList(),
+    /** Where a NEW entry came from; ignored when editing (the original source is kept). */
+    val source: app.khutru.data.db.TxnSource = app.khutru.data.db.TxnSource.MANUAL,
+    val sourceRef: String? = null,
 )
 
 class TxnValidationException(message: String) : IllegalArgumentException(message)
@@ -121,8 +124,8 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
             amount = draft.amount, toAmount = draft.toAmount, date = draft.date, title = draft.title.trim(),
             payeeId = draft.payeeId, note = draft.note?.trim()?.ifEmpty { null }, status = draft.status,
             cleared = existing?.txn?.cleared ?: false, recurringId = existing?.txn?.recurringId,
-            loanId = existing?.txn?.loanId, source = existing?.txn?.source ?: app.khutru.data.db.TxnSource.MANUAL,
-            sourceRef = existing?.txn?.sourceRef, fxRateToHome = existing?.txn?.fxRateToHome,
+            loanId = existing?.txn?.loanId, source = existing?.txn?.source ?: draft.source,
+            sourceRef = existing?.txn?.sourceRef ?: draft.sourceRef, fxRateToHome = existing?.txn?.fxRateToHome,
             createdAt = existing?.txn?.createdAt ?: t, updatedAt = t,
             createdBy = existing?.txn?.createdBy ?: user, updatedBy = user,
         )

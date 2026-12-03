@@ -1,0 +1,222 @@
+package app.khutru.ui.capture
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.khutru.AppContainer
+import app.khutru.capture.CaptureRepository
+import app.khutru.capture.InboxEntry
+import app.khutru.core.money.Currencies
+import app.khutru.core.sms.Direction
+import app.khutru.core.sms.HintKind
+import app.khutru.data.db.AccountEntity
+import app.khutru.ui.components.EmptyState
+import app.khutru.ui.components.LocalDisplay
+import app.khutru.ui.components.MoneyColors
+import app.khutru.ui.container
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+
+data class InboxRow(val entry: InboxEntry, val account: AccountEntity?)
+
+class InboxViewModel(private val c: AppContainer) : ViewModel() {
+    val rows: StateFlow<List<InboxRow>> = combine(c.capture.inbox, c.accounts.accounts) { items, accs ->
+        items.mapNotNull { i -> c.capture.decode(i)?.let { p -> InboxRow(InboxEntry(i, p), CaptureRepository.matchAccount(p, accs)) } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun dismiss(id: String) = viewModelScope.launch { c.capture.dismiss(id) }
+    suspend fun backfill(context: android.content.Context) = c.capture.backfill(context)
+
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { InboxViewModel(container()) } }
+    }
+}
+
+private val SMS_PERMISSIONS = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, vm: InboxViewModel = viewModel(factory = InboxViewModel.Factory)) {
+    val context = LocalContext.current
+    val rows by vm.rows.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    fun granted() = SMS_PERMISSIONS.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+    var hasPermission by remember { mutableStateOf(granted()) }
+    var blocked by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    // Re-check when returning from system settings.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) hasPermission = granted() }
+        lifecycle.addObserver(obs); onDispose { lifecycle.removeObserver(obs) }
+    }
+
+    fun runBackfill() = scope.launch {
+        status = "Reading last 30 days…"
+        val n = vm.backfill(context)
+        status = if (n == 0) "No new bank messages found." else "Found $n bank messages."
+    }
+
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        hasPermission = result.values.all { it }
+        if (hasPermission) runBackfill()
+        else {
+            // No dialog shown and still denied: Android blocked it (restricted setting for sideloaded apps) or "don't ask again".
+            val activity = context as? Activity
+            blocked = activity != null && SMS_PERMISSIONS.none { activity.shouldShowRequestPermissionRationale(it) }
+        }
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            title = { Text("SMS inbox") },
+            actions = { if (hasPermission) TextButton(onClick = { runBackfill() }) { Text("Scan") } },
+        )
+    }) { inner ->
+        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!hasPermission) item {
+                PermissionCard(blocked = blocked, onAllow = { launcher.launch(SMS_PERMISSIONS) }, onOpenSettings = {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                })
+            }
+            status?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            if (hasPermission && rows.isEmpty()) item {
+                EmptyState(Icons.Filled.Inbox, "All caught up", "New bank SMS appear here for you to check and add.")
+            }
+            items(rows, key = { it.entry.item.id }) { r -> InboxCard(r, onReview = { onReview(r.entry.item.id) }, onDismiss = { vm.dismiss(r.entry.item.id) }) }
+        }
+    }
+}
+
+@Composable
+private fun PermissionCard(blocked: Boolean, onAllow: () -> Unit, onOpenSettings: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row { Icon(Icons.Filled.Sms, null); Spacer(Modifier.width(8.dp)); Text("Read bank SMS", fontWeight = FontWeight.Bold) }
+            Text("Khutru reads bank and wallet SMS on this phone to suggest entries. Messages stay on the phone; " +
+                "only bank transaction messages are kept, and nothing is added until you review it.")
+            if (!blocked) Button(onClick = onAllow) { Text("Allow SMS access") }
+            else {
+                Text("Android blocked the permission. Because Khutru is installed from an APK, allow it once:", fontWeight = FontWeight.SemiBold)
+                val steps = buildList {
+                    add("1. Tap Open app settings below.")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add("2. Tap ⋮ (top right) → Allow restricted settings, and confirm.")
+                    add("${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 3 else 2}. Permissions → SMS → Allow.")
+                    add("Then come back here.")
+                }
+                steps.forEach { Text(it) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onOpenSettings) { Text("Open app settings") }
+                    OutlinedButton(onClick = onAllow) { Text("Try again") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit) {
+    val d = LocalDisplay.current
+    val p = r.entry.parsed
+    val ccy = r.account?.currency?.let { Currencies.find(it) } ?: Currencies.NPR
+    val debit = p.direction == Direction.DEBIT
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row {
+                Column(Modifier.weight(1f)) {
+                    Text(p.merchant ?: p.hint?.note ?: p.remarks ?: p.institution, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        (r.account?.name ?: "${p.institution} ${p.accountHint?.let { "••$it" } ?: ""} (no account matched)") +
+                            " · " + d.shortDate(Instant.ofEpochMilli(p.occurredAt).atZone(ZoneId.systemDefault()).toLocalDate()),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text((if (debit) "−" else "+") + d.money(p.amountMinor, ccy), style = MaterialTheme.typography.titleMedium,
+                    color = if (debit) MoneyColors.expense() else MoneyColors.income(), fontWeight = FontWeight.SemiBold)
+            }
+            p.hint?.let { h -> AssistChip(onClick = onReview, label = { Text(hintLabel(h.kind, h.counterparty)) }) }
+            Text(r.entry.item.raw, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onReview) { Text("Review & add") }
+                TextButton(onClick = onDismiss) { Text("Dismiss") }
+            }
+        }
+    }
+}
+
+private fun hintLabel(k: HintKind, counterparty: String?): String = when (k) {
+    HintKind.ATM_WITHDRAWAL -> "ATM cash withdrawal"
+    HintKind.WALLET_LOAD -> "Sent to ${counterparty ?: "wallet"}"
+    HintKind.CARD_PAYMENT -> "Credit card bill payment"
+    HintKind.LOAN_INSTALLMENT -> "Loan EMI"
+    HintKind.LOAN_INTEREST -> "Loan interest"
+    HintKind.BANK_TRANSFER -> "Bank transfer" + (counterparty?.let { " · $it" } ?: "")
+    HintKind.QR_PAYMENT -> "QR payment"
+    HintKind.PAYMENT -> "Payment"
+}

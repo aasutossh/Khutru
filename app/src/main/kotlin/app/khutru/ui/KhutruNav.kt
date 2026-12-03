@@ -25,6 +25,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.khutru.ui.accounts.AccountDetailScreen
 import app.khutru.ui.accounts.EditAccountScreen
+import app.khutru.ui.capture.InboxScreen
 import app.khutru.ui.home.HomeScreen
 import app.khutru.ui.more.MoreScreen
 import app.khutru.ui.reports.ReportsScreen
@@ -38,13 +39,14 @@ object Routes {
     const val ACTIVITY = "activity"
     const val REPORTS = "reports"
     const val MORE = "more"
-    const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}"
+    const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}&inboxId={inboxId}"
+    const val INBOX = "inbox"
     const val EDIT_ACCOUNT = "account/edit?id={id}"
     const val ACCOUNT = "account/{id}"
     const val APPEARANCE = "settings/appearance"
 
-    fun editTxn(id: String? = null, accountId: String? = null) =
-        "txn/edit?" + listOfNotNull(id?.let { "id=$it" }, accountId?.let { "accountId=$it" }).joinToString("&")
+    fun editTxn(id: String? = null, accountId: String? = null, inboxId: String? = null) =
+        "txn/edit?" + listOfNotNull(id?.let { "id=$it" }, accountId?.let { "accountId=$it" }, inboxId?.let { "inboxId=$it" }).joinToString("&")
     fun editAccount(id: String? = null) = "account/edit" + (id?.let { "?id=$it" } ?: "")
     fun account(id: String) = "account/$id"
 }
@@ -107,6 +109,7 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
                 arguments = listOf(
                     navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("accountId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("inboxId") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { EditTxnScreen(onDone = { nav.popBackStack() }) }
             composable(Routes.EDIT_ACCOUNT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
@@ -118,6 +121,9 @@ fun KhutruNav(onTogglePrivacy: () -> Unit, nav: NavHostController = rememberNavC
                     onEdit = { nav.navigate(Routes.editAccount(it)) },
                     onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
                 )
+            }
+            composable(Routes.INBOX) {
+                InboxScreen(onBack = { nav.popBackStack() }, onReview = { nav.navigate(Routes.editTxn(inboxId = it)) })
             }
             composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
         }

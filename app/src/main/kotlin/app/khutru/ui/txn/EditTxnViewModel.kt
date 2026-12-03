@@ -8,6 +8,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.khutru.AppContainer
+import app.khutru.capture.CaptureRepository
+import app.khutru.core.sms.Direction
+import app.khutru.core.sms.HintKind
 import app.khutru.core.money.AmountExpression
 import app.khutru.core.money.Currencies
 import app.khutru.core.money.Currency
@@ -62,6 +65,7 @@ data class EditTxnUi(
 class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : ViewModel() {
     private val editId: String? = handle.get<String>("id")
     private val presetAccount: String? = handle.get<String>("accountId")
+    private val inboxId: String? = handle.get<String>("inboxId")
     private val zone = ZoneId.systemDefault()
 
     private val _ui = MutableStateFlow(EditTxnUi())
@@ -79,7 +83,11 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             learner = CategoryLearner(c.txns.titleHistory().mapNotNull { h -> h.categoryId?.let { h.title to it } })
             val accs = c.accounts.accounts.first().filter { !it.archived }
             val existing = editId?.let { c.txns.get(it) }
-            if (existing == null) {
+            val fromInbox = if (existing == null) inboxId?.let { prefillFromInbox(it, accs) } else null
+            if (fromInbox != null) {
+                _ui.value = fromInbox
+                setTitle(fromInbox.title)
+            } else if (existing == null) {
                 _ui.update { it.copy(loaded = true, accountId = presetAccount ?: accs.firstOrNull()?.id) }
             } else {
                 val t = existing.txn
@@ -100,6 +108,41 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 )
             }
         }
+    }
+
+    /** Builds the form from a captured SMS: account from its digits, transfer target from the remark hint. */
+    private suspend fun prefillFromInbox(id: String, accs: List<AccountEntity>): EditTxnUi? {
+        val item = c.capture.get(id) ?: return null
+        val p = c.capture.decode(item) ?: return null
+        val account = CaptureRepository.matchAccount(p, accs)
+        val counter = CaptureRepository.matchCounterAccount(p, accs, account?.id)
+        val isCardPaymentIn = p.patternId == "nic_asia_card_payment" || (p.direction == Direction.CREDIT && account?.kind == app.khutru.data.db.AccountKind.CREDIT_CARD && p.hint == null && p.merchant == null)
+        val type = when {
+            p.direction == Direction.DEBIT && counter != null -> TxnType.TRANSFER
+            p.direction == Direction.DEBIT -> TxnType.EXPENSE
+            isCardPaymentIn -> TxnType.TRANSFER
+            else -> TxnType.INCOME
+        }
+        val ccy = account?.currency?.let { Currencies.find(it) } ?: Currencies.NPR
+        val (from, to) = when {
+            type == TxnType.TRANSFER && isCardPaymentIn -> null to account?.id // card is the destination; pick the bank
+            else -> (account?.id ?: accs.firstOrNull()?.id) to counter?.id
+        }
+        val title = p.merchant ?: p.hint?.note ?: when (p.hint?.kind) {
+            HintKind.LOAN_INSTALLMENT -> "Loan EMI"
+            HintKind.LOAN_INTEREST -> "Loan interest"
+            HintKind.ATM_WITHDRAWAL -> "ATM withdrawal"
+            HintKind.CARD_PAYMENT -> "Credit card payment"
+            HintKind.WALLET_LOAD -> "${p.hint?.counterparty ?: "Wallet"} load"
+            else -> ""
+        }
+        return EditTxnUi(
+            loaded = true, isNew = true, type = type,
+            expr = p.amountMinor.toMajorUnits(ccy).stripTrailingZeros().toPlainString(),
+            accountId = from, toAccountId = to, title = title,
+            note = listOfNotNull(p.remarks, p.ref?.let { "Ref $it" }).joinToString(" · "),
+            date = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalDate(),
+        )
     }
 
     fun currencyOf(accountId: String?): Currency =
@@ -158,7 +201,10 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 id = s.id, type = s.type, accountId = account, toAccountId = s.toAccountId.takeIf { s.type == TxnType.TRANSFER },
                 amount = amount, toAmount = toAmount, date = s.date.atTime(time).atZone(zone).toInstant().toEpochMilli(),
                 title = s.title, note = s.note, lines = lines,
+                source = if (inboxId != null) app.khutru.data.db.TxnSource.SMS else app.khutru.data.db.TxnSource.MANUAL,
+                sourceRef = inboxId,
             ))
+            if (inboxId != null && s.isNew) c.capture.markPosted(inboxId, s.id)
             _ui.update { it.copy(saved = true) }
         } catch (e: TxnValidationException) {
             fail(e.message ?: "Cannot save")

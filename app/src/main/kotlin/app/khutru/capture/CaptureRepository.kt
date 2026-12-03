@@ -1,0 +1,119 @@
+package app.khutru.capture
+
+import android.content.Context
+import android.provider.Telephony
+import app.khutru.core.sms.HintKind
+import app.khutru.core.sms.ParsedTxn
+import app.khutru.core.sms.SmsParser
+import app.khutru.data.db.AccountEntity
+import app.khutru.data.db.AccountKind
+import app.khutru.data.db.AccountSubtype
+import app.khutru.data.db.InboxItemEntity
+import app.khutru.data.db.KhutruDatabase
+import app.khutru.data.db.TxnSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+
+/** An inbox row with its decoded parse result. */
+data class InboxEntry(val item: InboxItemEntity, val parsed: ParsedTxn)
+
+/**
+ * Turns bank SMS into review-inbox items. Nothing is posted to the ledger here: the user reviews each item.
+ * Item ids are a hash of sender + body, so the live receiver and the backfill never create the same item twice.
+ */
+class CaptureRepository(private val db: KhutruDatabase) {
+    private val parser by lazy { SmsParser() }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    val inbox = db.inbox().observeNew()
+
+    fun decode(item: InboxItemEntity): ParsedTxn? =
+        item.parsedJson?.let { runCatching { json.decodeFromString(ParsedTxn.serializer(), it) }.getOrNull() }
+
+    /** Returns true when a new inbox item was created. */
+    suspend fun ingestSms(sender: String, body: String, receivedAt: Long): Boolean {
+        val id = "sms:" + sha256("$sender\u0000$body")
+        if (db.inbox().get(id) != null) return false
+        if (db.txns().findBySourceRef(id) != null) return false
+        val parsed = parser.parse(sender, body, receivedAt) ?: return false
+        db.inbox().upsert(
+            InboxItemEntity(id, TxnSource.SMS, sender, body, json.encodeToString(ParsedTxn.serializer(), parsed), receivedAt),
+        )
+        return true
+    }
+
+    /** Reads the phone's SMS inbox (needs READ_SMS) and ingests the last [days] days. Returns items added. */
+    suspend fun backfill(context: Context, days: Int = 30): Int = withContext(Dispatchers.IO) {
+        val since = System.currentTimeMillis() - days * 86_400_000L
+        var added = 0
+        context.contentResolver.query(
+            Telephony.Sms.Inbox.CONTENT_URI,
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+            "${Telephony.Sms.DATE} >= ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} ASC",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val address = c.getString(0) ?: continue
+                val body = c.getString(1) ?: continue
+                if (ingestSms(address, body, c.getLong(2))) added++
+            }
+        }
+        added
+    }
+
+    suspend fun dismiss(id: String) = db.inbox().setStatus(id, "DISMISSED")
+    suspend fun markPosted(id: String, txnId: String) = db.inbox().setStatus(id, "POSTED", txnId)
+    suspend fun get(id: String) = db.inbox().get(id)
+
+    private fun sha256(s: String): String =
+        MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+
+    companion object {
+        /**
+         * The account an SMS belongs to: last digits + bank first, then digits alone, then a single
+         * account at that bank. Card messages prefer credit-card accounts.
+         */
+        fun matchAccount(p: ParsedTxn, accounts: List<AccountEntity>): AccountEntity? {
+            val live = accounts.filter { !it.archived }
+            val isCard = p.patternId?.contains("card") == true
+            val pool = if (isCard) live.filter { it.kind == AccountKind.CREDIT_CARD }.ifEmpty { live } else live
+            val atBank = pool.filter { sameInstitution(it.institution, p.institution) }
+            val hint = p.accountHint
+            if (hint != null) {
+                fun digitsMatch(a: AccountEntity) = a.accountHint?.let { it.endsWith(hint) || hint.endsWith(it) } == true
+                atBank.filter(::digitsMatch).singleOrNull()?.let { return it }
+                pool.filter(::digitsMatch).singleOrNull()?.let { return it }
+            }
+            return atBank.singleOrNull()
+        }
+
+        /** Where a transfer probably goes, from the remark hint. */
+        fun matchCounterAccount(p: ParsedTxn, accounts: List<AccountEntity>, fromId: String?): AccountEntity? {
+            val live = accounts.filter { !it.archived && it.id != fromId }
+            val h = p.hint ?: return null
+            return when (h.kind) {
+                HintKind.ATM_WITHDRAWAL -> live.firstOrNull { it.subtype == AccountSubtype.CASH }
+                HintKind.CARD_PAYMENT -> live.filter { it.kind == AccountKind.CREDIT_CARD }.let { cards ->
+                    cards.firstOrNull { c -> h.reference != null && c.accountHint?.let { h.reference!!.endsWith(it) } == true }
+                        ?: cards.singleOrNull()
+                }
+                HintKind.WALLET_LOAD -> live.filter { it.subtype == AccountSubtype.WALLET && sameInstitution(it.institution, h.counterparty) }
+                    .let { wallets ->
+                        val ref = h.reference
+                        // Only your own wallet makes this a transfer; paying someone's wallet stays an expense.
+                        if (ref != null) wallets.firstOrNull { w -> w.accountHint?.let { ref.endsWith(it) } == true }
+                        else wallets.singleOrNull()
+                    }
+                else -> null
+            }
+        }
+
+        fun sameInstitution(account: String?, parsed: String?): Boolean {
+            if (account.isNullOrBlank() || parsed.isNullOrBlank()) return false
+            val a = account.lowercase(); val b = parsed.lowercase()
+            return a.contains(b) || b.contains(a) ||
+                b.split(' ').firstOrNull { it.length >= 3 }?.let { a.contains(it) } == true
+        }
+    }
+}

@@ -207,6 +207,9 @@ interface InboxDao {
     @Query("SELECT * FROM inbox_item WHERE status = 'NEW' ORDER BY receivedAt DESC") fun observeNew(): Flow<List<InboxItemEntity>>
     @Query("SELECT * FROM inbox_item WHERE receivedAt >= :since") suspend fun since(since: Long): List<InboxItemEntity>
     @Upsert suspend fun upsert(item: InboxItemEntity)
+    @Query("SELECT * FROM inbox_item WHERE id = :id") suspend fun get(id: String): InboxItemEntity?
+    @Query("UPDATE inbox_item SET status = :status, txnId = :txnId WHERE id = :id")
+    suspend fun setStatus(id: String, status: String, txnId: String? = null)
 }
 
 @Dao
