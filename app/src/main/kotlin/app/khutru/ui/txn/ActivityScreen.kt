@@ -149,7 +149,9 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                     }
                 }
                 items(list, key = { it.txn.id }) { t ->
-                    TxnRow(t, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(t.txn.id) }, showDate = false)
+                    androidx.compose.foundation.layout.Box(Modifier.animateItem()) {
+                        TxnRow(t, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(t.txn.id) }, showDate = false)
+                    }
                 }
             }
         }

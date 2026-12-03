@@ -1,5 +1,31 @@
 package app.khutru.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
@@ -115,36 +141,30 @@ fun KhutruNav(
     val route = entry?.destination?.route
     val onTab = tabs.any { it.route == route }
 
-    Scaffold(
-        bottomBar = {
-            if (onTab) NavigationBar {
-                tabs.forEach { t ->
-                    NavigationBarItem(
-                        selected = route == t.route,
-                        onClick = {
-                            nav.navigate(t.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true; restoreState = true
-                            }
-                        },
-                        icon = { Icon(t.icon, null) }, label = { Text(t.label) },
-                    )
-                }
-            }
-        },
-        floatingActionButton = {
-            if (route == Routes.HOME || route == Routes.ACTIVITY) ExtendedFloatingActionButton(
-                onClick = { nav.navigate(Routes.editTxn()) },
-                icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") },
-            )
-        },
-    ) { inner ->
-        // Tab screens keep the padding they had with the bottom bar visible. Otherwise, while a detail screen opens,
-        // the bar disappears, the tab screen's viewport grows and its scroll offset is saved at that size, so on
-        // return the last rows sit under the bar.
-        var tabPadding by remember { mutableStateOf(inner) }
-        if (onTab) tabPadding = inner
-        NavHost(nav, startDestination = Routes.HOME) {
+    // The bottom bar and the Add button float over the screens and slide away on detail screens. Tab screens always
+    // keep room for the bar, so nothing under it changes size (or jumps) when it hides or comes back.
+    Scaffold { inner ->
+        val tabPadding = PaddingValues(top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding() + NavBarHeight)
+        Box(Modifier.fillMaxSize()) {
+        NavHost(
+            nav, startDestination = Routes.HOME,
+            enterTransition = {
+                if (initialState.isTab() && targetState.isTab()) fadeIn(tween(180))
+                else slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 6 } + fadeIn(tween(220))
+            },
+            exitTransition = {
+                if (initialState.isTab() && targetState.isTab()) fadeOut(tween(120))
+                else slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 10 } + fadeOut(tween(200))
+            },
+            popEnterTransition = {
+                if (initialState.isTab() && targetState.isTab()) fadeIn(tween(180))
+                else slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 10 } + fadeIn(tween(220))
+            },
+            popExitTransition = {
+                if (initialState.isTab() && targetState.isTab()) fadeOut(tween(120))
+                else slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 6 } + fadeOut(tween(180))
+            },
+        ) {
             composable(Routes.HOME) {
                 HomeScreen(
                     onAddAccount = { nav.navigate(Routes.editAccount()) },
@@ -213,6 +233,45 @@ fun KhutruNav(
             composable(Routes.CATEGORIES) { CategoriesScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.CASHEW) { CashewImportScreen(onBack = { nav.popBackStack() }) }
         }
+        AnimatedVisibility(
+            visible = onTab, modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it },
+            exit = slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it },
+        ) {
+            Surface(color = NavigationBarDefaults.containerColor, tonalElevation = NavigationBarDefaults.Elevation) {
+                Column {
+                    NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0),
+                        modifier = Modifier.height(NavBarHeight)) {
+                        tabs.forEach { t ->
+                            NavigationBarItem(
+                                selected = route == t.route,
+                                onClick = {
+                                    nav.navigate(t.route) {
+                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true; restoreState = true
+                                    }
+                                },
+                                icon = { Icon(t.icon, null) }, label = { Text(t.label) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(inner.calculateBottomPadding()))
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = route == Routes.HOME || route == Routes.ACTIVITY,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = inner.calculateBottomPadding() + NavBarHeight + 16.dp),
+            enter = scaleIn(tween(200)) + fadeIn(tween(200)), exit = scaleOut(tween(150)) + fadeOut(tween(150)),
+        ) {
+            ExtendedFloatingActionButton(
+                onClick = { nav.navigate(Routes.editTxn()) },
+                icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") },
+            )
+        }
+        }
     }
 }
 
+private val NavBarHeight = 80.dp
+private fun NavBackStackEntry.isTab() = tabs.any { it.route == destination.route }

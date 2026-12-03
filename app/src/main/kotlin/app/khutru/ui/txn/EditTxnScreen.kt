@@ -1,5 +1,15 @@
 package app.khutru.ui.txn
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -69,7 +79,9 @@ import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.components.colorOf
 
-private enum class AmountTarget { MAIN, RECEIVED }
+/** What the calculator keypad types into: the main amount, the received amount, or a split line (by line id). */
+private const val MAIN = "main"
+private const val RECEIVED = "received"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -78,7 +90,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
-    var keypadFor by rememberSaveable { mutableStateOf<AmountTarget?>(AmountTarget.MAIN) }
+    var keypadFor by rememberSaveable { mutableStateOf<String?>(MAIN) }
     var pickCategoryFor by remember { mutableStateOf<String?>(null) } // "main" or split line id
     var showDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -108,7 +120,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
         },
     ) { inner ->
         Column(Modifier.fillMaxSize().padding(inner).imePadding()) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).animateContentSize(tween(200)),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
                 if (s.type != TxnType.ADJUSTMENT) {
@@ -125,15 +137,15 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 AmountDisplay(
                     label = if (crossCurrency) "Sent (${ccy.code})" else ccy.code,
                     expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
-                    color = typeColor, focused = keypadFor == AmountTarget.MAIN,
-                    onClick = { keypadFor = AmountTarget.MAIN },
+                    color = typeColor, focused = keypadFor == MAIN,
+                    onClick = { keypadFor = MAIN },
                 )
                 if (crossCurrency) {
                     AmountDisplay(
                         label = "Received (${toCcy.code})", expr = s.toExpr,
                         preview = vm.evalMinor(s.toExpr, toCcy)?.let { d.money(it, toCcy) },
-                        color = typeColor, focused = keypadFor == AmountTarget.RECEIVED,
-                        onClick = { keypadFor = AmountTarget.RECEIVED },
+                        color = typeColor, focused = keypadFor == RECEIVED,
+                        onClick = { keypadFor = RECEIVED },
                     )
                 }
 
@@ -154,7 +166,9 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                         }
                         CategoryField(catById[s.categoryId], catById) { pickCategoryFor = "main"; keypadFor = null }
                     } else {
-                        SplitEditor(s, vm, catById, ccy) { lineId -> pickCategoryFor = lineId; keypadFor = null }
+                        SplitEditor(s, vm, catById, ccy, typeColor, keypadFor, onFocusLine = { keypadFor = it },
+                            onRemoveLine = { id -> if (keypadFor == id) keypadFor = null; vm.removeLine(id) },
+                        ) { lineId -> pickCategoryFor = lineId; keypadFor = null }
                     }
                 }
 
@@ -187,14 +201,24 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 Spacer(Modifier.height(8.dp))
             }
 
-            keypadFor?.let { target ->
+            // Keep the last target while the keypad slides away, so it does not blank out mid-animation.
+            var lastTarget by remember { mutableStateOf(keypadFor ?: MAIN) }
+            keypadFor?.let { lastTarget = it }
+            AnimatedVisibility(
+                visible = keypadFor != null,
+                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
+                exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+            ) {
                 Surface(tonalElevation = 3.dp) {
                     CalculatorKeypad(
                         modifier = Modifier.navigationBarsPadding(),
                         onKey = { k ->
-                            val cur = if (target == AmountTarget.MAIN) s.expr else s.toExpr
-                            val next = applyKey(cur, k)
-                            if (target == AmountTarget.MAIN) vm.setExpr(next) else vm.setToExpr(next)
+                            val target = lastTarget
+                            when (target) {
+                                MAIN -> vm.setExpr(applyKey(s.expr, k))
+                                RECEIVED -> vm.setToExpr(applyKey(s.toExpr, k))
+                                else -> s.lines.firstOrNull { it.id == target }?.let { vm.updateLine(it.copy(expr = applyKey(it.expr, k))) }
+                            }
                         },
                         onDone = { keypadFor = null },
                     )
@@ -279,6 +303,7 @@ internal fun CategoryField(cat: CategoryEntity?, all: Map<String, CategoryEntity
 @Composable
 private fun SplitEditor(
     s: EditTxnUi, vm: EditTxnViewModel, cats: Map<String, CategoryEntity>, ccy: app.khutru.core.money.Currency,
+    amountColor: androidx.compose.ui.graphics.Color, focused: String?, onFocusLine: (String) -> Unit, onRemoveLine: (String) -> Unit,
     onPickCategory: (String) -> Unit,
 ) {
     val d = LocalDisplay.current
@@ -288,24 +313,43 @@ private fun SplitEditor(
         Label("Split into items", Modifier.weight(1f))
         TextButton(onClick = vm::toggleSplit) { Text("Unsplit") }
     }
-    s.lines.forEach { l ->
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val cat = l.categoryId?.let { cats[it] }
-            AssistChip(onClick = { onPickCategory(l.id) }, label = { Text(cat?.name ?: "Category", maxLines = 1) },
-                leadingIcon = { Icon(KIcons.of(cat?.icon), null, Modifier.size(18.dp)) }, modifier = Modifier.weight(1f))
-            OutlinedTextField(
-                value = l.expr, onValueChange = { vm.updateLine(l.copy(expr = it)) }, singleLine = true,
-                modifier = Modifier.width(130.dp), placeholder = { Text("0") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            )
-            IconButton(onClick = { vm.removeLine(l.id) }, enabled = s.lines.size > 2) { Icon(Icons.Filled.Close, "Remove") }
+    s.lines.forEachIndexed { i, l ->
+        val cat = l.categoryId?.let { cats[it] }
+        val parent = cat?.parentId?.let { cats[it] }
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable { onPickCategory(l.id) }.padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(KIcons.of(cat?.icon), colorOf(cat?.color ?: parent?.color, MaterialTheme.colorScheme.outline), size = 32.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(cat?.name ?: "Item ${i + 1}: choose category", style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, color = if (cat == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                        parent?.let { Text(it.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+                // Amount: tap to type it on the calculator keypad.
+                val isFocused = focused == l.id
+                Surface(onClick = { onFocusLine(l.id) }, shape = MaterialTheme.shapes.small,
+                    color = if (isFocused) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent,
+                    border = if (isFocused) androidx.compose.foundation.BorderStroke(1.dp, amountColor) else null,
+                    modifier = Modifier.widthIn(min = 88.dp)) {
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.End) {
+                        Text(l.expr.ifEmpty { "0" }, style = MaterialTheme.typography.titleMedium, color = amountColor, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        if (l.expr.any { it in "+-×÷*/%()" }) vm.lineMinor(l)?.let {
+                            Text("= " + d.money(it, ccy), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                IconButton(onClick = { onRemoveLine(l.id) }, enabled = s.lines.size > 2) { Icon(Icons.Filled.Close, "Remove item") }
+            }
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = vm::addLine) { Text("+ Add item") }
+        TextButton(onClick = { vm.addLine(); vm.ui.value.lines.lastOrNull()?.let { onFocusLine(it.id) } }) { Text("+ Add item") }
         Spacer(Modifier.weight(1f))
         val left = total - allocated
-        Text(if (left == 0L) "Balanced" else "Left: " + d.money(left, ccy),
+        Text(if (left == 0L) "Balanced" else (if (left > 0) "Left: " else "Over: ") + d.money(kotlin.math.abs(left), ccy),
             color = if (left == 0L) MoneyColors.income() else MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.labelLarge)
     }

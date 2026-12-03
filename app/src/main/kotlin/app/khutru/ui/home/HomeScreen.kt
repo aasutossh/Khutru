@@ -95,12 +95,12 @@ fun HomeScreen(
             if (state.due.isNotEmpty()) {
                 item { SectionHeader("Due (${state.due.size})") }
                 items(state.due, key = { "due-" + it.txn.id }) { t ->
-                    DueRow(
+                    androidx.compose.foundation.layout.Box(Modifier.animateItem()) { DueRow(
                         title = t.txn.title.ifBlank { "Recurring" },
                         subtitle = d.date(t.txn.date),
                         amount = { AmountText(t.txn.amount, t.txn.type, d.currency(state.accountCurrency[t.txn.accountId])) },
                         onPost = { vm.post(t.txn.id) }, onSkip = { vm.skip(t.txn.id) }, onOpen = { onOpenTxn(t.txn.id) },
-                    )
+                    ) }
                 }
             }
 
@@ -158,7 +158,9 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             items(state.recent, key = { it.txn.id }) { t ->
-                TxnRow(t, state.categories, state.accountNames, state.accountCurrency, onClick = { onOpenTxn(t.txn.id) })
+                androidx.compose.foundation.layout.Box(Modifier.animateItem()) {
+                    TxnRow(t, state.categories, state.accountNames, state.accountCurrency, onClick = { onOpenTxn(t.txn.id) })
+                }
             }
         }
     }

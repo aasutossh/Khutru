@@ -82,8 +82,12 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private var learner = CategoryLearner()
 
     init {
+        // The suggester loads separately: the form shows at once and suggestions start when it is ready.
         viewModelScope.launch {
-            learner = CategoryLearner(c.txns.titleHistory().mapNotNull { h -> h.categoryId?.let { h.title to it } })
+            learner = c.txns.learner()
+            _ui.value.title.takeIf { it.isNotBlank() && _ui.value.isNew }?.let(::setTitle)
+        }
+        viewModelScope.launch {
             val accs = c.accounts.accounts.first().filter { !it.archived }
             val existing = editId?.let { c.txns.get(it) }
             val fromInbox = if (existing == null) inboxId?.let { prefillFromInbox(it, accs) } else null

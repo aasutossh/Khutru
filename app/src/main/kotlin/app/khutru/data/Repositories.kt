@@ -218,6 +218,18 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
 
     suspend fun titleHistory() = db.txns().titleHistory()
 
+    @Volatile private var learnerCache: Pair<Long, app.khutru.core.rules.CategoryLearner>? = null
+
+    /**
+     * Title → category suggester from past entries. Built off the main thread and reused for a minute, so opening the
+     * entry editor does not wait on it; a just-saved entry is learned directly by the editor.
+     */
+    suspend fun learner(): app.khutru.core.rules.CategoryLearner = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        learnerCache?.takeIf { System.currentTimeMillis() - it.first < 60_000 }?.second
+            ?: app.khutru.core.rules.CategoryLearner(titleHistory().mapNotNull { h -> h.categoryId?.let { h.title to it } })
+                .also { learnerCache = System.currentTimeMillis() to it }
+    }
+
     private fun validate(d: TxnDraft) {
         when (d.type) {
             TxnType.ADJUSTMENT -> if (d.amount == 0L) throw TxnValidationException("Adjustment amount cannot be zero")

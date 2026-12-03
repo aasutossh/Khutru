@@ -162,7 +162,11 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, vm: InboxViewMod
             if (hasPermission && rows.isEmpty()) item {
                 EmptyState(Icons.Filled.Inbox, "All caught up", "New bank SMS appear here for you to check and add.")
             }
-            items(rows, key = { it.entry.item.id }) { r -> InboxCard(r, onReview = { onReview(r.entry.item.id) }, onDismiss = { vm.dismiss(r.entry.item.id) }) }
+            items(rows, key = { it.entry.item.id }) { r ->
+                androidx.compose.foundation.layout.Box(Modifier.animateItem()) {
+                    InboxCard(r, onReview = { onReview(r.entry.item.id) }, onDismiss = { vm.dismiss(r.entry.item.id) })
+                }
+            }
         }
     }
 }
