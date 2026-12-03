@@ -168,4 +168,15 @@ class UserBankSmsTest {
         assertEquals("eSewa", e.hint?.counterparty)
         assertEquals("vada", e.hint?.note)
     }
+
+    // ---- real sender ids as shown on the user's phone ----
+
+    @Test fun realSenderIdsMatchTheirBank() {
+        val cases = listOf(
+            Triple("NICA_ALERT", "Your 001###12345 has been Debited by NPR 550.00 on 29/11/2026 16:02:16, Remarks: CIPS/1/2/3.", "nic_asia_account"),
+            Triple("NIMB", "AC#099XX1234 Dr by NPR 2685 on 03Dec26 08:36:29 - Installment Recovery", "nimb_account"),
+            Triple("GBIME_ALERT", "Dear user, Your account ##1234 is debited by NPR 8000 on 2026-11-21 14:10:08 by from:ATM/Gibl Putalisadak Atm Ncr", "global_ime_account"),
+        )
+        for ((sender, body, id) in cases) assertEquals(id, parser.parse(sender, body, now)?.patternId, sender)
+    }
 }

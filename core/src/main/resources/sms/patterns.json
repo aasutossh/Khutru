@@ -47,7 +47,7 @@
       "id": "global_ime_account",
       "institution": "Global IME Bank",
       "kind": "BANK",
-      "senderRegex": "gibl|global",
+      "senderRegex": "gibl|gbime|global",
       "bodyRegex": "Your\\s+account\\s+(?<account>[0-9X*#]+)\\s+is\\s+(?<direction>debited|credited)\\s+by\\s+NPR\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+on\\s+(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}\\s+[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\\s+by\\s+(?<remarks>[^\\n]*?))?\\s*$",
       "verified": true,
       "source": "Real SMS format provided by a user of this project (Nov/Dec 2026); names, account digits and phone numbers replaced in tests"
@@ -56,7 +56,7 @@
       "id": "global_ime_wallet_payment",
       "institution": "Global IME Bank",
       "kind": "BANK",
-      "senderRegex": "gibl|global",
+      "senderRegex": "gibl|gbime|global",
       "bodyRegex": "Payment\\s+successful\\s+to\\s+(?<merchant>.+?)\\s+with\\s+amount\\s+(?:NPR\\s*)?(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+and\\s+remarks\\s+(?<remarks>[^\\n]*?)\\s*\\n\\s*From\\s+a/c\\s*:\\s*(?<account>[0-9X*#]+)(?:\\s*\\n\\s*Txn\\s+ID\\s*:\\s*(?<ref>[A-Za-z0-9]+))?",
       "fixedDirection": "DEBIT",
       "verified": true,
@@ -149,7 +149,7 @@
       "id": "global_ime",
       "institution": "Global IME Bank",
       "kind": "BANK",
-      "senderRegex": "gibl|global",
+      "senderRegex": "gibl|gbime|global",
       "bodyRegex": "(?:Your\\s+)?A/?C\\s*(?<account>[X*#0-9]+)\\s+(?:has\\s+been\\s+)?(?<direction>debited|credited|withdrawn|deposited)\\s+(?:with|by)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+on\\s+(?<date>[0-9]{2}[/-][0-9A-Za-z]{2,3}[/-][0-9]{2,4}))?(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
       "verified": false,
       "source": "Plausible guess, no real sample found"
