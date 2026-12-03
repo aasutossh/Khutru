@@ -26,6 +26,8 @@ fun now(): Long = System.currentTimeMillis()
 class Session(private val settings: SettingsRepository) {
     @Volatile private var cached: String? = null
     suspend fun userId(): String = cached ?: settings.localUserId().also { cached = it }
+    /** Switches to the signed-in server user id. */
+    suspend fun adopt(id: String) { settings.setLocalUserId(id); cached = id }
 }
 
 class AccountRepository(private val db: KhutruDatabase, private val session: Session) {

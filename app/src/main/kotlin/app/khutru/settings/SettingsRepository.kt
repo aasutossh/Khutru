@@ -59,6 +59,7 @@ class SettingsRepository(private val context: Context) {
         val appLock = booleanPreferencesKey("app_lock")
         val secure = booleanPreferencesKey("hide_in_recents")
         val salary = stringPreferencesKey("salary_profile")
+        val sync = stringPreferencesKey("sync_state")
     }
 
     val appearance: Flow<AppearanceSettings> = context.dataStore.data.map { p ->
@@ -99,6 +100,13 @@ class SettingsRepository(private val context: Context) {
     /** Salary profile as JSON (see app.khutru.data.SalaryProfile); null until set up. */
     val salaryJson: Flow<String?> = context.dataStore.data.map { it[Keys.salary] }
     suspend fun setSalaryJson(json: String) = context.dataStore.edit { it[Keys.salary] = json }
+
+    /** Sync connection and session as JSON (see app.khutru.sync.SyncState). App data is excluded from Android backup. */
+    val syncJson: Flow<String?> = context.dataStore.data.map { it[Keys.sync] }
+    suspend fun setSyncJson(json: String?) = context.dataStore.edit { if (json == null) it.remove(Keys.sync) else it[Keys.sync] = json }
+
+    /** Replaces the install's local user id (after signing in, the server user id takes over). */
+    suspend fun setLocalUserId(id: String) = context.dataStore.edit { it[Keys.localUserId] = id }
 
     /** Stable id for this install when no server account is signed in. */
     suspend fun localUserId(): String {

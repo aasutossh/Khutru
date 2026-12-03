@@ -88,14 +88,17 @@ class RecurringRepository(private val db: KhutruDatabase, private val session: S
             val horizon = today.plusDays(r.remindDaysBefore.coerceIn(0, 60).toLong())
             val dates = dueDates(ruleOf(r), r.generatedThrough?.toLocalDate(), today, r.remindDaysBefore)
             for (date in dates) {
-                val id = "rec-${r.id}-$date"
+                // Deterministic UUID: the same rule and date give the same id on every device, so synced copies merge.
+                val id = java.util.UUID.nameUUIDFromBytes("rec-${r.id}-$date".toByteArray()).toString()
                 if (txns.get(id) != null) continue
                 try {
                     txns.save(TxnDraft(
                         id = id, type = t.type, accountId = t.accountId, toAccountId = t.toAccountId, amount = t.amount,
                         toAmount = t.toAmount, date = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
                         title = t.title.ifBlank { r.name }, note = t.note, status = TxnStatus.DUE,
-                        lines = t.lines.map { LineDraft(it.categoryId, it.amount, it.note) },
+                        lines = t.lines.mapIndexed { i, l ->
+                            LineDraft(l.categoryId, l.amount, l.note, java.util.UUID.nameUUIDFromBytes("$id-line-$i".toByteArray()).toString())
+                        },
                         source = TxnSource.RECURRING, recurringId = r.id,
                     ))
                     created++

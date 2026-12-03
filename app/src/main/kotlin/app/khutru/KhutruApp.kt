@@ -19,6 +19,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.room.InvalidationTracker
+import app.khutru.sync.SyncRepository
+import app.khutru.work.SyncWorker
 
 class KhutruApp : Application() {
     lateinit var container: AppContainer
@@ -32,6 +36,16 @@ class KhutruApp : Application() {
             container.recurring.generateDue()
         }
         DueWorker.schedule(this)
+        SyncWorker.schedule(this)
+        // Local edits schedule a sync shortly after; writes made by sync itself are ignored.
+        container.db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(
+            arrayOf("account", "category", "txn", "txn_line", "budget", "recurring_rule", "loan", "template", "rule", "tag", "payee"),
+        ) {
+            override fun onInvalidated(tables: Set<String>) {
+                if (container.sync.running) return
+                container.appScope.launch { if (container.sync.state.first().signedIn) SyncWorker.soon(this@KhutruApp) }
+            }
+        })
     }
 }
 
@@ -51,4 +65,5 @@ class AppContainer(app: Application) {
     val backup = BackupManager(db)
     val salary = SalaryRepository(db, settings, accounts, txns)
     val cashew = CashewImporter(app, db, accounts, categories, txns, settings, session)
+    val sync = SyncRepository(settings, session, db)
 }

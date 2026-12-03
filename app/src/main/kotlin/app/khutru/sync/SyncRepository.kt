@@ -1,0 +1,126 @@
+package app.khutru.sync
+
+import app.khutru.data.Session
+import app.khutru.data.db.KhutruDatabase
+import app.khutru.settings.SettingsRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+/** Connects to the user's own Supabase project, signs in with an email code and runs sync. */
+class SyncRepository(
+    private val settings: SettingsRepository,
+    private val session: Session,
+    db: KhutruDatabase,
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val engine = SyncEngine(db)
+    private val mutex = Mutex()
+
+    /** True while a sync writes to the database (so those writes do not schedule another sync). */
+    @Volatile var running = false
+        private set
+
+    val state: Flow<SyncState> = settings.syncJson.map { s ->
+        s?.let { runCatching { json.decodeFromString(SyncState.serializer(), it) }.getOrNull() } ?: SyncState()
+    }
+
+    private suspend fun current() = state.first()
+    private suspend fun save(s: SyncState) = settings.setSyncJson(json.encodeToString(SyncState.serializer(), s))
+
+    /** For tests and to swap the HTTP client. */
+    internal var apiFactory: (String, String) -> SupabaseApi = { url, key -> SupabaseApi(url, key) }
+
+    /** Checks the URL and key reach a Supabase project, then stores them. */
+    suspend fun connect(url: String, anonKey: String) = withContext(Dispatchers.IO) {
+        val u = url.trim().trimEnd('/'); val k = anonKey.trim()
+        val api = apiFactory(u, k)
+        val tables = api.schema(k)
+        if ("txn" !in tables || "account" !in tables) throw SyncException("Connected, but the Khutru tables are missing. Run supabase/schema.sql in the SQL editor first.")
+        save(current().copy(url = u, anonKey = k, lastError = null))
+    }
+
+    suspend fun sendCode(email: String) = withContext(Dispatchers.IO) {
+        val s = current()
+        if (!s.configured) throw SyncException("Connect to your Supabase project first")
+        apiFactory(s.url, s.anonKey).sendOtp(email.trim())
+        save(s.copy(email = email.trim(), lastError = null))
+    }
+
+    /** Verifies the emailed code, moves local data to the signed-in user, then runs the first sync. */
+    suspend fun verifyCode(code: String): SyncReport = withContext(Dispatchers.IO) {
+        val s = current()
+        val email = s.email ?: throw SyncException("Send a code first")
+        val auth = apiFactory(s.url, s.anonKey).verifyOtp(email, code)
+        val old = session.userId()
+        if (old != auth.userId) {
+            engine.adoptUser(old, auth.userId)
+            session.adopt(auth.userId)
+        }
+        save(s.copy(userId = auth.userId, email = auth.email ?: email, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
+            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null))
+        syncNow()
+    }
+
+    suspend fun signOut() = withContext(Dispatchers.IO) {
+        val s = current()
+        if (s.configured && s.accessToken != null) apiFactory(s.url, s.anonKey).signOut(s.accessToken)
+        save(s.copy(accessToken = null, refreshToken = null, expiresAt = 0, lastPull = emptyMap()))
+    }
+
+    /** Forgets the project entirely (local data stays). */
+    suspend fun disconnect() { signOut(); settings.setSyncJson(null) }
+
+    /** A valid access token, refreshing it when it is about to expire. */
+    suspend fun token(): Pair<SupabaseApi, String> {
+        var s = current()
+        if (!s.signedIn) throw SyncException("Not signed in")
+        val api = apiFactory(s.url, s.anonKey)
+        if (s.accessToken == null || s.expiresAt - System.currentTimeMillis() < 60_000) {
+            val a = try { api.refresh(s.refreshToken!!) } catch (e: SyncException) {
+                if (e.status in 400..499) { save(s.copy(accessToken = null, refreshToken = null, lastError = "Signed out: please sign in again")) }
+                throw e
+            }
+            s = s.copy(accessToken = a.accessToken, refreshToken = a.refreshToken, expiresAt = a.expiresAt)
+            save(s)
+        }
+        return api to s.accessToken!!
+    }
+
+    /** Push local changes, then pull everyone's changes. One run at a time. */
+    suspend fun syncNow(): SyncReport = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            running = true
+            try {
+                val (api, tok) = token()
+                val s = current()
+                val schema = api.schema(tok)
+                val userId = s.userId!!
+                var pulled = 0
+                var cursors = s.lastPull
+                if (cursors.isEmpty()) {
+                    // First sync on this phone: take what the server has before uploading, so a second phone does not
+                    // add a duplicate set of starter categories.
+                    val (n, c) = engine.pull(api, tok, schema, cursors)
+                    pulled += n; cursors = c
+                    if ((c["category"] ?: 0L) > 0L) engine.dropUnsentUnusedCategories()
+                }
+                val pushed = engine.push(api, tok, schema, userId)
+                val (n, c) = engine.pull(api, tok, schema, cursors)
+                pulled += n
+                save(current().copy(lastPull = c, lastSyncAt = System.currentTimeMillis(), lastError = null))
+                SyncReport(pushed, pulled)
+            } catch (e: Exception) {
+                save(current().copy(lastError = e.message ?: e.javaClass.simpleName))
+                throw e
+            } finally {
+                running = false
+            }
+        }
+    }
+}

@@ -56,11 +56,13 @@ dependencies {
     implementation(libs.work.runtime.ktx)
     implementation(libs.datastore.preferences)
     implementation(libs.biometric)
+    implementation(libs.okhttp)
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.material.kolor)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.mockwebserver)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.coroutines.test)
 }

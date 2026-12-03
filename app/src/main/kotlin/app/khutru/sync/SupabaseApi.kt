@@ -1,0 +1,185 @@
+package app.khutru.sync
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+
+/** Connection, session and pull cursors. Stored as JSON in DataStore. */
+@Serializable
+data class SyncState(
+    val url: String = "",
+    val anonKey: String = "",
+    val email: String? = null,
+    val userId: String? = null,
+    val accessToken: String? = null,
+    val refreshToken: String? = null,
+    /** Epoch ms when [accessToken] expires. */
+    val expiresAt: Long = 0,
+    /** Per table: highest server updated_at already pulled. */
+    val lastPull: Map<String, Long> = emptyMap(),
+    val lastSyncAt: Long = 0,
+    val lastError: String? = null,
+) {
+    val configured: Boolean get() = url.isNotBlank() && anonKey.isNotBlank()
+    val signedIn: Boolean get() = refreshToken != null && userId != null
+}
+
+class SyncException(message: String, val status: Int = 0) : Exception(message)
+
+data class AuthSession(val accessToken: String, val refreshToken: String, val expiresAt: Long, val userId: String, val email: String?)
+
+/** Column name → OpenAPI format ("uuid", "bigint", "boolean", "jsonb", "text", ...) for one table. */
+typealias TableColumns = Map<String, String>
+
+/**
+ * Minimal Supabase client: GoTrue email OTP and PostgREST, over IPv4 only (IPv6 is unreliable on many Nepali networks).
+ * The anon key is public by design; row-level security on the server decides what each user can read and write.
+ */
+class SupabaseApi(
+    baseUrl: String,
+    private val anonKey: String,
+    client: OkHttpClient? = null,
+) {
+    private val base = baseUrl.trim().trimEnd('/')
+    private val json = Json { ignoreUnknownKeys = true }
+    private val http = client ?: OkHttpClient.Builder()
+        .dns(Ipv4Dns)
+        .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    init {
+        val u = runCatching { base.toHttpUrl() }.getOrNull() ?: throw SyncException("The project URL is not valid")
+        if (u.scheme != "https" && u.host !in setOf("localhost", "127.0.0.1", "10.0.2.2")) throw SyncException("The project URL must start with https://")
+    }
+
+    private val jsonType = "application/json".toMediaType()
+
+    private fun request(path: String, token: String?): Request.Builder = Request.Builder().url(base + path)
+        .header("apikey", anonKey)
+        .header("Authorization", "Bearer " + (token ?: anonKey))
+
+    private fun call(r: Request): String = http.newCall(r).execute().use { resp ->
+        val body = resp.body.string()
+        if (!resp.isSuccessful) throw SyncException(errorText(resp.code, body), resp.code)
+        body
+    }
+
+    private fun errorText(code: Int, body: String): String {
+        val msg = runCatching {
+            val o = json.parseToJsonElement(body).jsonObject
+            (o["msg"] ?: o["message"] ?: o["error_description"] ?: o["error"])?.jsonPrimitive?.content
+        }.getOrNull()
+        return when (code) {
+            401, 403 -> "Not allowed (${msg ?: code})"
+            429 -> "Too many requests, try again in a minute"
+            else -> msg ?: "Server error $code"
+        }
+    }
+
+    // ---------- auth ----------
+
+    /** Emails a one-time code. New addresses get an account. */
+    fun sendOtp(email: String) {
+        val body = buildJsonObject { put("email", email); put("create_user", true) }.toString()
+        call(request("/auth/v1/otp", null).post(body.toRequestBody(jsonType)).build())
+    }
+
+    fun verifyOtp(email: String, code: String): AuthSession {
+        val body = buildJsonObject { put("type", "email"); put("email", email); put("token", code.trim()) }.toString()
+        return session(call(request("/auth/v1/verify", null).post(body.toRequestBody(jsonType)).build()))
+    }
+
+    fun refresh(refreshToken: String): AuthSession {
+        val body = buildJsonObject { put("refresh_token", refreshToken) }.toString()
+        return session(call(request("/auth/v1/token?grant_type=refresh_token", null).post(body.toRequestBody(jsonType)).build()))
+    }
+
+    fun signOut(accessToken: String) {
+        runCatching { call(request("/auth/v1/logout", accessToken).post("{}".toRequestBody(jsonType)).build()) }
+    }
+
+    private fun session(body: String): AuthSession {
+        val o = json.parseToJsonElement(body).jsonObject
+        val user = o["user"]?.jsonObject ?: throw SyncException("Sign-in failed")
+        val expiresIn = o["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600
+        return AuthSession(
+            accessToken = o["access_token"]!!.jsonPrimitive.content,
+            refreshToken = o["refresh_token"]!!.jsonPrimitive.content,
+            expiresAt = System.currentTimeMillis() + expiresIn * 1000,
+            userId = user["id"]!!.jsonPrimitive.content,
+            email = user["email"]?.jsonPrimitive?.content,
+        )
+    }
+
+    // ---------- PostgREST ----------
+
+    /** Column names and formats per table, from the API's OpenAPI description. */
+    fun schema(token: String): Map<String, TableColumns> {
+        val o = json.parseToJsonElement(call(request("/rest/v1/", token).header("Accept", "application/openapi+json").get().build())).jsonObject
+        val defs = (o["definitions"] ?: o["components"]?.jsonObject?.get("schemas"))?.jsonObject ?: throw SyncException("This is not a Supabase project URL")
+        return defs.mapValues { (_, d) ->
+            d.jsonObject["properties"]?.jsonObject?.mapValues { (_, p) -> p.jsonObject["format"]?.jsonPrimitive?.content ?: "" } ?: emptyMap()
+        }
+    }
+
+    /** Upserts rows (all with the same keys). [conflict] lists the primary-key columns. */
+    fun upsert(token: String, table: String, rows: List<JsonObject>, conflict: List<String>) {
+        if (rows.isEmpty()) return
+        call(request("/rest/v1/$table?on_conflict=${conflict.joinToString(",")}", token)
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .post(JsonArray(rows).toString().toRequestBody(jsonType)).build())
+    }
+
+    /** Rows changed after [since] (server updated_at), oldest first. */
+    fun changedSince(token: String, table: String, since: Long, limit: Int): List<JsonObject> {
+        val body = call(request("/rest/v1/$table?select=*&updated_at=gt.$since&order=updated_at.asc&limit=$limit", token).get().build())
+        return json.parseToJsonElement(body).let { (it as JsonArray).map { e -> e.jsonObject } }
+    }
+
+    /** Calls a SQL function exposed through PostgREST. */
+    fun rpc(token: String, fn: String, args: JsonObject): String =
+        call(request("/rest/v1/rpc/$fn", token).post(args.toString().toRequestBody(jsonType)).build())
+
+    fun select(token: String, table: String, query: String): List<JsonObject> {
+        val body = call(request("/rest/v1/$table?$query", token).get().build())
+        return json.parseToJsonElement(body).let { (it as JsonArray).map { e -> e.jsonObject } }
+    }
+
+    fun insert(token: String, table: String, row: JsonObject): List<JsonObject> {
+        val body = call(request("/rest/v1/$table", token).header("Prefer", "return=representation")
+            .post(JsonArray(listOf(row)).toString().toRequestBody(jsonType)).build())
+        return json.parseToJsonElement(body).let { (it as JsonArray).map { e -> e.jsonObject } }
+    }
+
+    fun patch(token: String, table: String, query: String, values: JsonObject) {
+        call(request("/rest/v1/$table?$query", token).header("Prefer", "return=minimal")
+            .patch(values.toString().toRequestBody(jsonType)).build())
+    }
+
+    fun delete(token: String, table: String, query: String) {
+        call(request("/rest/v1/$table?$query", token).delete().build())
+    }
+}
+
+/** Resolves only IPv4 addresses. */
+object Ipv4Dns : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        val all = Dns.SYSTEM.lookup(hostname)
+        return all.filterIsInstance<Inet4Address>().ifEmpty { all }
+    }
+}
