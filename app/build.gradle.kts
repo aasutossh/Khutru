@@ -17,8 +17,8 @@ android {
         applicationId = "app.khutru"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.3.0"
+        versionCode = 7
+        versionName = "0.3.1"
     }
 
     // Release signing reads the git-ignored private/release.properties; without it the release build is unsigned.
@@ -71,6 +71,9 @@ ksp {
 dependencies {
     implementation(project(":core"))
     implementation(libs.androidx.core.ktx)
+    // Installs the bundled baseline profile (src/main/baseline-prof.txt) on first launch, so start-up and first
+    // scrolls run pre-compiled code even for an APK installed from a file.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.0")
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
