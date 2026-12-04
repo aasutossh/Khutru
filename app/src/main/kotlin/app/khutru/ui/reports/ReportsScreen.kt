@@ -80,6 +80,7 @@ import app.khutru.settings.LocalFeatures
 import app.khutru.ui.components.Display
 import app.khutru.ui.components.DonutSlice
 import app.khutru.ui.components.KCard
+import app.khutru.ui.components.cardRow
 import app.khutru.ui.components.KCardTitle
 import app.khutru.ui.components.KChoiceChips
 import app.khutru.ui.components.KDatePickerDialog
@@ -764,7 +765,8 @@ data class Mover(val categoryId: String?, val name: String, val now: Long, val b
 
 @Composable
 private fun CheckRow(title: String, date: String, amount: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             ChartCaption(date)

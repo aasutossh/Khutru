@@ -3,6 +3,7 @@ package app.khutru.ui.reports
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import app.khutru.ui.components.cardRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -222,8 +223,8 @@ fun ShareList(rows: List<ShareRow>, maxRows: Int = 6, currency: Currency? = null
     Column {
         shown.forEach { r ->
             val click = r.onClick
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
-                .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 48.dp).then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(r.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
