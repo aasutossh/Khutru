@@ -111,6 +111,11 @@ object Routes {
     const val SALARY = "salary"
     const val SYNC = "settings/sync"
     const val PEOPLE = "settings/people"
+    const val RULES = "rules"
+    const val EDIT_RULE = "rule/edit?id={id}&contains={contains}"
+    fun editRule(id: String?, contains: String? = null) = "rule/edit?" + listOfNotNull(id?.let { "id=$it" },
+        contains?.let { "contains=" + android.net.Uri.encode(it) }).joinToString("&")
+    const val QUICK = "quick-entries"
 
     /** [payTo] opens a transfer into that account (e.g. paying a card bill), prefilled with [amount] in minor units. */
     fun editTxn(id: String? = null, accountId: String? = null, inboxId: String? = null, payTo: String? = null, amount: Long? = null, loanId: String? = null,
@@ -250,6 +255,12 @@ fun KhutruNav(
                     onOpenEntry = { nav.navigate(Routes.editTxn(id = it)) })
             }
             composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.QUICK) { app.khutru.ui.rules.QuickEntriesScreen(onBack = { nav.popBackStack() }, onUse = { nav.navigate(Routes.editTxn()) }) }
+            composable(Routes.RULES) { app.khutru.ui.rules.RulesScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editRule(it)) }) }
+            composable(Routes.EDIT_RULE, arguments = listOf(
+                navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("contains") { type = NavType.StringType; nullable = true; defaultValue = null },
+            )) { app.khutru.ui.rules.EditRuleScreen(onDone = { nav.popBackStack() }) }
             composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.PEOPLE) { PeopleScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.SYNC) { SyncScreen(onBack = { nav.popBackStack() }) }

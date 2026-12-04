@@ -1,5 +1,7 @@
 package app.khutru.ui.txn
 
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -113,6 +115,9 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
     var pickCategoryFor by remember { mutableStateOf<String?>(null) } // "main" or split line id
     var showDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val quick by vm.quickEntries.collectAsStateWithLifecycle()
+    val quickSaved by vm.quickSaved.collectAsStateWithLifecycle()
+    var namingQuick by remember { mutableStateOf(false) }
 
     LaunchedEffect(s.saved) { if (s.saved) onDone() }
     if (!s.loaded) return
@@ -140,6 +145,9 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 actions = {
                     if (!s.isNew) IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.History, "History") }
                     if (!s.isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
+                    if (s.loanMode == null && s.type != TxnType.ADJUSTMENT) IconButton(onClick = { namingQuick = true }) {
+                        Icon(Icons.Filled.BookmarkAdd, "Save as quick entry")
+                    }
                     TextButton(onClick = vm::save) { Text("Save", fontWeight = FontWeight.Bold) }
                 },
             )
@@ -148,6 +156,20 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
         Column(Modifier.fillMaxSize().padding(inner).imePadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).animateContentSize(tween(200)),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
+                // Quick entries: one tap fills the form ("Tea Rs 50"); then Save.
+                if (vm.plainNew && loanMode == null && quick.isNotEmpty()) {
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(quick.size) { i ->
+                            val q = quick[i]
+                            androidx.compose.material3.AssistChip(onClick = { vm.applyQuick(q); keypadFor = if (q.template.amount > 0) null else MAIN },
+                                label = { Text(q.name + if (q.template.amount > 0) " · " + d.money(q.template.amount, vm.currencyOf(q.template.accountId), compact = true) else "") },
+                                leadingIcon = { Icon(Icons.Filled.Bolt, null, Modifier.size(18.dp)) })
+                        }
+                    }
+                }
+                quickSaved?.let { n -> Text("Saved \"$n\" as a quick entry: it shows here on new entries.", color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall) }
 
                 if (s.type != TxnType.ADJUSTMENT) {
                     // "Loan" starts a loan or pays one; only for new entries (saved loan entries edit as transfers).
@@ -360,6 +382,22 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
         )
     }
     if (showDate) KDatePickerDialog(s.date, onDismiss = { showDate = false }) { vm.setDate(it); showDate = false }
+    if (namingQuick) {
+        var name by remember { mutableStateOf(s.title.ifBlank { catById[s.categoryId]?.name.orEmpty() }) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { namingQuick = false },
+            title = { Text("Save as quick entry") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Keeps the account, category, title and amount (leave the amount empty to type it each time).",
+                        style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") })
+                }
+            },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { namingQuick = false; vm.saveAsQuick(name) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { namingQuick = false }) { Text("Cancel") } },
+        )
+    }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this entry?") },

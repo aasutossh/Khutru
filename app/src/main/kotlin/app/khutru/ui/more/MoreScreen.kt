@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +73,8 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry("Planning", "Budgets", "Monthly, yearly and festival budgets", Icons.Filled.Savings, Routes.BUDGETS, "limit dashain tihar"),
     MoreEntry("Planning", "Recurring payments", "Rent, bills and subscriptions: shown as Due, you post them", Icons.Filled.EventRepeat, Routes.RECURRING, "subscription netflix rent bill repeat"),
     MoreEntry("Planning", "Categories", "Add, rename, archive or merge", Icons.Filled.Category, Routes.CATEGORIES),
+    MoreEntry("Capture", "Quick entries", "One-tap entries for things you add often", Icons.Filled.Bolt, Routes.QUICK, "template shortcut favourite tea bus"),
+    MoreEntry("Capture", "Auto-categorise rules", "\"Contains Bhatbhateni → Groceries\", ignore offers", Icons.Filled.AutoFixHigh, Routes.RULES, "rule automatic category ignore spam"),
     MoreEntry("Planning", "People", "Who spent it: family members for \"Spent by\"", Icons.Filled.People, Routes.PEOPLE, "family spouse spent by"),
     MoreEntry("Capture", "SMS inbox", "Bank SMS waiting for review", Icons.Filled.Sms, Routes.INBOX, "message bank scan"),
     MoreEntry("Data", "Sync & family", "Your own Supabase project: several phones, shared accounts", Icons.Filled.Sync, Routes.SYNC, "supabase cloud share sign in"),

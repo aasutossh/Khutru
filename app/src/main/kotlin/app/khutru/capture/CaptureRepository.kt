@@ -5,6 +5,7 @@ import android.provider.Telephony
 import app.khutru.core.sms.HintKind
 import app.khutru.core.sms.ParsedTxn
 import app.khutru.core.sms.SmsParser
+import app.khutru.data.toRule
 import app.khutru.data.db.AccountEntity
 import app.khutru.data.db.AccountKind
 import app.khutru.data.db.AccountSubtype
@@ -45,11 +46,12 @@ class CaptureRepository(private val db: KhutruDatabase) {
         if (db.txns().findBySourceRef(id) != null) return null
         val parsed = parser.parse(sender, body, receivedAt) ?: return null
         val dup = sameAsRecent(parsed, receivedAt, TxnSource.SMS)
+        val ignored = !dup && ignoredByRule(parsed, sender, body)
         db.inbox().upsert(
             InboxItemEntity(id, TxnSource.SMS, sender, body, json.encodeToString(ParsedTxn.serializer(), parsed), receivedAt,
-                status = if (dup) "DUPLICATE" else "NEW"),
+                status = if (dup) "DUPLICATE" else if (ignored) "DISMISSED" else "NEW"),
         )
-        return if (dup) null else id to parsed
+        return if (dup || ignored) null else id to parsed
     }
 
     /**
@@ -61,11 +63,20 @@ class CaptureRepository(private val db: KhutruDatabase) {
         val parsed = parser.parseNotification(packageName, title, text, postedAt) ?: return null
         val id = "ntf:" + sha256("$packageName\u0000$title\u0000$text")
         if (db.inbox().get(id) != null || db.txns().findBySourceRef(id) != null) return null
+        val raw = listOfNotNull(title?.takeIf { it.isNotBlank() }, text).joinToString("\n")
         val dup = sameAsRecent(parsed, postedAt, TxnSource.NOTIFICATION)
-        db.inbox().upsert(InboxItemEntity(id, TxnSource.NOTIFICATION, packageName,
-            listOfNotNull(title?.takeIf { it.isNotBlank() }, text).joinToString("\n"), json.encodeToString(ParsedTxn.serializer(), parsed), postedAt,
-            status = if (dup) "DUPLICATE" else "NEW"))
-        return if (dup) null else id to parsed
+        val ignored = !dup && ignoredByRule(parsed, packageName, raw)
+        db.inbox().upsert(InboxItemEntity(id, TxnSource.NOTIFICATION, packageName, raw, json.encodeToString(ParsedTxn.serializer(), parsed), postedAt,
+            status = if (dup) "DUPLICATE" else if (ignored) "DISMISSED" else "NEW"))
+        return if (dup || ignored) null else id to parsed
+    }
+
+    /** A rule with "Ignore" set (e.g. text contains "cashback offer") files the message as dismissed; search still finds it. */
+    private suspend fun ignoredByRule(p: ParsedTxn, sender: String, raw: String): Boolean {
+        val rules = db.rules().enabled().map { it.toRule() }
+        if (rules.isEmpty()) return false
+        return app.khutru.core.rules.RuleEngine.apply(app.khutru.core.rules.Candidate(p.amountMinor, p.direction, merchant = p.merchant,
+            rawText = raw, sender = sender, institution = p.institution), rules).ignore
     }
 
     /** Only across sources (SMS vs notification): two real Rs 500 payments from one source minutes apart both stay. */

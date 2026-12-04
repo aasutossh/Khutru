@@ -254,6 +254,7 @@ interface RecurringDao {
 interface TemplateDao {
     @Query("SELECT * FROM template WHERE deleted = 0 ORDER BY sort, name") fun observeAll(): Flow<List<TemplateEntity>>
     @Upsert suspend fun upsert(template: TemplateEntity)
+    @Query("SELECT * FROM template WHERE id = :id") suspend fun get(id: String): TemplateEntity?
 }
 
 @Dao
@@ -261,6 +262,8 @@ interface RuleDao {
     @Query("SELECT * FROM rule WHERE deleted = 0 ORDER BY priority") fun observeAll(): Flow<List<RuleEntity>>
     @Query("SELECT * FROM rule WHERE deleted = 0 AND enabled = 1 ORDER BY priority") suspend fun enabled(): List<RuleEntity>
     @Upsert suspend fun upsert(rule: RuleEntity)
+    @Query("SELECT * FROM rule WHERE id = :id") suspend fun get(id: String): RuleEntity?
+    @Query("SELECT MAX(priority) FROM rule WHERE deleted = 0") suspend fun maxPriority(): Int?
 }
 
 @Dao

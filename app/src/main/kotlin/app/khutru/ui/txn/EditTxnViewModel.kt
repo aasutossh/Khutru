@@ -88,6 +88,43 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     /** What the entry was linked to when opened, to know whether to relink on save. */
     private var linkedAtOpen: Pair<String?, LocalDate?> = null to null
 
+    /** A plain new entry (not from an SMS, a bill, a loan or a card): quick entries are offered. */
+    val plainNew: Boolean = editId == null && inboxId == null && presetRecurring == null && presetLoan == null && payTo == null
+    val quickEntries: StateFlow<List<app.khutru.data.QuickEntry>> =
+        c.templates.all.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Fills the form from a quick entry; the date stays today. */
+    fun applyQuick(q: app.khutru.data.QuickEntry) {
+        val t = q.template
+        if (accounts.value.none { it.id == t.accountId && !it.archived }) return fail("The account of \"${q.name}\" no longer exists")
+        val ccy = currencyOf(t.accountId)
+        fun fmt(minor: Long) = if (minor > 0) minor.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else ""
+        _ui.update {
+            it.copy(type = t.type, accountId = t.accountId, toAccountId = t.toAccountId, expr = fmt(t.amount), toExpr = t.toAmount?.let(::fmt) ?: "",
+                title = t.title, note = t.note ?: "", categoryId = t.lines.singleOrNull()?.categoryId, suggestedCategoryId = null,
+                split = t.lines.size > 1,
+                lines = if (t.lines.size > 1) t.lines.map { l -> SplitLineUi(app.khutru.data.newId(), l.categoryId, fmt(l.amount), l.note ?: "") } else emptyList(),
+                error = null)
+        }
+        if (t.type == TxnType.EXPENSE && !spentByTouched) t.lines.singleOrNull()?.categoryId?.let { id -> _ui.update { it.copy(spentBy = defaultPersonFor(id)) } }
+    }
+
+    /** Saves the form as a quick entry (amount optional: blank means "ask each time"). */
+    fun saveAsQuick(name: String) = viewModelScope.launch {
+        val s = _ui.value
+        val account = s.accountId ?: return@launch fail("Choose an account first")
+        val amount = amountMinor(s) ?: 0
+        val lines = when {
+            s.type == TxnType.TRANSFER -> emptyList()
+            s.split -> s.lines.map { l -> app.khutru.data.TemplateLine(l.categoryId, lineMinor(l) ?: 0, l.note.ifBlank { null }) }
+            else -> listOf(app.khutru.data.TemplateLine(s.categoryId, amount))
+        }
+        c.templates.save(name, app.khutru.data.TxnTemplate(s.type, account, s.toAccountId.takeIf { s.type == TxnType.TRANSFER }, amount,
+            title = s.title, note = s.note.ifBlank { null }, lines = lines))
+        quickSaved.value = name
+    }
+    val quickSaved = MutableStateFlow<String?>(null)
+
     val recurringRules: StateFlow<List<app.khutru.data.db.RecurringRuleEntity>> =
         c.recurring.rules.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -245,10 +282,16 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             HintKind.WALLET_LOAD -> "${p.hint?.counterparty ?: "Wallet"} load"
             else -> ""
         }
+        // User rules win over the parser's guesses: category, title, account, or "this is a transfer to X".
+        val r = c.rules.apply(app.khutru.core.rules.Candidate(p.amountMinor, p.direction, merchant = p.merchant, rawText = item.raw,
+            sender = item.sender, institution = p.institution, accountId = from))
+        val ruleTransfer = r.transferToAccountId?.takeIf { it != (r.accountId ?: from) && accs.any { a -> a.id == it } }
+        val ruleCategory = r.categoryId?.takeIf { ruleTransfer == null }
         return EditTxnUi(
-            loaded = true, isNew = true, type = type,
+            loaded = true, isNew = true, type = if (ruleTransfer != null) TxnType.TRANSFER else type,
             expr = p.amountMinor.toMajorUnits(ccy).stripTrailingZeros().toPlainString(),
-            accountId = from, toAccountId = to, title = title,
+            accountId = r.accountId?.takeIf { id -> accs.any { it.id == id } } ?: from, toAccountId = ruleTransfer ?: to,
+            title = r.title ?: title, categoryId = ruleCategory,
             note = listOfNotNull(p.remarks, p.ref?.let { "Ref $it" }).joinToString(" · "),
             date = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalDate(),
         )
@@ -309,7 +352,18 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         spentByTouched = true
         _ui.update { it.copy(spentBy = id) }
     }
+    /** Category from the user's rules for a typed title ("Bhatbhateni" → Groceries), refreshed as they type. */
+    private var ruleSuggestJob: kotlinx.coroutines.Job? = null
+
     fun setTitle(t: String) {
+        ruleSuggestJob?.cancel()
+        ruleSuggestJob = viewModelScope.launch {
+            val st = _ui.value
+            if (t.length < 3 || st.categoryId != null) return@launch
+            val dir = if (st.type == TxnType.INCOME) Direction.CREDIT else Direction.DEBIT
+            val cat = c.rules.apply(app.khutru.core.rules.Candidate(amountMinor(st) ?: 0, dir, title = t, accountId = st.accountId)).categoryId
+            if (cat != null) _ui.update { if (it.title == t && it.categoryId == null) it.copy(suggestedCategoryId = cat) else it }
+        }
         val s = learner.suggest(t)?.takeIf { it.confidence >= 0.5 }?.categoryId
         _ui.update { it.copy(title = t, suggestedCategoryId = if (it.categoryId == null) s else null) }
     }
@@ -354,7 +408,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 amount = amount, toAmount = toAmount, date = s.date.atTime(time).atZone(zone).toInstant().toEpochMilli(),
                 title = s.title, note = s.note, lines = lines,
                 spentBy = s.spentBy.takeIf { s.type == TxnType.EXPENSE },
-                source = if (inboxId != null) app.khutru.data.db.TxnSource.SMS else app.khutru.data.db.TxnSource.MANUAL,
+                source = inboxId?.let { c.capture.get(it)?.source } ?: app.khutru.data.db.TxnSource.MANUAL,
                 sourceRef = inboxId,
             ))
             if (s.recurringId to s.occurrence != linkedAtOpen)
