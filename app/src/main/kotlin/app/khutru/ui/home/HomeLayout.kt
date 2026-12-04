@@ -8,6 +8,7 @@ import app.khutru.settings.Features
  * disappears with it. [defaultOn] is the layout a new user starts with.
  */
 enum class HomeWidget(val title: String, val description: String, val feature: Feature?, val defaultOn: Boolean) {
+    ATTENTION("Needs attention", "Entries and balances to fix", null, true),
     REVIEW("Bank SMS to review", "Bank messages waiting", Feature.SMS, true),
     PAYDAY("Payday", "Next payday and take-home", Feature.SALARY, true),
     FLOW("Spent & came in", "This month against last month", null, true),
@@ -77,8 +78,11 @@ data class HomeLayout(val items: List<Pair<HomeWidget, Boolean>>, val greeting: 
                 if (name == GREETING) greeting = on == "1"
                 HomeWidget.entries.firstOrNull { it.name == name }?.let { w -> if (w !in seen) seen[w] = on == "1" }
             }
+            // Widgets added in later versions go to the end, except Needs attention, which belongs at the top.
+            val attentionNew = HomeWidget.ATTENTION !in seen
             HomeWidget.entries.forEach { w -> if (w !in seen) seen[w] = w.defaultOn }
-            return HomeLayout(seen.map { it.key to it.value }, greeting)
+            val items = seen.map { it.key to it.value }
+            return HomeLayout(if (attentionNew) items.sortedBy { it.first != HomeWidget.ATTENTION } else items, greeting)
         }
     }
 }

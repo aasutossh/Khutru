@@ -38,7 +38,7 @@ for link in "Spent in" "Came in" "See all"; do
   tabs "$link"
 done
 # A screen opened on top of Home must come back to Home with Back.
-for link in "Housing" "Cash"; do
+for link in "Groceries" "Cash"; do
   home; node=$(find "$link"); [ -z "$node" ] && { echo "SKIP $link"; continue; }
   $T "$node" >/dev/null || { echo "SKIP $link"; continue; }
   sleep 2; $A shell input keyevent 4; check "$link then Back" "$HOME_MARK"

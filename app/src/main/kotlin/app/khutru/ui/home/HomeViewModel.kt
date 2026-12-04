@@ -67,7 +67,21 @@ data class HomeState(
     val owe: Long = 0,
     /** Whether anything at all has been recorded (for Getting started). */
     val anyEntries: Boolean = false,
+    /** This month's likely double entries: the same kind, account, amount and title on the same day. */
+    val duplicates: List<DuplicateGroup> = emptyList(),
 )
+
+/** Entries that look entered twice ([count] of them), e.g. a bank SMS added by hand as well. */
+data class DuplicateGroup(val title: String, val amount: Long, val accountId: String, val day: LocalDate, val count: Int)
+
+/** Pure, so it can be tested: groups [entries] that share kind, account, amount, title and day. Transfers are left out. */
+fun findDuplicates(entries: List<app.khutru.data.db.TxnEntity>, zone: ZoneId): List<DuplicateGroup> =
+    entries.asSequence().filter { it.type == TxnType.EXPENSE || it.type == TxnType.INCOME }
+        .groupBy { t -> listOf(t.type, t.accountId, t.amount, t.title.trim().lowercase(), java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()) }
+        .filterValues { it.size > 1 }
+        .map { (_, v) -> val t = v.first(); DuplicateGroup(t.title.ifBlank { "Entry" }, t.amount, t.accountId,
+            java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate(), v.size) }
+        .sortedByDescending { it.day }
 
 /** Next payday and what should land in the bank. */
 data class Payday(val date: LocalDate, val takeHome: Long, val tax: Long, val currency: String)
@@ -194,6 +208,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             accounts = rows,
             available = available,
             netWorth = netWorth,
+            duplicates = findDuplicates(month, zone),
             loansOwed = -homeRows.filter { it.account.kind == AccountKind.LOAN && it.balance < 0 }.sumOf { it.balance },
             trend = app.khutru.data.CashFlowTrend.monthly(i.headers,
                 homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL && !it.account.excludeFromReports }.map { it.account.id }.toSet(),

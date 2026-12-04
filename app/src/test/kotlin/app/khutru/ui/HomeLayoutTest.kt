@@ -14,10 +14,11 @@ class HomeLayoutTest {
 
     @Test fun newUsersGetTheDefaultsAndUnknownOrLaterWidgetsAreHandled() {
         assertEquals(HomeLayout.DEFAULT, HomeLayout.parse(null))
-        // Saved by an older version: only two widgets, one unknown. The rest come after, at their defaults.
+        // Saved by an older version: only two widgets, one unknown. The rest come after, at their defaults, except
+        // Needs attention, which goes first.
         val l = HomeLayout.parse("RECENT:1,GONE:1,FLOW:0")
-        assertEquals(listOf(HomeWidget.RECENT, HomeWidget.FLOW), l.items.take(2).map { it.first })
-        assertFalse(l.items[1].second)
+        assertEquals(listOf(HomeWidget.ATTENTION, HomeWidget.RECENT, HomeWidget.FLOW), l.items.take(3).map { it.first })
+        assertFalse(l.items[2].second)
         assertEquals(HomeWidget.entries.size, l.items.size)
         assertEquals(l, HomeLayout.parse(l.encode()))
     }

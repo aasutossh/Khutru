@@ -31,6 +31,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.khutru.data.db.CategoryEntity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.clip
 import app.khutru.ui.components.IconBadge
 import app.khutru.ui.components.KIcons
 import app.khutru.ui.components.colorOf
@@ -43,6 +51,15 @@ fun CategoryPickerSheet(categories: List<CategoryEntity>, onDismiss: () -> Unit,
     // A grid that scrolls itself, so not a KSheet (its content scrolls as one column); styled to match it.
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
         Column(Modifier.padding(top = 20.dp)) { CategoryPickerContent(categories, onPick) }
+    }
+}
+
+/** One category in the picker grid: its icon badge and name. */
+@Composable
+private fun CategoryCell(name: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    Column(Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        IconBadge(icon, color, size = 52.dp)
+        Text(name, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -64,29 +81,32 @@ fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) ->
                 verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(tops, key = { it.id }) { c ->
-                    Column(
-                        Modifier.clickable { if (children[c.id].isNullOrEmpty()) onPick(c.id) else parent = c }.padding(4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        IconBadge(KIcons.of(c.icon), colorOf(c.color, MaterialTheme.colorScheme.primary), size = 52.dp)
-                        Text(c.name, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    CategoryCell(c.name, KIcons.of(c.icon), colorOf(c.color, MaterialTheme.colorScheme.primary)) {
+                        if (children[c.id].isNullOrEmpty()) onPick(c.id) else parent = c
                     }
                 }
             }
             TextButton(onClick = { onPick(null) }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("No category") }
         } else {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = { parent = null }) { Text("‹ All categories") }
-                Text(p.name, style = MaterialTheme.typography.titleLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = { onPick(p.id) }, label = { Text("${p.name} (general)") },
-                        leadingIcon = { Icon(KIcons.of(p.icon), null, Modifier.size(18.dp)) })
-                    children[p.id].orEmpty().sortedBy { it.sort }.forEach { c ->
-                        AssistChip(onClick = { onPick(c.id) }, label = { Text(c.name) })
-                    }
-                }
-                androidx.compose.foundation.layout.Spacer(Modifier.size(24.dp))
+            // A parent's subcategories: a back arrow and the parent as the heading, then the same icon grid as the top
+            // level, starting with the parent itself ("All Groceries") for anything that fits no part.
+            BackHandler { parent = null }
+            val color = colorOf(p.color, MaterialTheme.colorScheme.primary)
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { parent = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "All categories") }
+                IconBadge(KIcons.of(p.icon), color, size = 36.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(p.name, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            val subs = remember(p, children) { children[p.id].orEmpty().sortedBy { it.sort } }
+            LazyVerticalGrid(
+                modifier = Modifier.weight(1f, fill = false),
+                columns = GridCells.Adaptive(88.dp), contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "all") { CategoryCell("All ${p.name}", KIcons.of(p.icon), color) { onPick(p.id) } }
+                items(subs, key = { it.id }) { c -> CategoryCell(c.name, KIcons.of(c.icon ?: p.icon), color.copy(alpha = 0.75f)) { onPick(c.id) } }
             }
         }
     }

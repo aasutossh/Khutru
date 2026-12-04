@@ -2,6 +2,10 @@ package app.khutru.ui.home
 
 import app.khutru.ui.components.cardRow
 import app.khutru.ui.components.KToggleRow
+import app.khutru.ui.components.KNavRow
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.PersonOff
+import androidx.compose.material.icons.filled.Warning
 import app.khutru.data.db.TxnWithLines
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -166,6 +170,7 @@ fun HomeScreen(
                 val edit: (() -> Unit)? = null
                 Box(Modifier.animateItem()) {
                     when (w) {
+                        HomeWidget.ATTENTION -> AttentionWidget(vm, state, onOpenEntries, onOpenAccount)
                         HomeWidget.REVIEW -> ReviewWidget(vm, onOpenInbox, edit)
                         HomeWidget.PAYDAY -> PaydayWidget(vm, onOpenSalary, edit)
                         HomeWidget.FLOW -> FlowWidget(vm, state, onOpenReports, edit)
@@ -547,6 +552,44 @@ private fun UpcomingWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (Stri
                 TextButton(onClick = { vm.skip(t.txn.id) }) { Text("Skip") }
                 FilledTonalButton(onClick = { vm.post(t.txn.id) }) { Text("Paid") }
             }
+        }
+    }
+}
+
+/**
+ * What needs fixing, only when something does: spending this month with no category or nobody set, entries that look
+ * entered twice, and everyday accounts below zero (usually money in that was never recorded). Each row opens the fix.
+ */
+@Composable
+private fun AttentionWidget(vm: HomeViewModel, state: HomeState, onOpenEntries: (String) -> Unit, onOpenAccount: (String) -> Unit) {
+    val s by vm.spend.collectAsStateWithLifecycle()
+    val d = LocalDisplay.current
+    val features = app.khutru.settings.LocalFeatures.current
+    val noCategory = s?.byCategory?.firstOrNull { it.id == null }?.amount ?: 0
+    // "Nobody set" only matters once someone is: with no people at all, every entry has nobody.
+    val noPerson = if (features[app.khutru.settings.Feature.SPENT_BY] && s?.byPerson.orEmpty().any { it.id != null })
+        s?.byPerson?.firstOrNull { it.id == null }?.amount ?: 0 else 0
+    val negative = state.accounts.filter { r -> r.account.kind == AccountKind.NORMAL && !r.account.locked && !r.account.excludeFromReports && r.balance < 0 }
+    val dups = state.duplicates
+    if (noCategory <= 0 && noPerson <= 0 && negative.isEmpty() && dups.isEmpty()) return
+    KCard {
+        KCardTitle("Needs attention")
+        val sum = s
+        if (noCategory > 0 && sum != null) KNavRow("No category", "${d.money(noCategory.rupees())} this month",
+            Icons.AutoMirrored.Filled.HelpOutline) { onOpenEntries(monthEntries(sum, "No category", cat = "-")) }
+        if (noPerson > 0 && sum != null) KNavRow("Nobody set as spender", "${d.money(noPerson.rupees())} this month",
+            Icons.Filled.PersonOff) { onOpenEntries(monthEntries(sum, "Spent by: not set", person = app.khutru.ui.txn.NOT_SET)) }
+        dups.take(2).forEach { g ->
+            KNavRow("Entered twice?", "${g.title} · ${d.money(g.amount, d.currency(state.accountCurrency[g.accountId]))} × ${g.count} · ${d.shortDate(g.day)}",
+                Icons.Filled.ContentCopy) {
+                val zone = java.time.ZoneId.systemDefault()
+                onOpenEntries(app.khutru.ui.Routes.entries(g.title, from = g.day.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    to = g.day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1, account = g.accountId))
+            }
+        }
+        negative.forEach { r ->
+            KNavRow("${r.account.name} is below zero", "Money in may be missing", Icons.Filled.Warning,
+                value = d.money(r.balance, d.currency(r.account.currency))) { onOpenAccount(r.account.id) }
         }
     }
 }
