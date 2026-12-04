@@ -1,30 +1,15 @@
 package app.khutru.ui.reports
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +33,11 @@ import app.khutru.core.report.Ledger
 import app.khutru.core.report.PayeeTotal
 import app.khutru.core.report.Reports
 import app.khutru.core.report.Slice
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KChoiceChips
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
 import kotlinx.coroutines.Dispatchers
@@ -138,85 +128,70 @@ class FocusReportViewModel(private val c: AppContainer, handle: SavedStateHandle
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, vm: FocusReportViewModel = viewModel(factory = FocusReportViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val choice by vm.choice.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
-    Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            title = { Text(s?.title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) })
-    }) { inner ->
-        val r = s ?: return@Scaffold
-        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FocusRange.entries.forEach { f -> FilterChip(f == choice, { vm.choice.value = f }, label = { Text(f.label) }) }
-                }
+    KPage(
+        title = s?.title ?: if (vm.kind == "person") "Person" else "Category",
+        onBack = onBack,
+        subtitle = s?.let { d.date(it.range.start) + " – " + d.date(it.range.endInclusive) },
+    ) {
+        item(key = "range") {
+            KChoiceChips(FocusRange.entries.map { it to it.label }, choice, { vm.choice.value = it }, Modifier.padding(horizontal = 16.dp))
+        }
+        val r = s ?: return@KPage
+        item(key = "total") {
+            KCard {
+                Text(if (r.kind == "person") "${r.title} spent" else "Spent on ${r.title}", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(d.money(r.total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                ChartCaption("${d.percent(r.share)} of all spending · about ${d.money(r.averageMonth / 100 * 100)} a month")
             }
-            item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (r.kind == "person") "${r.title} spent" else "Spent on ${r.title}", style = MaterialTheme.typography.labelLarge)
-                        Text(d.money(r.total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text("${d.percent(r.share)} of all spending · about ${d.money(r.averageMonth / 100 * 100)} a month", style = MaterialTheme.typography.bodyMedium)
-                        Text(d.date(r.range.start) + " – " + d.date(r.range.endInclusive), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-            item {
-                FocusCard("Month by month") {
-                    IncomeExpenseBars(r.months, r.months.map { d.month(it.period.start).take(3) })
-                    r.months.maxByOrNull { it.expense }?.takeIf { it.expense > 0 }?.let {
-                        Text("Highest: ${d.month(it.period.start)} · ${d.money(it.expense)}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            if (r.people.size > 1) item {
-                FocusCard("Everyone's share") {
-                    val total = r.people.sumOf { it.second }.coerceAtLeast(1)
-                    r.people.forEachIndexed { i, (name, amount) ->
-                        Column(Modifier.padding(vertical = 3.dp)) {
-                            Row { Text(name, Modifier.weight(1f)); Text(d.money(amount) + "  " + d.percent(amount.toDouble() / total)) }
-                            ShareBar(amount.toFloat() / total, ChartPalette[i % ChartPalette.size])
-                        }
-                    }
-                }
-            }
-            if (r.parts.isNotEmpty()) item {
-                FocusCard(if (r.kind == "person") "On what" else "Made up of") {
-                    val max = r.parts.first().amount.coerceAtLeast(1)
-                    r.parts.forEachIndexed { i, p ->
-                        Column(Modifier.fillMaxWidth().then(if (r.kind == "person" && p.categoryId != null) Modifier.clickable { onOpenCategory(p.categoryId!!) } else Modifier)
-                            .padding(vertical = 3.dp)) {
-                            Row { Text(p.name, Modifier.weight(1f), maxLines = 1); Text(d.money(p.amount)) }
-                            ShareBar(p.amount.toFloat() / max, ChartPalette[i % ChartPalette.size])
-                        }
-                    }
-                }
-            }
-            if (r.titles.isNotEmpty()) item {
-                FocusCard("Most spent on") {
-                    r.titles.forEach { t ->
-                        Row(Modifier.padding(vertical = 2.dp)) {
-                            Text(t.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${t.count}× · " + d.money(t.amount))
-                        }
-                    }
+        }
+        item(key = "months") {
+            KCard {
+                KCardTitle("Month by month", "Spending each month, oldest first")
+                IncomeExpenseBars(r.months, r.months.map { d.month(it.period.start).take(3) },
+                    caption = if (r.months.any { it.income != 0L }) null else "Numbers above the bars are each month's spending")
+                r.months.maxByOrNull { it.expense }?.takeIf { it.expense > 0 }?.let {
+                    Text("Highest: ${d.month(it.period.start)} · ${d.money(it.expense)}", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun FocusCard(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
+        if (r.parts.isNotEmpty()) item(key = "parts") {
+            KCard {
+                KCardTitle(if (r.kind == "person") "On what" else "Made up of",
+                    if (r.kind == "person") "Their spending by category · tap one for its report" else "Its parts, as a share of its spending")
+                ShareList(r.parts.mapIndexed { i, p ->
+                    val id = p.categoryId
+                    ShareRow(p.name, p.amount, p.share, chartColor(i),
+                        onClick = if (r.kind == "person" && id != null) ({ onOpenCategory(id) }) else null)
+                })
+            }
+        }
+        if (r.people.size > 1) item(key = "people") {
+            val total = r.people.sumOf { it.second }.coerceAtLeast(1)
+            KCard {
+                KCardTitle("Everyone's share", "Each person's part of all spending")
+                ShareList(r.people.mapIndexed { i, (name, amount) -> ShareRow(name, amount, amount.toDouble() / total, chartColor(i)) })
+            }
+        }
+        if (r.titles.isNotEmpty()) item(key = "titles") {
+            KCard {
+                KCardTitle("Most spent on", "The titles with the most spending, and how many times")
+                r.titles.forEachIndexed { i, t ->
+                    if (i > 0) KDivider()
+                    Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
+                            Text(d.money(t.amount), fontWeight = FontWeight.SemiBold)
+                            ChartCaption("${t.count}×")
+                        }
+                    }
+                }
+            }
         }
     }
 }
