@@ -143,6 +143,44 @@ class SampleData(private val c: AppContainer) {
         c.recurring.generateDue(today)
     }
 
+    /**
+     * Debug builds: [count] extra entries spread over [years] years on the sample accounts, to check the app stays fast
+     * with a heavy user's history. Not synced (marked clean) and removed with a hard delete.
+     */
+    suspend fun loadStress(count: Int = 50_000, years: Int = 5, today: LocalDate = LocalDate.now(zone)) {
+        if (!present()) load(today)
+        val cats = db.categories().all()
+        val leaves = cats.filter { c -> c.type == app.khutru.data.db.CategoryType.EXPENSE && cats.none { it.parentId == c.id } }.map { it.id }
+        val income = cats.filter { it.type == app.khutru.data.db.CategoryType.INCOME }.map { it.id }
+        val rnd = java.util.Random(42)
+        val titles = listOf("Groceries", "Momo", "Tea", "Bus fare", "Fuel", "Vegetables", "Milk", "Pharmacy", "Lunch", "Taxi", "Recharge", "Daraz order")
+        val start = today.minusYears(years.toLong())
+        val days = java.time.temporal.ChronoUnit.DAYS.between(start, today).toInt()
+        val user = "stress"
+        fun rs(x: Long) = x * 100L
+        fun ms(d: LocalDate, h: Int) = d.atTime(h, 0).atZone(zone).toInstant().toEpochMilli()
+        (0 until count).chunked(2_000).forEach { chunk ->
+            val txns = ArrayList<app.khutru.data.db.TxnEntity>(chunk.size); val lines = ArrayList<app.khutru.data.db.TxnLineEntity>(chunk.size)
+            for (i in chunk) {
+                val d = start.plusDays(rnd.nextInt(days + 1).toLong())
+                val isIncome = rnd.nextInt(40) == 0
+                val amount = if (isIncome) rs(5_000L + rnd.nextInt(60_000)) else rs((Math.exp(rnd.nextGaussian() * 1.1 + 6.0)).toLong().coerceIn(10, 80_000))
+                val id = "stress-$i"; val at = ms(d, 8 + rnd.nextInt(12))
+                val account = listOf(CASH, BANK, WALLET, CARD)[rnd.nextInt(4)].let { if (isIncome) BANK else it }
+                txns += app.khutru.data.db.TxnEntity(id, if (isIncome) TxnType.INCOME else TxnType.EXPENSE, account, amount = amount, date = at,
+                    title = if (isIncome) "Freelance" else titles[rnd.nextInt(titles.size)], sourceRef = "stress:$i",
+                    spentBy = if (!isIncome && rnd.nextBoolean()) ME else null,
+                    createdAt = at, updatedAt = at, createdBy = user, updatedBy = user, dirty = false)
+                lines += app.khutru.data.db.TxnLineEntity("$id-l", id, if (isIncome) income.randomOrNull(kotlin.random.Random(i)) else leaves[rnd.nextInt(leaves.size)],
+                    amount, createdAt = at, updatedAt = at, createdBy = user, updatedBy = user, dirty = false)
+            }
+            db.withTransaction { db.sample().insertTxns(txns); db.sample().insertLines(lines) }
+        }
+    }
+
+    suspend fun stressCount(): Int = db.sample().stressCount()
+    suspend fun removeStress() = db.withTransaction { db.sample().deleteStressLines(); db.sample().deleteStressTxns() }
+
     /** Removes everything [load] created (soft delete, so it also leaves synced copies). */
     suspend fun remove() {
         if (c.salary.profile.first().bankAccountId == BANK) c.salary.save(SalaryProfile())

@@ -81,21 +81,24 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     private data class Inputs(
         val accounts: List<AccountEntity>, val balances: List<app.khutru.data.db.AccountBalance>,
         val due: List<TxnWithLines>, val recent: List<TxnWithLines>, val cats: List<CategoryEntity>,
+        /** Entry headers (no lines) for the 6-month trend and this month's totals: cheap even with years of history. */
+        val headers: List<app.khutru.data.db.TxnEntity>,
     )
 
     private val inputs = combine(
-        c.accounts.accounts, c.accounts.balances, c.txns.due,
-        c.txns.observeRange(null, trendFrom, Long.MAX_VALUE), c.categories.categories,
-    ) { a, b, d, r, cats -> Inputs(a, b, d, r, cats) }
+        combine(c.accounts.accounts, c.accounts.balances, c.txns.due) { a, b, d -> Triple(a, b, d) },
+        c.db.txns().observeLatest(recentFrom, 8), c.categories.categories, c.db.txns().observePostedSince(trendFrom),
+    ) { (a, b, d), r, cats, h -> Inputs(a, b, d, r, cats, h) }
 
     val budgets: StateFlow<List<app.khutru.data.BudgetCard>> = c.budgets.cards(c.categories.categories)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val inboxCount: StateFlow<Int> = c.capture.inbox.map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val state: StateFlow<HomeState> = combine(inputs, c.settings.display) { i, display ->
+    private val born = System.nanoTime()
+    val state: StateFlow<HomeState> = combine(inputs, c.settings.display) { i, display -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         val accounts = i.accounts; val balances = i.balances; val due = i.due; val cats = i.cats
-        val recent = i.recent.filter { it.txn.date >= recentFrom }
+        val recent = i.recent
         val bal = balances.associate { it.accountId to it.balance }
         val active = accounts.filter { !it.archived }
         val rows = active.map { AccountRow(it, bal[it.id] ?: it.openingBalance) }
@@ -107,17 +110,17 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         val firstOfMonth = if (display.calendar == app.khutru.core.calendar.CalendarMode.BS)
             app.khutru.core.calendar.BsDate.fromLocalDate(today).firstDayOfMonth().toLocalDate() else today.withDayOfMonth(1)
         val monthStart = firstOfMonth.atStartOfDay(zone).toInstant().toEpochMilli()
-        val month = recent.filter { it.txn.date >= monthStart && it.txn.status == TxnStatus.POSTED }
+        val month = i.headers.filter { it.date >= monthStart }
         val homeIds = homeRows.map { it.account.id }.toSet()
         HomeState(
             accounts = rows,
             available = available,
             netWorth = netWorth,
-            trend = app.khutru.data.CashFlowTrend.monthly(i.recent.map { it.txn },
+            trend = app.khutru.data.CashFlowTrend.monthly(i.headers,
                 homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL }.map { it.account.id }.toSet(),
                 app.khutru.core.calendar.PeriodCalculator(display.calendar), today, zone),
-            monthIncome = month.filter { it.txn.type == TxnType.INCOME && it.txn.accountId in homeIds }.sumOf { it.txn.amount },
-            monthExpense = month.filter { it.txn.type == TxnType.EXPENSE && it.txn.accountId in homeIds }.sumOf { it.txn.amount },
+            monthIncome = month.filter { it.type == TxnType.INCOME && it.accountId in homeIds }.sumOf { it.amount },
+            monthExpense = month.filter { it.type == TxnType.EXPENSE && it.accountId in homeIds }.sumOf { it.amount },
             otherCurrencies = rows.filter { it.account.currency != home }.groupBy { it.account.currency }
                 .map { (ccy, list) -> ccy to list.sumOf { it.balance } },
             due = due,
@@ -125,7 +128,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             categories = cats.associateBy { it.id },
             accountNames = accounts.associate { it.id to it.name },
             accountCurrency = accounts.associate { it.id to it.currency },
-        )
+        ) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
 
     fun post(id: String) = viewModelScope.launch { c.txns.post(id) }

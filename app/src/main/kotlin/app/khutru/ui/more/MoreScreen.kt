@@ -179,6 +179,18 @@ private fun SampleDataDialog(onDismiss: () -> Unit) {
                 scope.launch { if (present == true) sample.remove() else sample.load(); busy = false; onDismiss() }
             }) { Text(if (present == true) "Remove sample data" else "Add sample data") }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                // Debug builds only: a heavy user's history, to check speed.
+                if (app.khutru.BuildConfig.DEBUG) {
+                    val stress by produceState(0, busy) { value = sample.stressCount() }
+                    TextButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch { if (stress > 0) sample.removeStress() else sample.loadStress(); busy = false; onDismiss() }
+                    }) { Text(if (stress > 0) "Remove $stress test entries" else "Add 50,000 test entries") }
+                }
+                TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") }
+            }
+        },
     )
 }

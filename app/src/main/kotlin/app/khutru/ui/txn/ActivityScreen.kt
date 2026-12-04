@@ -1,5 +1,6 @@
 package app.khutru.ui.txn
 
+import kotlinx.coroutines.flow.debounce
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -93,8 +94,12 @@ data class ActivityState(
 
 const val NOT_SET = "-"
 
+/** Search shows at most this many matches, newest first. */
+const val SEARCH_LIMIT = 500
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActivityViewModel(private val c: AppContainer) : ViewModel() {
+    private val born = System.nanoTime()
     private val zone = ZoneId.systemDefault()
     private val anchor = MutableStateFlow(LocalDate.now(zone))
     private val query = MutableStateFlow("")
@@ -111,17 +116,20 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
             b.firstDayOfMonth().toLocalDate() to b.lastDayOfMonth().toLocalDate()
         } else anchor.withDayOfMonth(1) to anchor.withDayOfMonth(anchor.lengthOfMonth())
 
-    private val txns = combine(anchor, c.settings.display, range, query) { a, d, r, q ->
-        // Searching looks through every entry; otherwise the chosen range, or the month.
-        if (q.isNotBlank()) LocalDate.of(1900, 1, 1) to LocalDate.of(2200, 1, 1) else r ?: monthRange(a, d.calendar)
+    // Searching asks the database across every entry (newest SEARCH_LIMIT matches), a moment after typing stops;
+    // otherwise the chosen range, or the month.
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private val txns = combine(anchor, c.settings.display, range, query.debounce { if (it.isBlank()) 0L else 250L }) { a, d, r, q ->
+        if (q.isNotBlank()) Triple(q.trim(), null, null) else (r ?: monthRange(a, d.calendar)).let { Triple(null, it.first, it.second) }
     }.distinctUntilChanged()
-        .flatMapLatest { (from, to) ->
-            c.txns.observeRange(null, from.atStartOfDay(zone).toInstant().toEpochMilli(),
-                to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1)
+        .flatMapLatest { (q, from, to) ->
+            if (q != null) c.db.txns().observeSearch("%" + q.replace("\\", "").replace("%", "").replace("_", "") + "%", SEARCH_LIMIT)
+            else c.txns.observeRange(null, from!!.atStartOfDay(zone).toInstant().toEpochMilli(),
+                to!!.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1)
         }
 
     private val period = combine(anchor, range) { a, r -> a to r }
-    val state: StateFlow<ActivityState> = combine(txns, filters, period, c.accounts.accounts, c.categories.categories) { list, f, per, accs, cats ->
+    val state: StateFlow<ActivityState> = combine(txns, filters, period, c.accounts.accounts, c.categories.categories) { list, f, per, accs, cats -> app.khutru.perf("activity ${list.size} entries, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         val (a, r) = per
         val (q, pf, people) = f
         val catMap = cats.associateBy { it.id }
@@ -146,7 +154,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
             categories = catMap, accountNames = names, accountCurrency = accs.associate { it.id to it.currency },
             people = people, personFilter = pf,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityState())
+    } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityState())
 
     fun setRange(from: LocalDate, to: LocalDate) {
         range.value = from to to
@@ -216,7 +224,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
             },
         )
         if (searching) Text(
-            if (s.query.isBlank()) "Search every entry by title, note, category, account or person." else "${s.days.sumOf { it.second.size }} found in all entries",
+            if (s.query.isBlank()) "Search every entry by title, note, category, account or person." else s.days.sumOf { it.second.size }.let { n -> if (n >= SEARCH_LIMIT) "Newest $n matches shown: add a word to narrow it down" else "$n found in all entries" },
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.shift(-1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous") }

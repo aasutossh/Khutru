@@ -1,5 +1,8 @@
 package app.khutru.ui.accounts
 
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,6 +83,8 @@ data class AccountDetailState(
     val accountCurrency: Map<String, String> = emptyMap(),
     val card: CardCycleInfo? = null,
     val trend: List<app.khutru.core.report.FlowBucket> = emptyList(),
+    /** True when older entries exist before the months shown. */
+    val hasOlder: Boolean = false,
 )
 
 /** Credit card bill status from the statement/due days. Amounts are positive minor units owed. */
@@ -93,35 +98,48 @@ data class CardCycleInfo(
 class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHandle) : ViewModel() {
     val accountId: String = checkNotNull(handle["id"])
 
+    /** Months of entries listed; older history enters as the balance before them. "Show older" adds 12. */
+    private val months = MutableStateFlow(12L)
+    fun showOlder() = months.update { it + 12 }
+
+    private val zone = ZoneId.systemDefault()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val window = months.flatMapLatest { m ->
+        val from = LocalDate.now(zone).withDayOfMonth(1).minusMonths(m - 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        combine(c.txns.observeRange(accountId, from, Long.MAX_VALUE), c.db.accounts().observeBalancesBefore(from),
+            c.db.txns().countBefore(accountId, from)) { t, b, older -> Triple(t, b.firstOrNull { it.accountId == accountId }?.balance, older > 0) }
+    }
+
     val state: StateFlow<AccountDetailState> = combine(
-        c.accounts.accounts, c.txns.observeRange(accountId, Long.MIN_VALUE, Long.MAX_VALUE), c.categories.categories, c.settings.display,
-    ) { accs, txns, cats, disp ->
+        c.accounts.accounts, window, c.categories.categories, c.settings.display,
+    ) { accs, (txns, before, hasOlder), cats, disp -> app.khutru.perf("account ${txns.size} entries") {
         val acc = accs.firstOrNull { it.id == accountId }
-        // Running balance: walk oldest → newest from the opening balance, then show newest first.
-        var running = acc?.openingBalance ?: 0
+        // Running balance: walk oldest → newest from the balance before the window, then show newest first.
+        var running = before ?: acc?.openingBalance ?: 0
+        val start = running
         val asc = txns.sortedWith(compareBy({ it.txn.date }, { it.txn.createdAt }))
         val rows = asc.map { t ->
             running += signedFor(t, accountId)
             LedgerRow(t, running)
         }.asReversed()
         AccountDetailState(acc, running, rows, cats.associateBy { it.id }, accs.associate { it.id to it.name },
-            accs.associate { it.id to it.currency }, acc?.let { cardInfo(it, asc, LocalDate.now(zone)) },
-            app.khutru.data.CashFlowTrend.monthly(asc.map { it.txn }, setOf(accountId), app.khutru.core.calendar.PeriodCalculator(disp.calendar), LocalDate.now(zone), zone))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountDetailState())
+            accs.associate { it.id to it.currency }, null,
+            app.khutru.data.CashFlowTrend.monthly(asc.map { it.txn }, setOf(accountId), app.khutru.core.calendar.PeriodCalculator(disp.calendar), LocalDate.now(zone), zone),
+            hasOlder = hasOlder).let { st -> st.copy(card = acc?.let { cardInfo(it, asc, LocalDate.now(zone), start) }) }
+    } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountDetailState())
 
     fun correctBalance(target: Long, note: String?) = viewModelScope.launch {
         c.accounts.correctBalance(accountId, target, note, c.txns)
     }
 
-    private val zone = ZoneId.systemDefault()
-
-    private fun cardInfo(a: AccountEntity, asc: List<TxnWithLines>, today: LocalDate): CardCycleInfo? {
+    private fun cardInfo(a: AccountEntity, asc: List<TxnWithLines>, today: LocalDate, start: Long): CardCycleInfo? {
         if (a.kind != AccountKind.CREDIT_CARD) return null
         val cycle = CreditCardCycle(a.statementDay ?: return null, a.dueDay ?: return null)
         fun day(t: TxnWithLines) = Instant.ofEpochMilli(t.txn.date).atZone(zone).toLocalDate()
         val period = cycle.periodFor(today)
         val lastStatement = period.start.minusDays(1)
-        val balanceAtStatement = a.openingBalance + asc.filter { !day(it).isAfter(lastStatement) }.sumOf { signedFor(it, a.id) }
+        val balanceAtStatement = start + asc.filter { !day(it).isAfter(lastStatement) }.sumOf { signedFor(it, a.id) }
         val after = asc.filter { day(it).isAfter(lastStatement) }
         return CardCycleInfo(
             periodStart = period.start, periodEnd = period.end,
@@ -223,6 +241,9 @@ fun AccountDetailScreen(
                             color = if (r.balanceAfter < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+            if (s.hasOlder) item {
+                androidx.compose.material3.TextButton(onClick = vm::showOlder, modifier = Modifier.fillMaxWidth().padding(8.dp)) { Text("Show older entries") }
             }
         }
     }

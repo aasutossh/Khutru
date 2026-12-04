@@ -1,6 +1,7 @@
 package app.khutru.data.db
 
 import androidx.room.Dao
+import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
@@ -28,25 +29,37 @@ interface AccountDao {
 
     @Upsert suspend fun upsert(account: AccountEntity)
 
+    // One pass over entries per side (grouped), not one per account: stays fast with years of history.
     @Query(
         """
         SELECT a.id AS accountId,
-          a.openingBalance
-            + COALESCE((SELECT SUM($SIGNED_AMOUNT) FROM txn t
-                        WHERE t.accountId = a.id AND t.status = 'POSTED' AND t.deleted = 0), 0)
-            + COALESCE((SELECT SUM(COALESCE(t.toAmount, t.amount)) FROM txn t
-                        WHERE t.toAccountId = a.id AND t.type = 'TRANSFER' AND t.status = 'POSTED' AND t.deleted = 0), 0)
-            AS balance,
-          a.openingBalance
-            + COALESCE((SELECT SUM($SIGNED_AMOUNT) FROM txn t
-                        WHERE t.accountId = a.id AND t.status = 'POSTED' AND t.cleared = 1 AND t.deleted = 0), 0)
-            + COALESCE((SELECT SUM(COALESCE(t.toAmount, t.amount)) FROM txn t
-                        WHERE t.toAccountId = a.id AND t.type = 'TRANSFER' AND t.status = 'POSTED' AND t.cleared = 1 AND t.deleted = 0), 0)
-            AS clearedBalance
-        FROM account a WHERE a.deleted = 0
+          a.openingBalance + COALESCE(o.total, 0) + COALESCE(i.total, 0) AS balance,
+          a.openingBalance + COALESCE(o.cleared, 0) + COALESCE(i.cleared, 0) AS clearedBalance
+        FROM account a
+        LEFT JOIN (SELECT t.accountId AS id, SUM($SIGNED_AMOUNT) AS total,
+                          SUM(CASE WHEN t.cleared = 1 THEN $SIGNED_AMOUNT ELSE 0 END) AS cleared
+                   FROM txn t WHERE t.status = 'POSTED' AND t.deleted = 0 GROUP BY t.accountId) o ON o.id = a.id
+        LEFT JOIN (SELECT t.toAccountId AS id, SUM(COALESCE(t.toAmount, t.amount)) AS total,
+                          SUM(CASE WHEN t.cleared = 1 THEN COALESCE(t.toAmount, t.amount) ELSE 0 END) AS cleared
+                   FROM txn t WHERE t.type = 'TRANSFER' AND t.status = 'POSTED' AND t.deleted = 0 GROUP BY t.toAccountId) i ON i.id = a.id
+        WHERE a.deleted = 0
         """
     )
     fun observeBalances(): Flow<List<AccountBalance>>
+
+    /** Each account's balance from entries dated before [before] (opening balance included); for windowed reports. */
+    @Query(
+        """
+        SELECT a.id AS accountId, a.openingBalance + COALESCE(o.total, 0) + COALESCE(i.total, 0) AS balance, 0 AS clearedBalance
+        FROM account a
+        LEFT JOIN (SELECT t.accountId AS id, SUM($SIGNED_AMOUNT) AS total FROM txn t
+                   WHERE t.status = 'POSTED' AND t.deleted = 0 AND t.date < :before GROUP BY t.accountId) o ON o.id = a.id
+        LEFT JOIN (SELECT t.toAccountId AS id, SUM(COALESCE(t.toAmount, t.amount)) AS total FROM txn t
+                   WHERE t.type = 'TRANSFER' AND t.status = 'POSTED' AND t.deleted = 0 AND t.date < :before GROUP BY t.toAccountId) i ON i.id = a.id
+        WHERE a.deleted = 0
+        """
+    )
+    fun observeBalancesBefore(before: Long): Flow<List<AccountBalance>>
 
     @Query(
         """
@@ -143,6 +156,30 @@ interface TxnDao {
     @Transaction
     @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' ORDER BY date")
     fun observePosted(): Flow<List<TxnWithLines>>
+
+    /** Entries whose title, note, category, account or person contains [like] (a LIKE pattern), newest first. */
+    @Transaction
+    @Query(
+        """SELECT * FROM txn t WHERE t.deleted = 0 AND t.status = 'POSTED' AND (
+             t.title LIKE :like OR t.note LIKE :like
+             OR EXISTS (SELECT 1 FROM txn_line l JOIN category c ON c.id = l.categoryId WHERE l.txnId = t.id AND l.deleted = 0 AND c.name LIKE :like)
+             OR EXISTS (SELECT 1 FROM account a WHERE a.id = t.accountId AND a.name LIKE :like)
+             OR EXISTS (SELECT 1 FROM person p WHERE p.id = t.spentBy AND p.name LIKE :like))
+           ORDER BY t.date DESC, t.createdAt DESC LIMIT :limit"""
+    )
+    fun observeSearch(like: String, limit: Int): Flow<List<TxnWithLines>>
+
+    @Query("SELECT COUNT(*) FROM txn WHERE deleted = 0 AND status = 'POSTED' AND (accountId = :accountId OR toAccountId = :accountId) AND date < :before")
+    fun countBefore(accountId: String, before: Long): Flow<Int>
+
+    /** The newest [limit] posted entries since [from], with their lines (Home's "Recent"). */
+    @Transaction
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' AND date >= :from ORDER BY date DESC, createdAt DESC LIMIT :limit")
+    fun observeLatest(from: Long, limit: Int): Flow<List<TxnWithLines>>
+
+    @Transaction
+    @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' AND date >= :from ORDER BY date")
+    fun observePostedFrom(from: Long): Flow<List<TxnWithLines>>
 
     @Transaction
     @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'DUE' ORDER BY date")
@@ -315,6 +352,13 @@ interface AttachmentDao {
 interface SampleDao {
     @Query("UPDATE txn SET deleted = 1, dirty = 1, updatedAt = :now WHERE deleted = 0 AND (sourceRef LIKE :ref || '%' OR accountId IN (:accounts) OR toAccountId IN (:accounts))")
     suspend fun removeTxns(ref: String, accounts: List<String>, now: Long)
+
+    /** Stress-test rows (debug builds): bulk insert without syncing, and hard delete. */
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE) suspend fun insertTxns(rows: List<TxnEntity>)
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE) suspend fun insertLines(rows: List<TxnLineEntity>)
+    @Query("DELETE FROM txn_line WHERE txnId IN (SELECT id FROM txn WHERE sourceRef LIKE 'stress:%')") suspend fun deleteStressLines()
+    @Query("DELETE FROM txn WHERE sourceRef LIKE 'stress:%'") suspend fun deleteStressTxns()
+    @Query("SELECT COUNT(*) FROM txn WHERE sourceRef LIKE 'stress:%'") suspend fun stressCount(): Int
     @Query("UPDATE account SET deleted = 1, dirty = 1, updatedAt = :now WHERE id IN (:ids)")
     suspend fun removeAccounts(ids: List<String>, now: Long)
     @Query("UPDATE loan SET deleted = 1, dirty = 1, updatedAt = :now WHERE id LIKE 'sample-%'") suspend fun removeLoans(now: Long)

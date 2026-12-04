@@ -61,8 +61,6 @@ data class YearSummary(
 /** Pure report calculations. Calculation rules: docs/research-2026-12-03.md "Calculation rules". */
 class Reports(private val ledger: Ledger, private val periods: PeriodCalculator) {
 
-    private fun Entry.inRange(r: DateRange) = date in r
-
     /** Daybook with running balance, for one account or (null) all included accounts. */
     fun cashbook(accountId: String?, range: DateRange): Cashbook {
         val ids = accountId?.let { listOf(it) } ?: ledger.accounts.keys.toList()
@@ -70,7 +68,7 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
         val opening = ids.sumOf { ledger.balance(it, before) }
         var bal = opening
         var tin = 0L; var tout = 0L
-        val rows = ledger.entries.filter { e -> e.inRange(range) && (e.accountId in ids || e.toAccountId in ids) }.mapNotNull { e ->
+        val rows = ledger.entriesIn(range).filter { e -> e.accountId in ids || e.toAccountId in ids }.mapNotNull { e ->
             val d = ledger.delta(e, ids)
             if (d == 0L && e.type == EntryType.TRANSFER) return@mapNotNull null // internal transfer in an all-accounts view
             bal += d
@@ -82,7 +80,7 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
 
     fun totals(range: DateRange): FlowTotals {
         var inc = 0L; var exp = 0L; var adj = 0L
-        ledger.entries.filter { it.inRange(range) && it.accountId in ledger.accounts }.forEach {
+        ledger.entriesIn(range).filter { it.accountId in ledger.accounts }.forEach {
             when (it.type) {
                 EntryType.INCOME -> inc += it.amount
                 EntryType.EXPENSE -> exp += it.amount
@@ -106,7 +104,7 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
     fun categoryBreakdown(range: DateRange, income: Boolean, parentId: String? = null): List<Slice> {
         val type = if (income) EntryType.INCOME else EntryType.EXPENSE
         val sums = LinkedHashMap<String?, Pair<Long, Int>>()
-        ledger.flows().filter { it.type == type && it.inRange(range) }.forEach { e ->
+        ledger.flowsIn(range).filter { it.type == type }.forEach { e ->
             e.lines.forEach { l ->
                 val key: String? = if (parentId == null) ledger.topOf(l.categoryId) else when {
                     l.categoryId == parentId -> parentId
@@ -159,13 +157,13 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
 
     /** Expense per day, for the calendar heatmap. Days without spend are absent. */
     fun dailySpend(range: DateRange): Map<LocalDate, Long> =
-        ledger.flows().filter { it.type == EntryType.EXPENSE && it.inRange(range) }
+        ledger.flowsIn(range).filter { it.type == EntryType.EXPENSE }
             .groupBy { it.date }.mapValues { (_, v) -> v.sumOf { it.amount } }.toSortedMap()
 
     /** Spend by payee/title, case- and space-insensitive. */
     fun topPayees(range: DateRange, limit: Int = 20, income: Boolean = false): List<PayeeTotal> {
         val type = if (income) EntryType.INCOME else EntryType.EXPENSE
-        return ledger.flows().filter { it.type == type && it.inRange(range) && it.title.isNotBlank() }
+        return ledger.flowsIn(range).filter { it.type == type && it.title.isNotBlank() }
             .groupBy { it.title.trim().lowercase().replace(Regex("""\s+"""), " ") }
             .map { (_, v) -> PayeeTotal(v.first().title.trim(), v.sumOf { it.amount }, v.size) }
             .sortedByDescending { it.amount }.take(limit)
@@ -173,7 +171,7 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
 
     fun tagTotals(range: DateRange): Map<String, Long> {
         val out = HashMap<String, Long>()
-        ledger.flows().filter { it.type == EntryType.EXPENSE && it.inRange(range) }.forEach { e ->
+        ledger.flowsIn(range).filter { it.type == EntryType.EXPENSE }.forEach { e ->
             e.tags.forEach { t -> out[t] = (out[t] ?: 0) + e.amount }
         }
         return out
@@ -184,7 +182,7 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
      * (e.g. one SMS entered by hand and again from the inbox).
      */
     fun dataQuality(range: DateRange, windowDays: Long = 1): DataQuality {
-        val flows = ledger.flows().filter { it.inRange(range) }.toList()
+        val flows = ledger.flowsIn(range).toList()
         val uncategorised = flows.filter { e -> e.lines.any { it.categoryId == null } }
         val dups = mutableListOf<DuplicatePair>()
         flows.groupBy { Triple(it.accountId, it.type, it.amount) }.values.forEach { group ->
@@ -207,7 +205,7 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
             previous = totals(periods.previousPeriod(range)),
             months = months,
             topCategories = categoryBreakdown(range, income = false).take(5),
-            largestExpenses = ledger.flows().filter { it.type == EntryType.EXPENSE && it.inRange(range) }
+            largestExpenses = ledger.flowsIn(range).filter { it.type == EntryType.EXPENSE }
                 .sortedByDescending { it.amount }.take(5).toList(),
             averageMonthlyExpense = if (activeMonths.isEmpty()) 0 else activeMonths.sumOf { it.expense } / activeMonths.size,
             bestMonth = activeMonths.maxByOrNull { it.net },

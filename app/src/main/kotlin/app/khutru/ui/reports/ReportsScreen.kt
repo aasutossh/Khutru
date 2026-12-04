@@ -1,5 +1,7 @@
 package app.khutru.ui.reports
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.clickable
@@ -126,6 +128,7 @@ data class ReportsState(
 )
 
 class ReportsViewModel(private val c: AppContainer) : ViewModel() {
+    private val born = System.nanoTime()
     private val zone = ZoneId.systemDefault()
     val choice = MutableStateFlow(RangeChoice.THIS_MONTH)
     val custom = MutableStateFlow(LocalDate.now(zone).minusDays(29) to LocalDate.now(zone))
@@ -150,9 +153,37 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
 
     private val inputs = combine(choice, custom, drill, c.people.people, personFilter) { a, b, d, p, f -> Inputs(a, b, d, p, f) }
 
+    /**
+     * Reports read only the entries they can show: the range, the period before it, the same period last year and
+     * the 12-month charts. Older history enters as each account's balance before that window (summed in SQL), so a
+     * long history does not slow the screen down.
+     */
+    private fun windowStart(inp: Inputs, disp: app.khutru.settings.DisplaySettings): LocalDate {
+        val today = LocalDate.now(zone)
+        val range = rangeFor(inp.choice, inp.custom, PeriodCalculator(disp.calendar), today)
+        return listOf(range.start.minusDays(range.days.toLong() + 1), range.start.minusYears(1).minusDays(35),
+            today.withDayOfMonth(1).minusMonths(13)).min()
+    }
+
+    private class Window(val from: LocalDate, val txns: List<app.khutru.data.db.TxnWithLines>, val before: Map<String, Long>)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val window = combine(inputs, c.settings.display) { inp, disp -> windowStart(inp, disp) }
+        .distinctUntilChanged()
+        .flatMapLatest { from ->
+            val ms = from.atStartOfDay(zone).toInstant().toEpochMilli()
+            combine(c.db.txns().observePostedFrom(ms), c.db.accounts().observeBalancesBefore(ms)) { t, b ->
+                Window(from, t, b.associate { it.accountId to it.balance })
+            }
+        }
+
     val state: StateFlow<ReportsState> = combine(
-        c.accounts.accounts, c.categories.categories, c.db.txns().observePosted(), c.settings.display, inputs,
-    ) { accs, cats, allTxns, disp, inp ->
+        c.accounts.accounts, c.categories.categories, window, c.settings.display, inputs,
+    ) { accsAll, cats, win, disp, inp ->
+        val allTxns = win.txns
+        // Accounts start the window at their balance on that day.
+        val accs = accsAll.map { a -> a.copy(openingBalance = win.before[a.id] ?: a.openingBalance) }
+        app.khutru.perf("reports ${allTxns.size} entries, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         // One person's view: only their expenses (spent-by applies to expenses), so every section shows their spending.
         val txns = when (val f = inp.person) {
             null -> allTxns
@@ -209,7 +240,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             people = inp.people, personFilter = inp.person,
             byPerson = if (inp.person != null) emptyList() else app.khutru.data.SpentBy.totals(txns.map { it.txn }, accs, disp.homeCurrency, range.start, range.endInclusive, zone),
             personNames = inp.people.associate { it.id to it.name },
-        )
+        ) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReportsState())
 
     fun drillInto(categoryId: String?, name: String) { if (categoryId != null && drill.value == null) drill.value = categoryId to name }

@@ -1,5 +1,6 @@
 package app.khutru.core.report
 
+import app.khutru.core.calendar.DateRange
 import java.time.LocalDate
 
 /** Ledger snapshot used by reports. Callers pass POSTED, non-deleted entries only. */
@@ -72,9 +73,41 @@ class Ledger(
     /** Effect of [e] on the sum of [ids]; a transfer between two of them nets to zero. */
     fun delta(e: Entry, ids: Collection<String>): Long = ids.sumOf { delta(e, it) }
 
+    /** Entry dates as epoch days, for binary search. */
+    private val days: LongArray = LongArray(this.entries.size) { this.entries[it].date.toEpochDay() }
+
+    /** Index of the first entry dated after [day]. */
+    private fun after(day: Long): Int {
+        var lo = 0; var hi = days.size
+        while (lo < hi) { val mid = (lo + hi) ushr 1; if (days[mid] <= day) lo = mid + 1 else hi = mid }
+        return lo
+    }
+
+    /** Entries dated within [range] (a view, no copying). Reports use this instead of scanning every entry. */
+    fun entriesIn(range: DateRange): List<Entry> =
+        entries.subList(after(range.start.toEpochDay() - 1), after(range.endInclusive.toEpochDay()))
+
+    /** Income/expense entries within [range] counted in reports. */
+    fun flowsIn(range: DateRange): Sequence<Entry> = entriesIn(range).asSequence()
+        .filter { (it.type == EntryType.INCOME || it.type == EntryType.EXPENSE) && it.accountId in accounts }
+
+    /** Running balance change per account after each entry, built once: balances are then a binary search. */
+    private val running: Map<String, LongArray> by lazy {
+        val sums = this.accounts.keys.associateWith { LongArray(this.entries.size) }
+        val totals = HashMap<String, Long>()
+        this.entries.forEachIndexed { i, e ->
+            for (id in listOfNotNull(e.accountId, e.toAccountId).distinct()) {
+                if (id in sums) totals[id] = (totals[id] ?: 0) + delta(e, id)
+            }
+            for ((id, arr) in sums) arr[i] = totals[id] ?: 0
+        }
+        sums
+    }
+
     fun balance(accountId: String, onOrBefore: LocalDate): Long {
         val a = accounts[accountId] ?: return 0
-        return a.opening + entries.asSequence().takeWhile { !it.date.isAfter(onOrBefore) }.sumOf { delta(it, accountId) }
+        val n = after(onOrBefore.toEpochDay())
+        return a.opening + if (n == 0) 0 else running.getValue(accountId)[n - 1]
     }
 
     /** Top-level ancestor of a category (itself when top-level). */
