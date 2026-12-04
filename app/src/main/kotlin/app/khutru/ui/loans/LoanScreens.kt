@@ -66,6 +66,7 @@ import app.khutru.ui.components.KField
 import app.khutru.ui.components.KMoreOptions
 import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KStepper
 import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
@@ -287,7 +288,8 @@ fun EditLoanScreen(onDone: () -> Unit, vm: EditLoanViewModel = viewModel(factory
         linked?.name,
     )
 
-    KPage(
+    // A new loan is set up step by step; editing one keeps everything on one page.
+    if (f.isNew) NewLoanSteps(f, accounts, vm, onDone) { pick = it } else KPage(
         title = if (f.isNew) "New loan" else "Edit loan",
         onBack = onDone,
         bottomBar = { KBottomAction("Save loan", vm::save) },
@@ -350,6 +352,122 @@ fun EditLoanScreen(onDone: () -> Unit, vm: EditLoanViewModel = viewModel(factory
         KDatePickerDialog(if (which == "start") f.start else f.firstDue, onDismiss = { pick = null }) { date ->
             vm.update { if (which == "start") it.copy(start = date, firstDue = if (it.firstDue.isAfter(date)) it.firstDue else date.plusMonths(1)) else it.copy(firstDue = date) }
             pick = null
+        }
+    }
+}
+
+/** A new loan, one question per step: who, how much, the repayment plan, dates, then a summary to save. */
+@Composable
+private fun NewLoanSteps(f: LoanForm, accounts: List<AccountEntity>, vm: EditLoanViewModel, onDone: () -> Unit, onPick: (String) -> Unit) {
+    val d = LocalDisplay.current
+    val ccy = d.currency(f.currency)
+    var step by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    val lent = f.direction == LoanDirection.LENT
+    val principal = parseMinor(f.principal, f.currency)?.takeIf { it > 0 }
+    val rateOk = f.interest == InterestType.NONE || f.rate.toBigDecimalOrNull()?.let { it > BigDecimal.ZERO } == true
+    val steps = listOf("Who", "Amount", "Repayment", "Dates", "Summary")
+    val why = when (step) {
+        0 -> "Who the loan is with, so you can tell your loans apart."
+        1 -> "The amount you " + (if (lent) "lent" else "borrowed") + ". Pick the account the money " +
+            (if (lent) "left from" else "came into") + " to keep its balance right."
+        2 -> "With an EMI plan, Khutru reminds you of each payment and splits it into principal and interest."
+        3 -> "Dates place the payments on the calendar. Today and a month from now are fine if you're unsure."
+        else -> "Check it over. You can edit everything except the amount later."
+    }
+    val ok = when (step) {
+        0 -> f.counterparty.isNotBlank()
+        1 -> principal != null
+        2 -> when (f.planBy) {
+            "TENURE" -> rateOk && f.tenure.toIntOrNull() in 1..1200
+            "EMI" -> rateOk && (parseMinor(f.emi, f.currency) ?: 0) > 0
+            else -> true
+        }
+        else -> true
+    }
+    KStepper(
+        title = "New loan", steps = steps, current = step, why = why,
+        onNext = { if (step == steps.lastIndex) vm.save() else step++ },
+        onBack = if (step == 0) null else ({ step-- }),
+        onClose = onDone, nextEnabled = ok,
+        nextLabel = if (step == steps.lastIndex) "Save loan" else "Next",
+        onSkip = when (step) {
+            2 -> ({ vm.update { it.copy(planBy = "NONE", interest = InterestType.NONE, rate = "") }; step++ })
+            3 -> ({ step++ })
+            else -> null
+        },
+    ) {
+        item(key = "step$step") {
+            KCard {
+                when (step) {
+                    0 -> {
+                        KChoiceChips(listOf(LoanDirection.BORROWED to "I borrowed", LoanDirection.LENT to "I lent"), f.direction,
+                            { dir -> vm.update { it.copy(direction = dir) } })
+                        KField(f.counterparty, { v -> vm.update { it.copy(counterparty = v) } }, if (lent) "Lent to" else "Borrowed from",
+                            placeholder = if (lent) "Person's name" else "Bank, cooperative or person")
+                    }
+                    1 -> {
+                        KField(f.principal, { v -> vm.update { it.copy(principal = v) } }, "Amount (${f.currency})", number = true)
+                        Text(if (lent) "Paid from account" else "Received into / EMIs paid from", style = MaterialTheme.typography.labelLarge)
+                        val usable = accounts.filter { it.currency == f.currency }
+                        if (usable.isNotEmpty()) AccountChips(usable, f.linkedAccountId) { id ->
+                            vm.update { it.copy(linkedAccountId = if (it.linkedAccountId == id) null else id) }
+                        } else Text("No account yet: you can link one later.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (f.linkedAccountId != null) KToggleRow(
+                            if (lent) "Record the money going out now" else "Record the money coming in now",
+                            f.recordDisbursement, { v -> vm.update { it.copy(recordDisbursement = v) } },
+                            subtitle = "Turn off if the account balance already includes it",
+                        )
+                    }
+                    2 -> {
+                        KChoiceChips(listOf("NONE" to "Whenever", "TENURE" to "EMI by months", "EMI" to "Fixed EMI amount"), f.planBy, { k ->
+                            vm.update { if (k == "NONE") it.copy(planBy = k, interest = InterestType.NONE, rate = "") else it.copy(planBy = k) }
+                        })
+                        if (f.planBy == "NONE") Text("Record repayments whenever they happen, e.g. a friend paying back in parts.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else {
+                            KField(f.rate, { v ->
+                                vm.update {
+                                    it.copy(rate = v, interest = when {
+                                        v.isBlank() -> InterestType.NONE
+                                        it.interest == InterestType.NONE -> InterestType.REDUCING
+                                        else -> it.interest
+                                    })
+                                }
+                            }, "Yearly interest % (blank = none)", number = true)
+                            if (f.interest != InterestType.NONE) KChoiceChips(
+                                listOf(InterestType.REDUCING to "Reducing balance", InterestType.FLAT to "Flat"), f.interest,
+                                { t -> vm.update { it.copy(interest = t) } })
+                            if (f.planBy == "TENURE") {
+                                KField(f.tenure, { v -> vm.update { it.copy(tenure = v.filter(Char::isDigit).take(4)) } }, "Number of months", number = true)
+                                vm.previewEmi()?.let { Text("EMI: " + d.money(it, ccy), style = MaterialTheme.typography.titleMedium) }
+                            } else KField(f.emi, { v -> vm.update { it.copy(emi = v) } }, "EMI per month", number = true)
+                        }
+                    }
+                    3 -> {
+                        KNavRow("Started on", value = d.date(f.start)) { onPick("start") }
+                        if (f.planBy != "NONE") { KDivider(); KNavRow("First EMI on", value = d.date(f.firstDue)) { onPick("due") } }
+                    }
+                    else -> {
+                        @Composable fun line(label: String, value: String) = Row {
+                            Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(value, fontWeight = FontWeight.SemiBold)
+                        }
+                        line(if (lent) "Lent to" else "Borrowed from", f.counterparty.trim())
+                        line("Amount", principal?.let { d.money(it, ccy) } ?: "?")
+                        line("Account", accounts.firstOrNull { it.id == f.linkedAccountId }?.name ?: "None")
+                        line("Repayment", when (f.planBy) {
+                            "TENURE" -> (vm.previewEmi()?.let { d.money(it, ccy) + " × " } ?: "") + "${f.tenure} months"
+                            "EMI" -> parseMinor(f.emi, f.currency)?.let { d.money(it, ccy) + " a month" } ?: "Fixed EMI"
+                            else -> "Whenever"
+                        })
+                        if (f.interest != InterestType.NONE) line("Interest", f.rate + "% " + if (f.interest == InterestType.FLAT) "flat" else "reducing")
+                        line("Started", d.date(f.start))
+                        if (f.planBy != "NONE") line("First EMI", d.date(f.firstDue))
+                        f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+            }
         }
     }
 }

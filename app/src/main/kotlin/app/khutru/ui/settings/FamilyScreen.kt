@@ -142,13 +142,13 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
         title = "Family", onBack = onBack,
         subtitle = "Joining shares nothing: each person picks which of their accounts others can see",
         actions = { if (sync.signedIn) IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, "Refresh") } },
-        bottomBar = { if (!sync.signedIn) KBottomAction("Open Sync", onClick = onSync) },
+        bottomBar = { if (!sync.signedIn) KBottomAction(if (sync.configured) "Sign in" else "Set up sync step by step", onClick = onSync) },
     ) {
         if (!sync.signedIn) {
             item(key = "signin") {
                 KCard {
-                    KCardTitle("Sign in first")
-                    Text("Connect your project and sign in under Sync. Got an invite? Tap \"Paste an invite\" there." +
+                    KCardTitle("Sign in first", "Family sharing works through sync")
+                    Text("A few short steps: what sync does, connect a project (or paste an invite), sign in with your email, then create or join a family." +
                         (if (pending != null) " An invite is waiting: you can join right after signing in." else ""),
                         style = MaterialTheme.typography.bodyMedium)
                 }
@@ -266,7 +266,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
 }
 
 @Composable
-private fun JoinCard(pending: String?, onJoin: (String) -> Unit) {
+internal fun JoinCard(pending: String?, onJoin: (String) -> Unit) {
     var text by remember(pending) { mutableStateOf(pending.orEmpty()) }
     KCard {
         KCardTitle("Join a family")
@@ -276,7 +276,7 @@ private fun JoinCard(pending: String?, onJoin: (String) -> Unit) {
 }
 
 @Composable
-private fun CreateCard(onCreate: (String) -> Unit) {
+internal fun CreateCard(onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     KCard {
         KCardTitle("Or start a family")

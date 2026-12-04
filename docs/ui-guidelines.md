@@ -22,6 +22,7 @@ Build screens from these. Do not hand-roll look-alikes.
 | `KChoiceChips` | One choice out of a few (2–6) options. |
 | `KMoreOptions` | Optional settings of a form, folded. Its closed state lists what is set inside. |
 | `KBottomAction` | The page's main action (Save, Add…), pinned at the bottom. |
+| `KStepper` (`Stepper.kt`) | A guided first-time setup (salary, new loan, sync): one step per page, 1–3 inputs, Back + Next. |
 | `LabeledDonut` | Share charts: each slice named with its %, no legend needed. |
 | `KDivider` | Between rows inside one card. |
 
