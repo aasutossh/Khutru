@@ -545,10 +545,15 @@ create policy p_receipts_read on storage.objects for select using (
 drop policy if exists p_receipts_write on storage.objects;
 create policy p_receipts_write on storage.objects for insert with check (
   bucket_id = 'receipts' and public.can_write_account(((storage.foldername(name))[1])::uuid));
--- Uploads use x-upsert, so a retried upload replaces the object; removing a receipt deletes it.
+-- Uploads use x-upsert, so a retried upload replaces the object: only by the user who uploaded it.
 drop policy if exists p_receipts_update on storage.objects;
 create policy p_receipts_update on storage.objects for update using (
-  bucket_id = 'receipts' and public.can_write_account(((storage.foldername(name))[1])::uuid));
+  bucket_id = 'receipts' and owner_id = (select auth.uid())::text
+  and public.can_write_account(((storage.foldername(name))[1])::uuid));
+-- A receipt image can be deleted only after its attachment row is marked removed (so the removal is recorded).
 drop policy if exists p_receipts_delete on storage.objects;
 create policy p_receipts_delete on storage.objects for delete using (
-  bucket_id = 'receipts' and public.can_write_account(((storage.foldername(name))[1])::uuid));
+  bucket_id = 'receipts' and public.can_write_account(((storage.foldername(name))[1])::uuid)
+  and exists (select 1 from public.attachment at
+              where at.deleted and at.txn_id::text = (storage.foldername(name))[2]
+                and at.id::text || '.webp' = storage.filename(name)));

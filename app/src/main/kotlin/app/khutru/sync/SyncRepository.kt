@@ -99,7 +99,7 @@ class SyncRepository(
         // Removed receipts: drop the local copy (also for ones removed on another phone) and the Storage object.
         for (a in db.attachments().removed()) {
             receiptFile(a).delete()
-            val path = a.remotePath ?: continue
+            val path = receiptPath(a) ?: continue
             runCatching { api.deleteObject(tok, "receipts", path) }.onSuccess {
                 db.attachments().upsert(a.copy(remotePath = null, updatedAt = System.currentTimeMillis(), dirty = true)); n++
             }
@@ -107,7 +107,7 @@ class SyncRepository(
         for (a in db.attachments().pendingUpload()) {
             val f = receiptFile(a).takeIf { it.exists() } ?: continue
             val txn = db.txns().get(a.txnId)?.txn ?: continue
-            val path = "${txn.accountId}/${a.txnId}/${a.id}.webp"
+            val path = "${txn.accountId}/${a.txnId}/${a.id}.webp".takeIf { RECEIPT_PATH.matches(it) } ?: continue
             runCatching { api.putObject(tok, "receipts", path, f.readBytes(), "image/webp") }.onSuccess {
                 db.attachments().upsert(a.copy(remotePath = path, updatedAt = System.currentTimeMillis(), dirty = true)); n++
             }
@@ -115,9 +115,16 @@ class SyncRepository(
         return n
     }
 
+    /**
+     * The Storage path of [a] as synced, used only if it is exactly {uuid}/{this entry}/{this receipt}.webp, so a
+     * tampered row cannot point a download or delete at another object.
+     */
+    private fun receiptPath(a: app.khutru.data.db.AttachmentEntity): String? =
+        a.remotePath?.takeIf { RECEIPT_PATH.matches(it) && it.endsWith("/${a.txnId}/${a.id}.webp") }
+
     /** Fetches a receipt synced from another phone and keeps it locally; null when offline or not signed in. */
     suspend fun downloadReceipt(a: app.khutru.data.db.AttachmentEntity): java.io.File? = withContext(Dispatchers.IO) {
-        val path = a.remotePath ?: return@withContext null
+        val path = receiptPath(a) ?: return@withContext null
         runCatching {
             val (api, tok) = token()
             val bytes = api.getObject(tok, "receipts", path)
@@ -178,3 +185,5 @@ class SyncRepository(
 }
 
 data class FamilyMember(val userId: String, val name: String)
+
+private val RECEIPT_PATH = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.webp$")
