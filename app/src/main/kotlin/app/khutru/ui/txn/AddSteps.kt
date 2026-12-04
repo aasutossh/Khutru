@@ -1,15 +1,15 @@
 package app.khutru.ui.txn
 
 /** A question a new entry can ask, one at a time, before the full form (Settings → Quick add steps). */
-enum class AddStep(val title: String, val description: String) {
-    TITLE("Title", "What it was: Momo, Rent, Salary"),
-    CATEGORY("Category", "Skipped when the title already sets it, and for transfers"),
-    AMOUNT("Amount", "Calculator keypad, with the account it is paid from"),
-    ACCOUNT("Account", "Which account, as a step of its own"),
-    DATE("Date", "Today, yesterday or another day"),
-    TIME("Time", "Now or another time"),
-    NOTE("Note", "A line of detail"),
-    SPENT_BY("Spent by", "Who in the family spent it (expenses only)"),
+enum class AddStep(val title: String, val description: String, val prompt: String) {
+    TITLE("Title", "What it was: Momo, Rent, Salary", "Enter title"),
+    CATEGORY("Category", "Skipped when the title already sets it, and for transfers", "Select category"),
+    AMOUNT("Amount", "Calculator keypad, with the account it is paid from", "Enter amount"),
+    ACCOUNT("Account", "Which account, as a step of its own", "Choose account"),
+    DATE("Date", "Today, yesterday or another day", "Pick the day"),
+    TIME("Time", "Now or another time", "Pick the time"),
+    NOTE("Note", "A line of detail", "Add a note"),
+    SPENT_BY("Spent by", "Who in the family spent it (expenses only)", "Who spent it"),
 }
 
 /**

@@ -250,8 +250,12 @@ fun EditTxnScreen(
             }
         },
     ) {
+        // One list item for the whole form (a handful of cards). As separate lazy items, a card scrolled off by the keypad
+        // was deactivated, and a Material Surface in it then crashed Compose on the next change ("visitAncestors called
+        // on an unattached node", material3 ChildSemanticsNode).
+        item(key = "form") { Column {
         // Quick entries: one tap fills the form ("Tea Rs 50"); then Save.
-        if (vm.plainNew && loanMode == null && quick.isNotEmpty() && features[app.khutru.settings.Feature.QUICK]) item(key = "quick") {
+        if (vm.plainNew && loanMode == null && quick.isNotEmpty() && features[app.khutru.settings.Feature.QUICK]) Column {
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) {
                 items(quick.size) { i ->
@@ -263,7 +267,7 @@ fun EditTxnScreen(
             }
         }
         quickSaved?.let { n ->
-            item(key = "quick-saved") {
+            Column {
                 Text("Saved \"$n\" as a quick entry: it shows here on new entries.", Modifier.padding(horizontal = 20.dp),
                     color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
             }
@@ -271,7 +275,7 @@ fun EditTxnScreen(
 
         // The form reads in the same order as the steps sheet: kind › what (title, category, note) › how much › when › extras.
         // 1. What kind of entry; salary/bonus and the loan choices sit with it.
-        if (s.type != TxnType.ADJUSTMENT) item(key = "type") {
+        if (s.type != TxnType.ADJUSTMENT) Column {
             KCard {
                 // "Loan" starts a loan or pays one; only for new entries (saved loan entries edit as transfers).
                 val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer") +
@@ -321,7 +325,7 @@ fun EditTxnScreen(
         // 2. What: title, then its category (or, for a transfer, the two accounts), then a note. Loans name the other side.
         val plain = loanMode == null && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)
         val transfer = loanMode == null && s.type == TxnType.TRANSFER
-        if (loanMode != LoanMode.REPAY) item(key = "what") {
+        if (loanMode != LoanMode.REPAY) Column {
             KCard {
                 OutlinedTextField(
                     value = s.title, onValueChange = vm::setTitle,
@@ -331,10 +335,9 @@ fun EditTxnScreen(
                 )
                 // The category the title points to (a rule or past entries), right where the title was typed.
                 val suggestion = s.suggestedCategoryId?.takeIf { it != s.categoryId }?.let { catById[it] }
-                if (suggestion != null && plain && !s.split) {
-                    AssistChip(onClick = { vm.setCategory(suggestion.id) },
-                        leadingIcon = { Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp)) },
-                        label = { Text("Use ${suggestion.name}") })
+                // Hidden while a prompt is open: the prompt shows its own.
+                if (suggestion != null && plain && !s.split && promptStep == null) {
+                    SuggestedCategoryPill("Use ${suggestion.name}") { vm.setCategory(suggestion.id) }
                 }
                 if (plain) {
                     if (!s.split) {
@@ -366,7 +369,7 @@ fun EditTxnScreen(
         }
 
         // 3. How much, and from or into which account.
-        item(key = "amount") {
+        Column {
             KCard {
                 // Amount display: tap to bring up the calculator keypad.
                 AmountDisplay(
@@ -424,7 +427,7 @@ fun EditTxnScreen(
         }
 
         // 4. When.
-        item(key = "when") {
+        Column {
             KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Change date") { showDate = true; keypadFor = null }
                     .heightIn(min = 56.dp).padding(vertical = 4.dp),
@@ -444,7 +447,7 @@ fun EditTxnScreen(
 
         // 5. Extras, shown only when wanted: "Spent by" stays in view (most family entries need it); tags, receipt, bank
         // charge and the bill link each appear when their "+" button is tapped, or when they already hold something.
-        if (loanMode == null && s.type != TxnType.ADJUSTMENT) item(key = "more") {
+        if (loanMode == null && s.type != TxnType.ADJUSTMENT) Column {
             val receiptCount = vm.receipts.collectAsStateWithLifecycle().value.size + vm.pendingReceipts.collectAsStateWithLifecycle().value.size
             var showTags by rememberSaveable { mutableStateOf(false) }
             var showReceipt by rememberSaveable { mutableStateOf(false) }
@@ -493,11 +496,12 @@ fun EditTxnScreen(
                 }
             }
         }
-        if (loanMode == LoanMode.BORROW || loanMode == LoanMode.LEND) item(key = "loan-hint") {
+        if (loanMode == LoanMode.BORROW || loanMode == LoanMode.LEND) Column {
             Text("Interest, EMI and tenure can be added later: More → Loans → this loan → Edit.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        s.error?.let { e -> item(key = "error") { Text(e, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error) } }
+        s.error?.let { e -> Text(e, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error) }
+        } }
     }
 
     val cfg = stepsCfg

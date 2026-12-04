@@ -1,6 +1,9 @@
 package app.khutru.ui.txn
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,7 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,31 +91,35 @@ internal fun AddPromptSheet(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     // Reads the latest state, so an answer given in the same tap (a category from the title) counts.
     val applies: (AddStep) -> Boolean = { stepApplies(it, vm.ui.value, features) }
-    fun advance() { focusManager.clearFocus(); cfg.next(step, applies)?.let(onStep) ?: onFinish() }
-    val last = cfg.isLast(step, applies)
-    val nextLabel = if (!last) "Next" else if (cfg.addImmediately) "Add" else "Done"
-    val shown = cfg.steps.filter { it == step || applies(it) }
+    // Focus leaves the text field first and the next prompt comes a frame later: swapping out a focused field in the
+    // same frame crashed Compose ("visitAncestors called on an unattached node").
+    fun advance() {
+        focusManager.clearFocus()
+        scope.launch {
+            androidx.compose.runtime.withFrameNanos { }
+            cfg.next(step, applies)?.let(onStep) ?: onFinish()
+        }
+    }
+    // The button names what comes next ("Select category", "Enter amount"), as Cashew does; the last one adds.
+    val nextStep = cfg.next(step, applies)
+    val nextLabel = nextStep?.prompt ?: if (cfg.addImmediately) "Add" else "Done"
+    val first = cfg.steps.firstOrNull() == step
     val typeColor = when (s.type) { TxnType.INCOME -> MoneyColors.income(); TxnType.EXPENSE -> MoneyColors.expense(); else -> MaterialTheme.colorScheme.primary }
 
     @Composable fun NextButton() = Button(onClick = ::advance, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
         Text(nextLabel, style = MaterialTheme.typography.titleMedium)
     }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // One prompt in front of the full form, which stays in view behind it. A tap outside (or Back) closes the prompt
+    // and keeps every answer given so far: the form behind already holds them.
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, dragHandle = null) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { scope.launch { sheet.hide() }.invokeOnCompletion { onClose() } }) {
-                    Icon(Icons.Filled.Close, "Close the steps and show the whole form")
-                }
-                Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                    Text(step.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text("Step ${shown.indexOf(step) + 1} of ${shown.size}", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(onClick = onChangeSteps) { Text("Change steps") }
+                Text(step.prompt, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = onChangeSteps) { Icon(Icons.Filled.Tune, "Change what new entries ask") }
             }
             val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            if (first) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 types.forEachIndexed { i, (t, label) ->
                     SegmentedButton(selected = s.type == t, onClick = { vm.setType(t) }, shape = SegmentedButtonDefaults.itemShape(i, types.size),
                         icon = {}) { Text(label, maxLines = 1, softWrap = false) }
@@ -135,9 +142,7 @@ internal fun AddPromptSheet(
                     )
                     // The category the title points to (a rule or past entries): used when moving on, so Category is skipped.
                     val suggestion = s.suggestedCategoryId?.takeIf { s.categoryId == null }?.let { id -> categories.firstOrNull { it.id == id } }
-                    if (suggestion != null) AssistChip(onClick = { vm.setCategory(suggestion.id); advance() },
-                        leadingIcon = { Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp)) },
-                        label = { Text("Category: ${suggestion.name}") })
+                    if (suggestion != null) SuggestedCategoryPill("Category: ${suggestion.name}") { vm.setCategory(suggestion.id); advance() }
                     if (quick.isNotEmpty() && features[Feature.QUICK]) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(quick.size) { i ->
@@ -229,7 +234,27 @@ internal fun AddPromptSheet(
     }
 }
 
-/** Moving on from the title: a category the title points to is taken, so the Category step is skipped. */
+/**
+ * The category a title points to, as a tappable pill. A plain Surface, not an AssistChip: the chip disappears once its
+ * category is chosen, and removing an M3 AssistChip in that same frame crashed Compose
+ * ("visitAncestors called on an unattached node", material3 ChildSemanticsNode).
+ */
+@Composable
+internal fun SuggestedCategoryPill(text: String, onClick: () -> Unit) {
+    val fg = MaterialTheme.colorScheme.onSecondaryContainer
+    Row(
+        Modifier.heightIn(min = 40.dp).clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp), tint = fg)
+        Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = fg)
+    }
+}
+
+/** Moving on from the title:a category the title points to is taken, so the Category step is skipped. */
 private fun titleNext(vm: EditTxnViewModel) {
     val s = vm.ui.value
     if (s.categoryId == null && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)) s.suggestedCategoryId?.let(vm::setCategory)
