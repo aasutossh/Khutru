@@ -92,7 +92,10 @@ fun barLabel(d: Display, minor: Long, currency: Currency = d.home): String {
         val s = (if (major < 0) "-" else "") + (if (k >= 10) Math.round(k).toString() else "%.1f".format(java.util.Locale.US, k).removeSuffix(".0")) + "K"
         return if (d.settings.devanagariDigits) Devanagari.toDevanagariDigits(s) else s
     }
-    return d.money(minor, currency, compact = true, showSymbol = false)
+    // Whole units on a bar: averages ("716.25") read as noise.
+    val unit = Math.pow(10.0, currency.decimals.toDouble()).toLong().coerceAtLeast(1)
+    val whole = if (abs >= 1) Math.round(minor.toDouble() / unit) * unit else minor
+    return d.money(whole, currency, compact = true, showSymbol = false)
 }
 
 /**
