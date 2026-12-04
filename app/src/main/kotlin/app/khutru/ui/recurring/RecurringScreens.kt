@@ -1,5 +1,7 @@
 package app.khutru.ui.recurring
 
+import app.khutru.ui.components.cardRow
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -198,7 +200,7 @@ private fun RuleRow(v: RecurringView, ccyCode: String, st: RuleStatus?, onEdit: 
                     onPay: (String, LocalDate) -> Unit, onOpenEntry: (String) -> Unit) {
     val d = LocalDisplay.current
     val ccy = d.currency(ccyCode)
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onEdit(v.rule.id) }.padding(vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { onEdit(v.rule.id) }.padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(v.rule.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)

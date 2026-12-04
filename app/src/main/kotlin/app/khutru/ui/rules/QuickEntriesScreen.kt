@@ -1,5 +1,7 @@
 package app.khutru.ui.rules
 
+import app.khutru.ui.components.cardRow
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +88,7 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
                     if (i > 0) KDivider()
                     val t = q.template
                     val account = accounts.firstOrNull { it.id == t.accountId }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { menuFor = q.id }.padding(vertical = 6.dp),
+                    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { menuFor = q.id }.padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(Icons.Filled.Bolt, MaterialTheme.colorScheme.primary, size = 36.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {

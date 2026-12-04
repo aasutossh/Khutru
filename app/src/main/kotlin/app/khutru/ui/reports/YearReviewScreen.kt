@@ -1,5 +1,7 @@
 package app.khutru.ui.reports
 
+import app.khutru.ui.components.cardRow
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -256,7 +258,7 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
                     if (divider()) KDivider()
                     KCardTitle("Largest expenses")
                     y.largest.forEach { e ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onOpenTxn(e.id) }.padding(vertical = 4.dp),
+                        Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 48.dp).clickable { onOpenTxn(e.id) }.padding(horizontal = 16.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(e.title.ifBlank { "No title" }, maxLines = 1, overflow = TextOverflow.Ellipsis)

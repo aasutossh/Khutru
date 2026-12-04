@@ -1,5 +1,7 @@
 package app.khutru.ui.accounts
 
+import app.khutru.ui.components.cardRow
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -213,7 +215,7 @@ fun ReconcileScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenInbox
                     val out = t.accountId == a.id && t.type != app.khutru.data.db.TxnType.INCOME && !(t.type == app.khutru.data.db.TxnType.ADJUSTMENT && t.amount > 0)
                     val amt = if (t.toAccountId == a.id) (t.toAmount ?: t.amount) else kotlin.math.abs(t.amount)
                     KDivider()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onOpenTxn(t.id) }.padding(vertical = 4.dp),
+                    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 52.dp).clickable { onOpenTxn(t.id) }.padding(horizontal = 16.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(t.title.ifBlank { t.type.name.lowercase().replaceFirstChar { it.uppercase() } }, style = MaterialTheme.typography.bodyLarge)

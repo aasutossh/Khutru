@@ -1,5 +1,7 @@
 package app.khutru.ui.home
 
+import app.khutru.ui.components.cardRow
+
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -315,7 +317,7 @@ private fun GettingStarted(vm: HomeViewModel, state: HomeState, onAddAccount: ()
         LinearProgressIndicator(progress = { done.toFloat() / steps.size }, Modifier.fillMaxWidth(), drawStopIndicator = {})
         // Only what is left: finished steps drop off, so the card shrinks as the user goes.
         steps.filter { !it.done }.forEach { s ->
-            Row(Modifier.fillMaxWidth().clickable(onClick = s.go).heightIn(min = 52.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().cardRow().clickable(onClick = s.go).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(26.dp).clip(CircleShape)
                     .then(if (s.done) Modifier.background(MaterialTheme.colorScheme.primary) else Modifier.border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)),
                     contentAlignment = Alignment.Center) {
@@ -427,8 +429,8 @@ private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) ->
         val total = rows.sumOf { it.amount }.coerceAtLeast(1)
         rows.take(4).forEachIndexed { i, r ->
             if (i > 0) KDivider()
-            Row(Modifier.fillMaxWidth().clickable { open(r) }
-                .heightIn(min = 44.dp),
+            Row(Modifier.fillMaxWidth().cardRow().clickable { open(r) }
+                .heightIn(min = 44.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(slices[i].color))
                 Spacer(Modifier.width(10.dp))
@@ -510,7 +512,7 @@ private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBu
         live.take(3).forEach { b ->
             val used = b.progress.usedFraction
             val over = used >= 0.9
-            Column(Modifier.fillMaxWidth().clickable { onOpenBudget(b.budget.id) }.padding(vertical = 4.dp)) {
+            Column(Modifier.fillMaxWidth().cardRow().clickable { onOpenBudget(b.budget.id) }.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row {
                     Text(b.budget.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(d.percent(used) + " used", fontWeight = FontWeight.SemiBold, color = if (over) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
@@ -534,7 +536,7 @@ private fun UpcomingWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (Stri
             action = { TextButton(onClick = onOpenBills) { Text(if (state.due.isEmpty()) "Add" else "See all") } })
         state.due.take(3).forEachIndexed { i, t ->
             if (i > 0) KDivider()
-            Row(Modifier.fillMaxWidth().clickable { onOpenTxn(t.txn.id) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().cardRow().clickable { onOpenTxn(t.txn.id) }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(t.txn.title.ifBlank { "Bill" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(d.money(t.txn.amount, d.currency(state.accountCurrency[t.txn.accountId])) + " · " + d.shortDate(d.localDate(t.txn.date)),
@@ -575,8 +577,8 @@ private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Uni
         }
         rows.forEachIndexed { i, r ->
             // A person opens their report; "Not set" opens this month's expenses nobody is set for, to assign them.
-            Row(Modifier.fillMaxWidth().clickable { r.id?.let { onOpenFocus("person", it) } ?: s?.let { onOpenEntries(monthEntries(it, "Spent by: not set", person = app.khutru.ui.txn.NOT_SET)) } }
-                .heightIn(min = 48.dp),
+            Row(Modifier.fillMaxWidth().cardRow().clickable { r.id?.let { onOpenFocus("person", it) } ?: s?.let { onOpenEntries(monthEntries(it, "Spent by: not set", person = app.khutru.ui.txn.NOT_SET)) } }
+                .heightIn(min = 48.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(ChartPalette[i % ChartPalette.size]))
                 Spacer(Modifier.width(10.dp))

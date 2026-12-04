@@ -489,8 +489,8 @@ private fun LazyListScope.categoriesTab(s: ReportsState, act: ReportActions, tag
         KCard {
             KCardTitle("Biggest changes", s.toDateDays?.let { "First $it days vs the previous period" } ?: "Vs the previous period")
             s.movers.forEach { m ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = m.categoryId != null) { m.categoryId?.let { act.onOpenFocus("category", it) } }
-                    .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 48.dp).clickable(enabled = m.categoryId != null) { m.categoryId?.let { act.onOpenFocus("category", it) } }
+                    .padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         ChartCaption(d.money(m.before) + " → " + d.money(m.now))

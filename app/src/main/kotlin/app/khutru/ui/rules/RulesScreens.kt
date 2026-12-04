@@ -1,5 +1,7 @@
 package app.khutru.ui.rules
 
+import app.khutru.ui.components.cardRow
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -144,7 +146,7 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
                 KCardTitle("Your rules", "First match wins, from the top")
                 rules.forEachIndexed { i, (e, r) ->
                     if (i > 0) KDivider()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onEdit(e.id) }.padding(vertical = 6.dp),
+                    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { onEdit(e.id) }.padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,

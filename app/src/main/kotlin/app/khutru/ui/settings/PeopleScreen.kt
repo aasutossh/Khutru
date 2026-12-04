@@ -1,5 +1,7 @@
 package app.khutru.ui.settings
 
+import app.khutru.ui.components.cardRow
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -139,7 +141,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
                 people.forEachIndexed { i, p ->
                     if (i > 0) KDivider()
                     val defaults = categories.filter { it.defaultSpentBy == p.id }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { actionsFor = p }.padding(vertical = 6.dp),
+                    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { actionsFor = p }.padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(Icons.Filled.Person, MaterialTheme.colorScheme.primary, size = 36.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
