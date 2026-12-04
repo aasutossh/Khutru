@@ -1,0 +1,75 @@
+package app.khutru.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+/**
+ * One question of a guided setup, in front of the full page it fills in (Cashew style): the [question] as a headline,
+ * its field(s) ([content]) and one wide button named after what comes next ([primaryLabel], e.g. "Choose account";
+ * the last one names the final action). [onSkip] adds a quiet "Skip" under it for optional questions.
+ *
+ * Every answer should go straight into the page's own state, so a tap outside or Back ([onDismiss]) closes the prompt
+ * and keeps everything given so far. Call this once per screen and change [question] to move on: the sheet stays up.
+ *
+ * The buttons clear focus first and run their action a frame later: swapping out a focused text field in the same
+ * frame crashed Compose ("visitAncestors called on an unattached node").
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KPromptSheet(
+    question: String,
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    onDismiss: () -> Unit,
+    primaryEnabled: Boolean = true,
+    onSkip: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    fun later(action: () -> Unit) {
+        focusManager.clearFocus()
+        scope.launch { withFrameNanos { }; action() }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(question, Modifier.padding(start = 4.dp).semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            content()
+            Button(onClick = { later(onPrimary) }, enabled = primaryEnabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(primaryLabel, style = MaterialTheme.typography.titleMedium)
+            }
+            onSkip?.let { skip ->
+                TextButton(onClick = { later(skip) }, Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) { Text("Skip") }
+            }
+        }
+    }
+}

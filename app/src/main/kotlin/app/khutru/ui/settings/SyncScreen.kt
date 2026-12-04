@@ -50,7 +50,7 @@ import app.khutru.ui.components.KField
 import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KSectionLabel
-import app.khutru.ui.components.KStepper
+import app.khutru.ui.components.KPromptSheet
 import app.khutru.ui.container
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -108,96 +108,6 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
     var code by remember { mutableStateOf("") }
     val guide by vm.guide.collectAsStateWithLifecycle()
     if (guide == null) return
-    if (guide == true) {
-        // The step follows the connection: connect, then sign in, then family. Only the intro step is kept here.
-        var intro by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
-        val step = when { !s.configured -> if (intro) 0 else 1; !s.signedIn -> 2; else -> 3 }
-        val fam: FamilyViewModel? = if (step == 3) viewModel(factory = FamilyViewModel.Factory) else null
-        val famUi = fam?.ui?.collectAsStateWithLifecycle()?.value
-        val famMsg = fam?.message?.collectAsStateWithLifecycle()?.value
-        val pending = fam?.pendingCode?.collectAsStateWithLifecycle()?.value
-        if (fam != null) androidx.compose.runtime.LaunchedEffect(Unit) { fam.refresh() }
-        val inFamily = famUi?.families.orEmpty()
-        KStepper(
-            title = "Set up sync", steps = listOf("About sync", "Your project", "Sign in", "Family"), current = step,
-            why = when (step) {
-                0 -> "Read this first: it's about who can see your data."
-                1 -> "Your project's address and public key let this phone reach it. Got an invite from family? Paste it instead."
-                2 -> "A code sent to your email proves it's you; there is no password to remember."
-                else -> "Share chosen accounts with family, or skip this if sync is only for your own phones."
-            },
-            onNext = {
-                when (step) {
-                    0 -> intro = false
-                    1 -> vm.connect(url, key)
-                    2 -> if (codeSent) vm.verify(code) else vm.sendCode(email)
-                    else -> { vm.guide.value = false; if (inFamily.isNotEmpty()) onFamily() }
-                }
-            },
-            onBack = when (step) {
-                1 -> ({ intro = true })
-                2 -> ({ if (!busy) vm.disconnect() }) // = "Use a different project"
-                else -> null
-            },
-            onClose = onBack,
-            nextEnabled = when (step) {
-                1 -> !busy && url.isNotBlank() && key.isNotBlank()
-                2 -> !busy && if (codeSent) code.length >= 6 else email.contains('@')
-                else -> true
-            },
-            nextLabel = when (step) {
-                0 -> "Next"
-                1 -> "Connect"
-                2 -> if (codeSent) "Sign in" else "Email me a code"
-                else -> if (inFamily.isNotEmpty()) "Choose what to share" else "Just me for now"
-            },
-        ) {
-            if (busy || famUi?.loading == true) item(key = "busy") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
-            (famMsg ?: msg)?.let { m -> item(key = "msg") { KCard { Text(m, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) } } }
-            when (step) {
-                0 -> item(key = "about") {
-                    KCard {
-                        Text("Sync keeps a copy of your entries in a free Supabase project, so you can use Khutru on several phones " +
-                            "or share chosen accounts with family.", style = MaterialTheme.typography.bodyLarge)
-                        Text("Privacy: whoever runs that project can read what you sync. Use your own project, or one run by someone you trust.",
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Nothing leaves this phone until you connect. Without sync, Khutru keeps working fully offline.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                1 -> {
-                    item(key = "invite") {
-                        KCard {
-                            KNavRow("Paste an invite", "Got one from family? Copy the whole message first.") {
-                                vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
-                            }
-                        }
-                    }
-                    item(key = "project-label") { KSectionLabel("Or your own project") }
-                    item(key = "project") { ProjectFields(url, { url = it }, key, { key = it }) }
-                }
-                2 -> item(key = "signin") {
-                    KCard {
-                        KCardTitle("Sign in", s.url)
-                        SignInFields(email, { email = it }, codeSent, code, { code = it.filter(Char::isDigit).take(10) })
-                        if (codeSent) TextButton(onClick = { if (!busy && email.contains('@')) vm.sendCode(email) }) { Text("Send the code again") }
-                    }
-                }
-                else -> if (fam != null && famUi != null && !famUi.loading) {
-                    if (inFamily.isNotEmpty()) item(key = "joined") {
-                        KCard {
-                            KCardTitle("You're in " + inFamily.joinToString { it.name })
-                            Text("Nothing of yours is shared yet: next, pick which accounts they can see.", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    } else {
-                        item(key = "join") { JoinCard(pending, fam::join) }
-                        item(key = "create") { CreateCard(fam::create) }
-                    }
-                }
-            }
-        }
-        return
-    }
 
     KPage(
         title = "Sync", onBack = onBack,
@@ -212,46 +122,108 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
             }
         },
     ) {
-        if (busy) item(key = "busy") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
-        msg?.let { m -> item(key = "msg") { KCard { Text(m, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) } } }
+        // One list item: the setup prompt in front changes this page as the connection moves on, and an M3 Surface in a
+        // lazy item that changes while deactivated crashed Compose ("visitAncestors called on an unattached node").
+        item(key = "form") { Column {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+        msg?.let { m -> KCard { Text(m, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) } }
         when {
             !s.configured -> {
-                item(key = "invite") {
-                    KCard {
-                        KNavRow("Paste an invite", "Got one from family? Copy the whole message first.") {
-                            vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
-                        }
+                KCard {
+                    KNavRow("Paste an invite", "Got one from family? Copy the whole message first.") {
+                        vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
                     }
                 }
-                item(key = "project-label") { KSectionLabel("Or your own project") }
-                item(key = "project") { ProjectFields(url, { url = it }, key, { key = it }) }
-                item(key = "guide") { KCard { KNavRow("Set up step by step", "What sync does, then connect, sign in and family") { vm.guide.value = true } } }
+                KSectionLabel("Or your own project")
+                KCard { ProjectFields(url, { url = it }, key, { key = it }) }
+                KCard { KNavRow("Set up step by step", "What sync does, then connect, sign in and family") { vm.guide.value = true } }
             }
             !s.signedIn -> {
-                item(key = "signin") {
-                    KCard {
-                        KCardTitle("Sign in", s.url)
-                        SignInFields(email, { email = it }, codeSent, code, { code = it.filter(Char::isDigit).take(10) })
-                    }
+                KCard {
+                    KCardTitle("Sign in", s.url)
+                    SignInFields(email, { email = it }, codeSent, code, { code = it.filter(Char::isDigit).take(10) })
                 }
-                item(key = "other") { KCard { KNavRow("Use a different project", onClick = vm::disconnect) } }
+                KCard { KNavRow("Use a different project", onClick = vm::disconnect) }
             }
             else -> {
-                item(key = "status") {
-                    KCard {
-                        KCardTitle("Signed in as ${s.email}",
-                            if (s.lastSyncAt > 0) "Last sync " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt)) else "Not synced yet")
-                        s.lastError?.let { Text("Last error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                        Text("Syncs every hour and shortly after you change something.", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                KCard {
+                    KCardTitle("Signed in as ${s.email}",
+                        if (s.lastSyncAt > 0) "Last sync " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt)) else "Not synced yet")
+                    s.lastError?.let { Text("Last error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    Text("Syncs every hour and shortly after you change something.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                item(key = "more") {
-                    KCard {
-                        KNavRow("Family", "Share chosen accounts with family", onClick = onFamily)
-                        KDivider()
-                        KNavRow("Sign out", "Your data stays on this phone") { if (!busy) vm.signOut() }
-                    }
+                KCard {
+                    KNavRow("Family", "Share chosen accounts with family", onClick = onFamily)
+                    KDivider()
+                    KNavRow("Sign out", "Your data stays on this phone") { if (!busy) vm.signOut() }
+                }
+            }
+        }
+        } }
+    }
+    if (guide != true) return
+
+    // The setup, one question at a time in front of the page. The question follows the connection (connect, then sign
+    // in, then family); only the intro is kept here. The fields are the page's own, so closing keeps what was typed.
+    var intro by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    val step = when { !s.configured -> if (intro) 0 else 1; !s.signedIn -> 2; else -> 3 }
+    val fam: FamilyViewModel? = if (step == 3) viewModel(factory = FamilyViewModel.Factory) else null
+    val famUi = fam?.ui?.collectAsStateWithLifecycle()?.value
+    val famMsg = fam?.message?.collectAsStateWithLifecycle()?.value
+    val pending = fam?.pendingCode?.collectAsStateWithLifecycle()?.value
+    if (fam != null) androidx.compose.runtime.LaunchedEffect(Unit) { fam.refresh() }
+    val inFamily = famUi?.families.orEmpty()
+    KPromptSheet(
+        question = when (step) {
+            0 -> "About sync"
+            1 -> "Connect your project"
+            2 -> if (codeSent) "Enter the code" else "Sign in"
+            else -> "Share with family"
+        },
+        primaryLabel = when (step) {
+            0 -> "Connect your project"
+            1 -> "Connect"
+            2 -> if (codeSent) "Sign in" else "Email me a code"
+            else -> if (inFamily.isNotEmpty()) "Choose what to share" else "Just me for now"
+        },
+        onPrimary = {
+            when (step) {
+                0 -> intro = false
+                1 -> vm.connect(url, key)
+                2 -> if (codeSent) vm.verify(code) else vm.sendCode(email)
+                else -> { vm.guide.value = false; if (inFamily.isNotEmpty()) onFamily() }
+            }
+        },
+        onDismiss = { vm.guide.value = false },
+        primaryEnabled = when (step) {
+            1 -> !busy && url.isNotBlank() && key.isNotBlank()
+            2 -> !busy && if (codeSent) code.length >= 6 else email.contains('@')
+            else -> true
+        },
+    ) {
+        if (busy || famUi?.loading == true) LinearProgressIndicator(Modifier.fillMaxWidth())
+        (famMsg ?: msg)?.let { m -> Text(m, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) }
+        when (step) {
+            0 -> Text("Sync copies your entries to a free Supabase project, and whoever runs that project can read them.",
+                style = MaterialTheme.typography.bodyLarge)
+            1 -> {
+                KNavRow("Paste an invite", "Got one from family? Copy the whole message first.") {
+                    vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
+                }
+                ProjectFields(url, { url = it }, key, { key = it })
+            }
+            2 -> {
+                Text(s.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SignInFields(email, { email = it }, codeSent, code, { code = it.filter(Char::isDigit).take(10) })
+                if (codeSent) TextButton(onClick = { if (!busy && email.contains('@')) vm.sendCode(email) }) { Text("Send the code again") }
+            }
+            else -> if (fam != null && famUi != null && !famUi.loading) {
+                if (inFamily.isNotEmpty()) Text("You're in " + inFamily.joinToString { it.name } +
+                    ". Nothing of yours is shared yet: next, pick which accounts they can see.", style = MaterialTheme.typography.bodyMedium)
+                else {
+                    JoinCard(pending, fam::join)
+                    CreateCard(fam::create)
                 }
             }
         }
@@ -261,16 +233,14 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
 /** The project's URL and anon key, with the warning never to use the service_role key. */
 @Composable
 private fun ProjectFields(url: String, onUrl: (String) -> Unit, key: String, onKey: (String) -> Unit) {
-    KCard {
-        OutlinedTextField(url, onUrl, label = { Text("Project URL") }, placeholder = { Text("https://….supabase.co") },
-            singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-        KField(key, onKey, "anon public key")
-        Text("Use the anon key only. Never paste the service_role key into an app.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error)
-        Text("Setup guide: see the source repository.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    OutlinedTextField(url, onUrl, label = { Text("Project URL") }, placeholder = { Text("https://….supabase.co") },
+        singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+    KField(key, onKey, "anon public key")
+    Text("Use the anon key only. Never paste the service_role key into an app.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error)
+    Text("Setup guide: see the source repository.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Email, then (once sent) the code from the email. */
