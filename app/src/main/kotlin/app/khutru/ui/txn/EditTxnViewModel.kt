@@ -163,6 +163,8 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
 
     val allTags: StateFlow<List<app.khutru.data.db.TagEntity>> = c.tags.tags.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val activeTagId: StateFlow<String?> = c.tags.activeTagId.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    /** Puts tag [id] on every new entry (null: none), like the switch on the tag's own page. */
+    fun setActiveTag(id: String?) = viewModelScope.launch { c.tags.setActive(id) }
     fun toggleTag(id: String) = _ui.update { it.copy(tagIds = if (id in it.tagIds) it.tagIds - id else it.tagIds + id) }
     fun addTag(name: String) = viewModelScope.launch {
         if (name.isBlank()) return@launch

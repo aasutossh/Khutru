@@ -85,6 +85,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Tag
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KToggleRow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -162,7 +170,21 @@ fun EditTxnScreen(
         }
         promptInit = true
     }
-    if (!keypadInit) { keypadInit = true; if (s.isNew && s.expr.isEmpty() && promptStep == null) keypadFor = MAIN }
+    // A new entry reads Title first, like the steps: the keyboard opens on the title (the keypad only when the title
+    // is already there). Not while the steps sheet is showing, and an edit starts with nothing open.
+    val titleFocus = remember { FocusRequester() }
+    var focusTitle by remember { mutableIntStateOf(0) }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusTitle) {
+        if (focusTitle == 0) return@LaunchedEffect
+        withFrameNanos { } // the title field is laid out by now
+        if (runCatching { titleFocus.requestFocus() }.isSuccess) keyboard?.show()
+    }
+    fun startOnTitle(now: EditTxnUi) {
+        if (now.expr.isNotEmpty()) return
+        if (now.title.isBlank() && now.loanMode != LoanMode.REPAY) { keypadFor = null; focusTitle++ } else keypadFor = MAIN
+    }
+    if (!keypadInit) { keypadInit = true; if (s.isNew && promptStep == null) startOnTitle(s) }
 
     val loanMode = s.loanMode
     val payingLoan = loans.firstOrNull { it.loan.id == s.loanId }
@@ -247,23 +269,22 @@ fun EditTxnScreen(
             }
         }
 
-        // What kind of entry, and how much.
-        item(key = "amount") {
+        // The form reads in the same order as the steps sheet: kind › what (title, category, note) › how much › when › extras.
+        // 1. What kind of entry; salary/bonus and the loan choices sit with it.
+        if (s.type != TxnType.ADJUSTMENT) item(key = "type") {
             KCard {
-                if (s.type != TxnType.ADJUSTMENT) {
-                    // "Loan" starts a loan or pays one; only for new entries (saved loan entries edit as transfers).
-                    val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer") +
-                        (if (s.isNew && features[app.khutru.settings.Feature.LOANS]) listOf(null to "Loan") else emptyList())
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        types.forEachIndexed { i, (t, label) ->
-                            SegmentedButton(
-                                selected = if (t == null) loanMode != null else loanMode == null && s.type == t,
-                                onClick = { if (t == null) vm.setLoanMode(loanMode ?: LoanMode.BORROW) else vm.setType(t) },
-                                shape = SegmentedButtonDefaults.itemShape(i, types.size),
-                                // No tick: the filled colour shows the choice, and the label keeps its room at large text sizes.
-                                icon = {},
-                            ) { Text(label, maxLines = 1, softWrap = false) }
-                        }
+                // "Loan" starts a loan or pays one; only for new entries (saved loan entries edit as transfers).
+                val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer") +
+                    (if (s.isNew && features[app.khutru.settings.Feature.LOANS]) listOf(null to "Loan") else emptyList())
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    types.forEachIndexed { i, (t, label) ->
+                        SegmentedButton(
+                            selected = if (t == null) loanMode != null else loanMode == null && s.type == t,
+                            onClick = { if (t == null) vm.setLoanMode(loanMode ?: LoanMode.BORROW) else vm.setType(t) },
+                            shape = SegmentedButtonDefaults.itemShape(i, types.size),
+                            // No tick: the filled colour shows the choice, and the label keeps its room at large text sizes.
+                            icon = {},
+                        ) { Text(label, maxLines = 1, softWrap = false) }
                     }
                 }
                 // Salary and bonus are recorded by the Salary screen (SSF, CIT and tax split out); offer them here too.
@@ -294,7 +315,59 @@ fun EditTxnScreen(
                         }
                     }
                 }
+            }
+        }
 
+        // 2. What: title, then its category (or, for a transfer, the two accounts), then a note. Loans name the other side.
+        val plain = loanMode == null && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)
+        val transfer = loanMode == null && s.type == TxnType.TRANSFER
+        if (loanMode != LoanMode.REPAY) item(key = "what") {
+            KCard {
+                OutlinedTextField(
+                    value = s.title, onValueChange = vm::setTitle,
+                    label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title (e.g. Momo, Groceries, Rent)" }) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).then(closesKeypad), shape = MaterialTheme.shapes.small,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                // The category the title points to (a rule or past entries), right where the title was typed.
+                val suggestion = s.suggestedCategoryId?.takeIf { it != s.categoryId }?.let { catById[it] }
+                if (suggestion != null && plain && !s.split) {
+                    AssistChip(onClick = { vm.setCategory(suggestion.id) },
+                        leadingIcon = { Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp)) },
+                        label = { Text("Use ${suggestion.name}") })
+                }
+                if (plain) {
+                    if (!s.split) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                CategoryField(catById[s.categoryId], catById) { pickCategoryFor = "main"; keypadFor = null }
+                            }
+                            TextButton(onClick = vm::toggleSplit, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.CallSplit, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Split")
+                            }
+                        }
+                    } else {
+                        SplitEditor(s, vm, catById, ccy, typeColor, keypadFor, onFocusLine = { openKeypad(it) },
+                            onRemoveLine = { id -> if (keypadFor == id) keypadFor = null; vm.removeLine(id) },
+                        ) { lineId -> pickCategoryFor = lineId; keypadFor = null }
+                    }
+                }
+                if (transfer) {
+                    Label("From")
+                    AccountChips(active, s.accountId, onPick = vm::setAccount)
+                    Label("To")
+                    AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
+                }
+                // Loans keep no note (the loan's own page holds the details).
+                if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note (optional)") },
+                    modifier = Modifier.fillMaxWidth().then(closesKeypad), shape = MaterialTheme.shapes.small,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            }
+        }
+
+        // 3. How much, and from or into which account.
+        item(key = "amount") {
+            KCard {
                 // Amount display: tap to bring up the calculator keypad.
                 AmountDisplay(
                     label = when (loanMode) {
@@ -333,56 +406,26 @@ fun EditTxnScreen(
                     Text("Principal reduces what is ${if (lentSide) "owed to you" else "owed"}; interest is recorded as ${if (lentSide) "income" else "an expense"}.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+
+                // The account the money left or came into (a transfer's two accounts sit under "What").
+                if (!transfer) {
+                    Label(when {
+                        loanMode != null -> if (lentSide) (if (loanMode == LoanMode.LEND) "Paid from" else "Received into") else (if (loanMode == LoanMode.BORROW) "Received into" else "Paid from")
+                        s.type == TxnType.EXPENSE -> "Paid from"
+                        s.type == TxnType.INCOME -> "Received into"
+                        else -> "Account"
+                    })
+                    // Spending and income happen in everyday accounts: loan and locked accounts (SSF, FD) only clutter the
+                    // choice there; they stay available for transfers, and an entry already in one keeps showing it.
+                    val everyday = if (plain) active.filter { (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == s.accountId } else active
+                    AccountChips(everyday, s.accountId, onPick = vm::setAccount)
+                }
             }
         }
 
-        // Where the money went: account, category, title, when.
-        item(key = "details") {
-            KCard {
-                Label(when {
-                    loanMode != null -> if (lentSide) (if (loanMode == LoanMode.LEND) "Paid from" else "Received into") else (if (loanMode == LoanMode.BORROW) "Received into" else "Paid from")
-                    s.type == TxnType.TRANSFER -> "From"
-                    else -> "Account"
-                })
-                // Spending and income happen in everyday accounts: loan and locked accounts (SSF, FD) only clutter the
-                // choice there; they stay available for transfers, and an entry already in one keeps showing it.
-                val everyday = if (loanMode == null && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME))
-                    active.filter { (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == s.accountId } else active
-                AccountChips(everyday, s.accountId, onPick = vm::setAccount)
-                if (s.type == TxnType.TRANSFER && loanMode == null) {
-                    Label("To")
-                    AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
-                }
-
-                if (loanMode == null && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)) {
-                    if (!s.split) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Label("Category", Modifier.weight(1f))
-                            TextButton(onClick = vm::toggleSplit) {
-                                Icon(Icons.AutoMirrored.Filled.CallSplit, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Split")
-                            }
-                        }
-                        CategoryField(catById[s.categoryId], catById) { pickCategoryFor = "main"; keypadFor = null }
-                    } else {
-                        SplitEditor(s, vm, catById, ccy, typeColor, keypadFor, onFocusLine = { openKeypad(it) },
-                            onRemoveLine = { id -> if (keypadFor == id) keypadFor = null; vm.removeLine(id) },
-                        ) { lineId -> pickCategoryFor = lineId; keypadFor = null }
-                    }
-                }
-
-                if (loanMode != LoanMode.REPAY) OutlinedTextField(
-                    value = s.title, onValueChange = vm::setTitle,
-                    label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title (e.g. Momo, Groceries, Rent)" }) },
-                    singleLine = true, modifier = Modifier.fillMaxWidth().then(closesKeypad), shape = MaterialTheme.shapes.small,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
-                val suggestion = s.suggestedCategoryId?.let { catById[it] }
-                if (suggestion != null && loanMode == null && !s.split && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)) {
-                    AssistChip(onClick = { vm.setCategory(suggestion.id) },
-                        leadingIcon = { Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp)) },
-                        label = { Text("Use ${suggestion.name}") })
-                }
-
+        // 4. When.
+        item(key = "when") {
+            KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Change date") { showDate = true; keypadFor = null }
                     .heightIn(min = 56.dp).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -399,14 +442,12 @@ fun EditTxnScreen(
             }
         }
 
-        // Extras, shown only when wanted: "Spent by" stays in view (most family entries need it); note, tags, receipt, bank
+        // 5. Extras, shown only when wanted: "Spent by" stays in view (most family entries need it); tags, receipt, bank
         // charge and the bill link each appear when their "+" button is tapped, or when they already hold something.
         if (loanMode == null && s.type != TxnType.ADJUSTMENT) item(key = "more") {
             val receiptCount = vm.receipts.collectAsStateWithLifecycle().value.size + vm.pendingReceipts.collectAsStateWithLifecycle().value.size
-            var showNote by rememberSaveable { mutableStateOf(false) }
             var showTags by rememberSaveable { mutableStateOf(false) }
             var showReceipt by rememberSaveable { mutableStateOf(false) }
-            val noteOn = showNote || s.note.isNotBlank()
             val tagsAllowed = features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty()
             val tagsOn = tagsAllowed && (showTags || s.tagIds.isNotEmpty())
             val receiptAllowed = features[app.khutru.settings.Feature.RECEIPTS]
@@ -414,7 +455,15 @@ fun EditTxnScreen(
             val chargeAllowed = vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn)
             val billAllowed = (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)
             val spentBy = s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]
-            KCard {
+            // What can still be added, one tap each.
+            val adds = buildList<Pair<String, () -> Unit>> {
+                if (tagsAllowed && !tagsOn) add("Tag" to { showTags = true; keypadFor = null })
+                if (receiptAllowed && !receiptOn) add("Receipt" to { showReceipt = true; keypadFor = null })
+                if (chargeAllowed && !s.chargeOn) add("Bank charge" to { vm.setChargeOn(true); keypadFor = null })
+                if (billAllowed && s.recurringId == null) add("Bill it pays" to { pickRecurring = true; keypadFor = null })
+            }
+            val anyShown = tagsOn || receiptOn || (s.chargeOn && chargeAllowed) || (billAllowed && s.recurringId != null)
+            if (spentBy || anyShown || adds.isNotEmpty()) KCard {
                 if (spentBy) {
                     Label("Spent by")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -430,21 +479,12 @@ fun EditTxnScreen(
                         label = { Text("Pays ${rule?.name ?: "a bill"}" + (s.occurrence?.let { " for " + LocalDisplay.current.shortDate(it) } ?: "")) })
                 }
                 if (s.chargeOn && chargeAllowed) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
-                if (noteOn) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
-                    modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2, shape = MaterialTheme.shapes.small)
-                if (tagsOn) TagsRow(s, vm, onFocus = { keypadFor = null })
+                // Tapping "+ Tag" opens the tag picker straight away; the row stays once the entry has a tag.
+                if (tagsOn) TagsRow(s, vm, openPicker = showTags && s.tagIds.isEmpty(), onFocus = { keypadFor = null })
                 if (receiptOn) ReceiptsRow(vm, onClose = { keypadFor = null })
 
-                // What can still be added, one tap each.
-                val adds = buildList<Pair<String, () -> Unit>> {
-                    if (!noteOn) add("Note" to { showNote = true; keypadFor = null })
-                    if (tagsAllowed && !tagsOn) add("Tag" to { showTags = true; keypadFor = null })
-                    if (receiptAllowed && !receiptOn) add("Receipt" to { showReceipt = true; keypadFor = null })
-                    if (chargeAllowed && !s.chargeOn) add("Bank charge" to { vm.setChargeOn(true); keypadFor = null })
-                    if (billAllowed && s.recurringId == null) add("Bill it pays" to { pickRecurring = true; keypadFor = null })
-                }
                 if (adds.isNotEmpty()) {
-                    if (spentBy || noteOn || tagsOn || receiptOn || s.chargeOn) Label("Add")
+                    if (spentBy || anyShown) Label("Add")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         adds.forEach { (label, act) ->
                             AssistChip(onClick = act, label = { Text(label) }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
@@ -485,7 +525,7 @@ fun EditTxnScreen(
                 }
             }
         },
-        onClose = { promptStep = null; if (vm.ui.value.expr.isEmpty()) openKeypad(MAIN) },
+        onClose = { promptStep = null; focusManager.clearFocus(); startOnTitle(vm.ui.value) },
         onChangeSteps = { promptStep = null; onEditSteps() },
     )
 
@@ -922,11 +962,11 @@ private fun ChargeRow(s: EditTxnUi, vm: EditTxnViewModel, ccy: app.khutru.core.m
 /** Tags on this entry (a trip, an event); "Add tag" picks one or creates it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagsRow(s: EditTxnUi, vm: EditTxnViewModel, onFocus: () -> Unit) {
+private fun TagsRow(s: EditTxnUi, vm: EditTxnViewModel, openPicker: Boolean, onFocus: () -> Unit) {
     val all by vm.allTags.collectAsStateWithLifecycle()
     val active by vm.activeTagId.collectAsStateWithLifecycle()
-    var picking by remember { mutableStateOf(false) }
-    val byId = all.associateBy { it.id }
+    var picking by remember { mutableStateOf(openPicker) }
+    val byId = remember(all) { all.associateBy { it.id } }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Tags", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -944,30 +984,100 @@ private fun TagsRow(s: EditTxnUi, vm: EditTxnViewModel, onFocus: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }
     }
-    if (picking) {
-        var q by remember { mutableStateOf("") }
-        val matches = all.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) }
-        val exact = all.any { it.name.equals(q.trim(), ignoreCase = true) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { picking = false },
-            title = { Text("Tags") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("Find or create, e.g. Pokhara trip") },
-                        modifier = Modifier.fillMaxWidth())
-                    if (q.isNotBlank() && !exact) androidx.compose.material3.TextButton(onClick = { vm.addTag(q); q = "" }) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Create \"${q.trim()}\"")
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
-                        matches.forEach { t ->
-                            FilterChip(selected = t.id in s.tagIds, onClick = { vm.toggleTag(t.id) }, label = { Text("#" + t.name) })
+    if (picking) TagPickerSheet(
+        all = all, selected = s.tagIds, active = active,
+        onToggle = vm::toggleTag, onCreate = { vm.addTag(it) }, onSetActive = { vm.setActiveTag(it) },
+        onDismiss = { picking = false },
+    )
+}
+
+/** Most tags drawn at once; typing finds the rest. Keeps the sheet quick with hundreds of tags. */
+private const val TAGS_SHOWN = 40
+
+/**
+ * Pick an entry's tags: a find-or-create field on top, tags as chips below (ticked when on this entry), filtered as you
+ * type, a "Create" row when no tag has that name, and a switch to put the last picked tag on every new entry.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun TagPickerSheet(
+    all: List<app.khutru.data.db.TagEntity>, selected: List<String>, active: String?,
+    onToggle: (String) -> Unit, onCreate: (String) -> Unit, onSetActive: (String?) -> Unit, onDismiss: () -> Unit,
+) {
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun close() { scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() } }
+    var q by rememberSaveable { mutableStateOf("") }
+    val query = q.trim().removePrefix("#").trim().replace(Regex("""\s+"""), " ")
+    // Order fixed for the sheet's life, so chips do not jump while tapping: tags already on the entry, the one on for
+    // new entries, then the most recently made or renamed.
+    val pickedAtOpen = remember { selected.toSet() }
+    val ordered = remember(all, active) {
+        all.sortedWith(compareByDescending<app.khutru.data.db.TagEntity> { it.id in pickedAtOpen }
+            .thenByDescending { it.id == active }.thenByDescending { it.updatedAt })
+    }
+    val matches = remember(ordered, query) {
+        if (query.isEmpty()) ordered else ordered.filter { it.name.contains(query, ignoreCase = true) }
+    }
+    val exact = remember(all, query) { all.firstOrNull { it.name.equals(query, ignoreCase = true) } }
+    val selectedSet = selected.toSet()
+    fun submit() {
+        if (query.isEmpty()) return
+        if (exact == null) onCreate(query) else if (exact.id !in selectedSet) onToggle(exact.id)
+        q = ""
+    }
+
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Tags", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+            OutlinedTextField(
+                value = q, onValueChange = { q = it }, singleLine = true, shape = MaterialTheme.shapes.small,
+                label = { Text("Find or create a tag") }, placeholder = { Text("e.g. Pokhara trip") },
+                leadingIcon = { Icon(Icons.Filled.Tag, null) },
+                trailingIcon = if (q.isNotEmpty()) { { IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Close, "Clear search") } } } else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (query.isNotEmpty() && exact == null) {
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Create tag") { submit() }
+                    .heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Add, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Create \"#$query\"", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            when {
+                all.isEmpty() && query.isEmpty() -> Text("Tags group entries across categories: a trip, a wedding, a project. Type a name to make one.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                matches.isEmpty() && query.isNotEmpty() -> Text("No tag named like that yet.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> {
+                    FlowRow(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        matches.take(TAGS_SHOWN).forEach { t ->
+                            val on = t.id in selectedSet
+                            FilterChip(
+                                selected = on, onClick = { onToggle(t.id) }, label = { Text("#" + t.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = if (on) { { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) } } else null,
+                            )
                         }
                     }
-                    if (all.isEmpty() && q.isBlank()) Text("Tags group entries across categories: a trip, a wedding, a project. Type a name to make one.",
+                    if (matches.size > TAGS_SHOWN) Text("${matches.size - TAGS_SHOWN} more: type to find them.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            },
-            confirmButton = { TextButton(onClick = { picking = false }) { Text("Done") } },
-        )
+            }
+            // "On for new entries" for the tag picked last (a trip in progress): the same switch as on the tag's page.
+            selected.lastOrNull()?.let { id -> all.firstOrNull { it.id == id } }?.let { t ->
+                val other = active?.takeIf { it != t.id }?.let { a -> all.firstOrNull { it.id == a } }
+                KDivider()
+                KToggleRow("Add #${t.name} to new entries", active == t.id, { on -> onSetActive(if (on) t.id else null) },
+                    subtitle = other?.let { "Instead of #${it.name}" } ?: "Until you switch it off")
+            }
+            Button(onClick = ::close, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text("Done", style = MaterialTheme.typography.titleMedium)
+            }
+        }
     }
 }
