@@ -174,6 +174,8 @@ fun AccountDetailScreen(
     onBack: () -> Unit, onEdit: (String) -> Unit, onOpenTxn: (String) -> Unit,
     onPayBill: (cardId: String, amount: Long) -> Unit = { _, _ -> },
     onReconcile: (String) -> Unit = {},
+    /** Opens the Entries list for a ready route (Routes.entries). */
+    onOpenEntries: (String) -> Unit = {},
     vm: AccountDetailViewModel = viewModel(factory = AccountDetailViewModel.Factory),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -235,7 +237,10 @@ fun AccountDetailScreen(
             }
         }
         if (s.trend.isNotEmpty()) item(key = "trend") {
-            app.khutru.ui.reports.CashFlowTrendCard(s.trend, ccy, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            // A month's bars open everything in and out of this account that month.
+            app.khutru.ui.reports.CashFlowTrendCard(s.trend, ccy, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { b, _ ->
+                onOpenEntries(app.khutru.ui.reports.entriesRoute(a.name + " · " + d.month(b.period.start), b.period.range, account = a.id))
+            }
         }
         item(key = "entries-h") { KSectionLabel("Entries") }
         if (s.rows.isEmpty()) item(key = "entries-empty") {

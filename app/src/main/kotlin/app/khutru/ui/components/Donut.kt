@@ -6,13 +6,21 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -40,14 +48,40 @@ fun LabeledDonut(
     minShare: Double = 0.05,
     maxSlices: Int = 6,
     otherColor: Color = Color(0xFF9A97A3),
+    /** Tapping a slice passes its index in [slices]; "Other" (several slices folded together) is not tappable. */
+    onSlice: ((Int) -> Unit)? = null,
 ) {
     val total = slices.sumOf { it.value }.coerceAtLeast(1).toDouble()
-    val shown = remember(slices) {
-        val sorted = slices.filter { it.value > 0 }.sortedByDescending { it.value }
-        val (big0, small0) = sorted.partition { it.value / total >= minShare }
+    // Each shown slice with its index in [slices] (-1 for "Other").
+    val shownWithIndex = remember(slices) {
+        val sorted = slices.withIndex().filter { it.value.value > 0 }.sortedByDescending { it.value.value }
+        val (big0, small0) = sorted.partition { it.value.value / total >= minShare }
         val big = big0.take(maxSlices - 1); val small = big0.drop(maxSlices - 1) + small0
-        big + (if (small.isNotEmpty()) listOf(DonutSlice("Other", small.sumOf { it.value }, otherColor)) else emptyList())
+        big.map { it.value to it.index } +
+            (if (small.isNotEmpty()) listOf(DonutSlice("Other", small.sumOf { it.value.value }, otherColor) to -1) else emptyList())
     }
+    val shown = remember(shownWithIndex) { shownWithIndex.map { it.first } }
+    // The pressed slice is read only while drawing, so a press redraws the donut without recomposing it.
+    var pressed by remember { mutableIntStateOf(-1) }
+    val tap by rememberUpdatedState(onSlice)
+    val tapModifier = if (onSlice == null) Modifier else Modifier
+        .semantics {
+            customActions = shownWithIndex.filter { it.second >= 0 }.map { (s, i) -> CustomAccessibilityAction("Open ${s.name}") { tap?.invoke(i); true } }
+        }
+        .pointerInput(shownWithIndex) {
+            val values = shownWithIndex.map { it.first.value }
+            fun hit(o: Offset): Int {
+                val r = minOf(size.height * 0.30f, size.width * 0.20f)
+                val dx = o.x - size.width / 2f; val dy = o.y - size.height / 2f
+                // The hole (with the total in it) is not part of any slice.
+                if (dx * dx + dy * dy < (r * 0.75f) * (r * 0.75f)) return -1
+                return app.khutru.ui.reports.ChartHit.slice(app.khutru.ui.reports.ChartHit.clockAngle(dx, dy), values) ?: -1
+            }
+            detectTapGestures(
+                onPress = { o -> pressed = hit(o).takeIf { it >= 0 && shownWithIndex[it].second >= 0 } ?: -1; tryAwaitRelease(); pressed = -1 },
+                onTap = { o -> hit(o).takeIf { it >= 0 }?.let { shownWithIndex[it].second }?.takeIf { it >= 0 }?.let { tap?.invoke(it) } },
+            )
+        }
     val d = LocalDisplay.current
     val measurer = rememberTextMeasurer()
     val ink = MaterialTheme.colorScheme.onSurface
@@ -57,9 +91,10 @@ fun LabeledDonut(
     val described = shown.joinToString(", ") { it.name + " " + d.percent(it.value / total) }
     // Geometry and text are worked out once per size and data (drawWithCache), not on every frame: scrolling past the
     // chart only replays the drawing.
-    Spacer(modifier.fillMaxWidth().height(height).semantics { contentDescription = "Chart: $described" }.drawWithCache {
+    Spacer(modifier.fillMaxWidth().height(height).semantics { contentDescription = "Chart: $described" }.then(tapModifier).drawWithCache {
         val r = minOf(size.height * 0.30f, size.width * 0.20f)
         val stroke = Stroke(r * 0.42f)
+        val pressedStroke = Stroke(r * 0.54f)
         val c = Offset(size.width / 2, size.height / 2)
         class Arc(val color: Color, val start: Float, val sweep: Float)
         class Label(val right: Boolean, var y: Float, val anchor: Offset, val elbow: Offset, val name: String, val pct: String)
@@ -103,7 +138,8 @@ fun LabeledDonut(
         }
         val arcTopLeft = Offset(c.x - r, c.y - r); val arcSize = Size(2 * r, 2 * r)
         onDrawBehind {
-            arcs.forEach { drawArc(it.color, it.start, it.sweep, false, arcTopLeft, arcSize, style = stroke) }
+            val p = pressed
+            arcs.forEachIndexed { i, it -> drawArc(it.color, it.start, it.sweep, false, arcTopLeft, arcSize, style = if (i == p) pressedStroke else stroke) }
             placed.forEach { p ->
                 drawLine(line, p.from, p.elbow, lineW); drawLine(line, p.elbow, p.end, lineW)
                 drawText(p.name, topLeft = p.nameAt); drawText(p.pct, topLeft = p.pctAt)

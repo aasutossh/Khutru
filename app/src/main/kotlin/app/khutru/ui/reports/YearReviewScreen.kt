@@ -23,6 +23,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -184,14 +190,21 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
         if (y.flow.total > 0) item(key = "flow") {
             KCard {
                 KCardTitle("Where the money went", "Left: money in by category · Right: where it went, with each one's share")
-                MoneyFlowChart(y.flow, y.colors)
+                MoneyFlowChart(y.flow, y.colors) { n, income ->
+                    onOpenEntries(entriesRoute(n.name + " · FY " + y.fy.label, y.range,
+                        if (income) app.khutru.data.db.TxnType.INCOME else app.khutru.data.db.TxnType.EXPENSE, category = n.key ?: app.khutru.ui.txn.NOT_SET))
+                }
                 if (y.flow.fromSavings > 0) ChartCaption("Spending was more than income, so the gap came from savings.")
             }
         }
         if (y.months.any { it.income != 0L || it.expense != 0L }) item(key = "months") {
             KCard {
                 KCardTitle("Month by month", "Money in and spending each month of the year")
-                IncomeExpenseBars(y.months, y.months.map { d.month(it.period.start).take(3) })
+                IncomeExpenseBars(y.months, y.months.map { d.month(it.period.start).take(3) }) { i, income ->
+                    val m = y.months[i]
+                    onOpenEntries(entriesRoute((if (income) "Income · " else "Spent · ") + d.month(m.period.start), m.period.range,
+                        if (income) app.khutru.data.db.TxnType.INCOME else app.khutru.data.db.TxnType.EXPENSE))
+                }
                 y.months.filter { it.income != 0L || it.expense != 0L }.let { active ->
                     active.maxByOrNull { it.net }?.let { Text("Best: ${d.month(it.period.start)} · saved ${d.money(it.net)}", style = MaterialTheme.typography.bodyMedium) }
                     active.minByOrNull { it.net }?.takeIf { it.net < 0 }?.let { Text("Hardest: ${d.month(it.period.start)} · overspent ${d.money(-it.net)}", style = MaterialTheme.typography.bodyMedium) }
@@ -324,7 +337,7 @@ private fun changeText(now: Long, before: Long, diff: String): String = when {
  * carries the name, amount and share of the total.
  */
 @Composable
-fun MoneyFlowChart(flow: MoneyFlow, colors: Map<String, Int>) {
+fun MoneyFlowChart(flow: MoneyFlow, colors: Map<String, Int>, onNode: ((node: FlowNode, income: Boolean) -> Unit)? = null) {
     val d = LocalDisplay.current
     val saved = MoneyColors.income(); val short = MoneyColors.expense()
     val other = MaterialTheme.colorScheme.outline
@@ -351,9 +364,33 @@ fun MoneyFlowChart(flow: MoneyFlow, colors: Map<String, Int>) {
     fun label(amount: Long) = d.money(amount, compact = true) + " · " + d.percent(amount / whole)
     val described = "Money flow. In: " + flow.sources.joinToString(", ") { it.name + " " + d.percent(it.amount / whole) } +
         ". Out: " + flow.uses.joinToString(", ") { it.name + " " + d.percent(it.amount / whole) }
+    // A category block (its label, bar or ribbon end) opens its entries; Saved, From savings and Other have none.
+    fun tappable(n: FlowNode) = n.key != app.khutru.core.report.Reports.SAVED && n.key != app.khutru.core.report.Reports.FROM_SAVINGS &&
+        n.key != app.khutru.core.report.Reports.OTHER
+    val tap by rememberUpdatedState(onNode)
+    // Pressed block: a source index, or flow.sources.size + a use index; -1 for none. Read only while drawing.
+    var pressed by remember { mutableIntStateOf(-1) }
+    val canvasTap = if (onNode == null) Modifier else Modifier.pointerInput(flow) {
+        val lt = FloatArray(left.size) { left[it].first.toPx() }; val lh = FloatArray(left.size) { left[it].second.toPx() }
+        val rt = FloatArray(right.size) { right[it].first.toPx() }; val rh = FloatArray(right.size) { right[it].second.toPx() }
+        fun hit(o: Offset): Int {
+            val source = o.x < size.width / 2f
+            val i = (if (source) ChartHit.block(o.y, lt, lh) else ChartHit.block(o.y, rt, rh)) ?: return -1
+            val n = if (source) flow.sources[i] else flow.uses[i]
+            return if (!tappable(n)) -1 else if (source) i else flow.sources.size + i
+        }
+        detectTapGestures(
+            onPress = { o -> pressed = hit(o); tryAwaitRelease(); pressed = -1 },
+            onTap = { o ->
+                val h = hit(o)
+                if (h >= 0) tap?.invoke(if (h < flow.sources.size) flow.sources[h] else flow.uses[h - flow.sources.size], h < flow.sources.size)
+            },
+        )
+    }
     Row(Modifier.fillMaxWidth().height(total).semantics { contentDescription = described }) {
-        Labels(flow.sources, left, Modifier.width(104.dp), alignEnd = true, money = ::label)
-        Canvas(Modifier.weight(1f).height(total)) {
+        Labels(flow.sources, left, Modifier.width(104.dp), alignEnd = true, money = ::label,
+            onClick = onNode?.let { open -> { i: Int -> flow.sources[i].takeIf(::tappable)?.let { open(it, true) } } })
+        Canvas(Modifier.weight(1f).height(total).then(canvasTap)) {
             val barW = 10.dp.toPx()
             val midX = size.width / 2
             val midTop = (size.height - budget.toPx()) / 2
@@ -366,9 +403,10 @@ fun MoneyFlowChart(flow: MoneyFlow, colors: Map<String, Int>) {
                 drawPath(p, color.copy(alpha = 0.35f))
             }
             var mid = midTop
+            val p = pressed
             flow.sources.forEachIndexed { i, n ->
                 val (top, h) = left[i]
-                drawRect(leftColors[i], Offset(0f, top.toPx()), Size(barW, h.toPx()))
+                drawRect(leftColors[i], Offset(0f, top.toPx()), Size(if (p == i) barW * 2 else barW, h.toPx()))
                 val share = n.amount * scale
                 ribbon(barW, top.toPx(), h.toPx(), midX - barW / 2, mid, share, leftColors[i])
                 mid += share
@@ -377,22 +415,26 @@ fun MoneyFlowChart(flow: MoneyFlow, colors: Map<String, Int>) {
             mid = midTop
             flow.uses.forEachIndexed { i, n ->
                 val (top, h) = right[i]
-                drawRect(rightColors[i], Offset(size.width - barW, top.toPx()), Size(barW, h.toPx()))
+                val w = if (p == flow.sources.size + i) barW * 2 else barW
+                drawRect(rightColors[i], Offset(size.width - w, top.toPx()), Size(w, h.toPx()))
                 val share = n.amount * scale
                 ribbon(midX + barW / 2, mid, share, size.width - barW, top.toPx(), h.toPx(), rightColors[i])
                 mid += share
             }
         }
-        Labels(flow.uses, right, Modifier.width(112.dp), alignEnd = false, money = ::label)
+        Labels(flow.uses, right, Modifier.width(112.dp), alignEnd = false, money = ::label,
+            onClick = onNode?.let { open -> { i: Int -> flow.uses[i].takeIf(::tappable)?.let { open(it, false) } } })
     }
 }
 
 @Composable
-private fun Labels(nodes: List<FlowNode>, pos: List<Pair<Dp, Dp>>, modifier: Modifier, alignEnd: Boolean, money: (Long) -> String) {
+private fun Labels(nodes: List<FlowNode>, pos: List<Pair<Dp, Dp>>, modifier: Modifier, alignEnd: Boolean, money: (Long) -> String,
+                   onClick: ((Int) -> Unit)? = null) {
     Box(modifier.fillMaxSize()) {
         nodes.forEachIndexed { i, n ->
             val (top, h) = pos[i]
-            Column(Modifier.fillMaxWidth().offset(y = top).height(h).padding(horizontal = 6.dp),
+            Column(Modifier.fillMaxWidth().offset(y = top).height(h).then(if (onClick != null) Modifier.clickable { onClick(i) } else Modifier)
+                .padding(horizontal = 6.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
                 Text(n.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(money(n.amount), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

@@ -162,11 +162,14 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
             KCard {
                 KCardTitle("Month by month", "Spending each month, oldest first")
                 IncomeExpenseBars(r.months, r.months.map { d.month(it.period.start).take(3) },
-                    caption = if (r.months.any { it.income != 0L }) null else "Numbers above the bars are each month's spending")
+                    caption = if (r.months.any { it.income != 0L }) null else "Numbers above the bars are each month's spending") { i, _ ->
+                    val m = r.months[i]
+                    entries(r.title + " · " + d.month(m.period.start), m.period.range)
+                }
                 r.months.maxByOrNull { it.expense }?.takeIf { it.expense > 0 }?.let {
                     Text("Highest: ${d.month(it.period.start)} · ${d.money(it.expense)}", style = MaterialTheme.typography.bodyMedium)
                 }
-                // Each month with spending opens its entries (the bars themselves are not tappable).
+                // Each month with spending opens its entries, as its bar does.
                 r.months.filter { it.expense != 0L }.takeLast(12).forEach { m ->
                     KDivider()
                     KNavRow(d.month(m.period.start), value = d.money(m.expense), onClick = { entries(r.title + " · " + d.month(m.period.start), m.period.range) })

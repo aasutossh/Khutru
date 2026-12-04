@@ -260,6 +260,7 @@ fun KhutruNav(
                     onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
                     onPayBill = { card, amount -> nav.navigate(Routes.editTxn(payTo = card, amount = amount)) },
                     onReconcile = { nav.navigate(Routes.reconcile(it)) },
+                    onOpenEntries = { nav.navigate(it) },
                 )
             }
             composable(Routes.RECONCILE, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
