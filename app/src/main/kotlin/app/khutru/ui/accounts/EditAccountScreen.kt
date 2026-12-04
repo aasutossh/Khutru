@@ -72,7 +72,7 @@ val INSTITUTIONS = listOf(
     "NIC Asia Bank", "NIMB (Nepal Investment Mega Bank)", "Global IME Bank", "Nabil Bank", "Nepal Bank", "NMB Bank",
     "Siddhartha Bank", "Everest Bank", "Laxmi Sunrise Bank", "Himalayan Bank", "Prabhu Bank", "Kumari Bank",
     "Sanima Bank", "Machhapuchchhre Bank", "Prime Commercial Bank", "Citizens Bank", "Agricultural Development Bank",
-    "Rastriya Banijya Bank", "Standard Chartered Nepal", "eSewa", "Khalti", "IME Pay", "Social Security Fund (SSF)",
+    "Rastriya Banijya Bank", "Standard Chartered Nepal", "eSewa", "Khalti", "Social Security Fund (SSF)",
     "Citizen Investment Trust (CIT)", "Employees Provident Fund (EPF)", "Cooperative",
 )
 

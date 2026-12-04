@@ -1,5 +1,7 @@
 package app.khutru.ui.capture
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.Notifications
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -181,6 +183,13 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
             },
         )
     }) { inner ->
+        // Re-checked every time the screen resumes, so coming back from Settings updates it.
+        var walletAccess by remember { mutableStateOf(true) }
+        var walletHidden by rememberSaveable { mutableStateOf(false) }
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+            walletAccess = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+            onPauseOrDispose { }
+        }
         LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 app.khutru.ui.txn.CompactSearchField(query, { vm.query.value = it }, placeholder = "Search SMS: bank, text, amount",
@@ -204,6 +213,11 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
                 PermissionCard(blocked = blocked, onAllow = { launcher.launch(SMS_PERMISSIONS) }, onOpenSettings = {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
                 })
+            }
+            if (!walletAccess && !walletHidden) item {
+                WalletAccessCard(onOpen = {
+                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }, onHide = { walletHidden = true })
             }
             status?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
             if (hasPermission && rows.isEmpty()) item {
@@ -318,6 +332,23 @@ private fun SearchResultCard(item: InboxItemEntity, p: app.khutru.core.sms.Parse
                 Text(label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.labelLarge)
                 p?.balanceMinor?.let { Text("Bal " + d.money(it, compact = true), style = MaterialTheme.typography.labelMedium) }
                 if (item.status == "DISMISSED" || item.status == "DUPLICATE") TextButton(onClick = onRestore) { Text("Back to inbox") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WalletAccessCard(onOpen: () -> Unit, onHide: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row { Icon(Icons.Filled.Notifications, null); Spacer(Modifier.width(8.dp)); Text("eSewa and Khalti payments", fontWeight = FontWeight.Bold) }
+            Text("Wallet apps often send no SMS. Allow notification access and Khutru reads payment notifications from " +
+                "eSewa and Khalti (IME Pay included) only, and lists them here for you to check. Other apps' notifications are ignored.")
+            Text("If Android says the setting is restricted: App info → ⋮ → Allow restricted settings, then try again.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onOpen) { Text("Allow notification access") }
+                TextButton(onClick = onHide) { Text("Not now") }
             }
         }
     }

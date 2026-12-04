@@ -181,7 +181,7 @@ class SmsParserTest {
         assertEquals("Ram Sharma", got.merchant)
 
         val load = parser.parseNotification("com.f1soft.imepay", "IME Pay", "Rs. 2,000 has been loaded to your IME Pay wallet.", now)!!
-        assertEquals("IME Pay", load.institution)
+        assertEquals("Khalti", load.institution) // IME Pay merged into Khalti
         assertEquals(Direction.CREDIT, load.direction)
         assertEquals(200_000L, load.amountMinor)
     }

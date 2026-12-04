@@ -233,43 +233,24 @@
       "id": "khalti_load",
       "institution": "Khalti",
       "kind": "WALLET",
-      "senderRegex": "khalti",
-      "packageRegex": "com\\.khalti",
+      "senderRegex": "khalti|ime.?pay",
+      "packageRegex": "com\\.khalti|com\\.(?:f1soft\\.)?imepay",
       "fixedDirection": "CREDIT",
-      "bodyRegex": "(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?:has\\s+been\\s+)?(?:loaded|added|credited)\\s+(?:to|in|into)\\s+your\\s+Khalti(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
+      "bodyRegex": "(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?:has\\s+been\\s+)?(?:loaded|added|credited)\\s+(?:to|in|into)\\s+your\\s+(?:Khalti|IME\\s*Pay)(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
       "verified": false,
-      "source": "Plausible guess, no real sample found"
+      "source": "Plausible guess, no real sample found",
+      "note": "Khalti and IME Pay merged into one wallet; both senders and apps map here."
     },
     {
       "id": "khalti_txn",
       "institution": "Khalti",
       "kind": "WALLET",
-      "senderRegex": "khalti",
-      "packageRegex": "com\\.khalti",
+      "senderRegex": "khalti|ime.?pay",
+      "packageRegex": "com\\.khalti|com\\.(?:f1soft\\.)?imepay",
       "bodyRegex": "(?<direction>paid|sent|received|credited|debited)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+(?:to|from)\\s+(?<merchant>.+?))?(?=\\.\\s|\\.$|\\s+Bal|$)(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
       "verified": false,
-      "source": "Plausible guess, no real sample found"
-    },
-    {
-      "id": "imepay_load",
-      "institution": "IME Pay",
-      "kind": "WALLET",
-      "senderRegex": "ime.?pay",
-      "packageRegex": "com\\.(?:f1soft\\.)?imepay",
-      "fixedDirection": "CREDIT",
-      "bodyRegex": "(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+(?:has\\s+been\\s+)?(?:loaded|added|credited)\\s+(?:to|in|into)\\s+your\\s+IME\\s*Pay(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
-      "verified": false,
-      "source": "Plausible guess, no real sample found"
-    },
-    {
-      "id": "imepay_txn",
-      "institution": "IME Pay",
-      "kind": "WALLET",
-      "senderRegex": "ime.?pay",
-      "packageRegex": "com\\.(?:f1soft\\.)?imepay",
-      "bodyRegex": "(?<direction>paid|sent|received|credited|debited)\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)(?:\\s+(?:to|from)\\s+(?<merchant>.+?))?(?=\\.\\s|\\.$|\\s+Bal|$)(?:.*?Bal(?:ance)?[:.\\s]*(?:NPR|Rs\\.?)?\\s*(?<balance>[0-9,]+(?:\\.[0-9]{1,2})?))?",
-      "verified": false,
-      "source": "Plausible guess, no real sample found"
+      "source": "Plausible guess, no real sample found",
+      "note": "Khalti and IME Pay merged into one wallet; both senders and apps map here."
     }
   ]
 }
