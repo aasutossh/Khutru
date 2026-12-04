@@ -60,6 +60,11 @@ import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.TxnType
 import app.khutru.data.db.TxnWithLines
 import app.khutru.ui.components.EmptyState
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KPage
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.container
@@ -200,88 +205,103 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
     val bulkMessage by vm.bulkMessage.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     var pickPerson by remember { mutableStateOf(false) }
-    var searching by rememberSaveable { mutableStateOf(false) }
     var pickRange by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
+    // Typing in the search box searches every entry; the month switcher steps aside meanwhile.
+    val searching = s.query.isNotBlank()
     androidx.activity.compose.BackHandler(enabled = selecting) { vm.clearSelection() }
+    androidx.activity.compose.BackHandler(enabled = !selecting && searching) { vm.setQuery("") }
     val personNames = s.people.associate { it.id to it.name }
-    Column(Modifier.fillMaxSize().padding(contentPadding)) {
-        if (selecting) TopAppBar(
-            navigationIcon = { IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Cancel selection") } },
-            title = { Text("${selected.size} selected") },
-            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-            actions = {
+    KPage(
+        title = "Activity",
+        contentPadding = contentPadding,
+        actions = {
+            if (selecting) {
+                Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 4.dp))
                 TextButton(onClick = vm::selectAllShown) { Text("All") }
                 TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" Spent by") }
-            },
-        ) else if (searching) TopAppBar(
-            navigationIcon = { IconButton(onClick = { searching = false; vm.setQuery("") }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close search") } },
-            title = { CompactSearchField(s.query, vm::setQuery, modifier = Modifier.fillMaxWidth().padding(end = 12.dp)) },
-        ) else TopAppBar(
-            title = { Text("Activity", fontWeight = FontWeight.Bold) },
-            actions = {
-                IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
-                IconButton(onClick = { pickRange = true }) { Icon(Icons.Filled.DateRange, "Pick dates") }
-            },
-        )
-        if (searching) Text(
-            if (s.query.isBlank()) "Search every entry by title, note, category, account or person." else s.days.sumOf { it.second.size }.let { n -> if (n >= SEARCH_LIMIT) "Newest $n matches shown: add a word to narrow it down" else "$n found in all entries" },
-            Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.shift(-1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous") }
-            Column(
-                Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable { pickRange = true }.padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(periodLabel(s, d), style = MaterialTheme.typography.titleMedium)
-                    Icon(Icons.Filled.ArrowDropDown, null)
-                }
-                Row {
-                    Text("In " + d.money(s.income, compact = true), color = MoneyColors.income(), style = MaterialTheme.typography.labelMedium)
-                    Text("   Out " + d.money(s.expense, compact = true), color = MoneyColors.expense(), style = MaterialTheme.typography.labelMedium)
-                }
-            }
-            IconButton(onClick = { vm.shift(1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next") }
-        }
-        if (s.range != null && !searching) Row(Modifier.padding(horizontal = 16.dp)) {
-            androidx.compose.material3.InputChip(selected = true, onClick = vm::clearRange, label = { Text("Back to whole month") },
-                trailingIcon = { Icon(Icons.Filled.Close, "Clear dates", Modifier.padding(0.dp)) })
-        }
-        if (s.people.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(s.personFilter == null, { vm.setPersonFilter(null) }, label = { Text("Everyone") })
-                s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.setPersonFilter(p.id) }, label = { Text(p.name) }) }
-                FilterChip(s.personFilter == NOT_SET, { vm.setPersonFilter(NOT_SET) }, label = { Text("Not set") })
+                IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Cancel selection") }
+            } else IconButton(onClick = { pickRange = true }) { Icon(Icons.Filled.DateRange, "Pick dates") }
+        },
+    ) {
+        item(key = "search") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                CompactSearchField(s.query, vm::setQuery, placeholder = "Search all entries", autoFocus = false, modifier = Modifier.fillMaxWidth())
+                if (searching) Text(
+                    s.days.sumOf { it.second.size }.let { n -> if (n >= SEARCH_LIMIT) "Newest $n matches shown: add a word to narrow it down" else "$n found in all entries" },
+                    Modifier.padding(start = 8.dp, top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (!selecting && s.people.isNotEmpty() && s.days.isNotEmpty()) Text("Long-press entries to set who spent them in bulk.",
-            Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        bulkMessage?.let {
-            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            androidx.compose.runtime.LaunchedEffect(it) { kotlinx.coroutines.delay(3000); vm.bulkMessage.value = null }
-        }
-        if (s.days.isEmpty()) {
-            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing here",
-                if (searching && s.query.isNotBlank()) "No entry matches \"${s.query}\"." else "No entries for these dates. Tap + to add one.")
-        }
-        LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-            s.days.forEach { (day, list) ->
-                item(key = "h-$day") {
-                    val net = list.sumOf { when (it.txn.type) { TxnType.INCOME -> it.txn.amount; TxnType.EXPENSE -> -it.txn.amount; else -> 0 } }
-                    Row(Modifier.fillMaxWidth().clickable(enabled = s.range?.let { it.first == day && it.second == day } != true) {
-                        searching = false; vm.setQuery(""); vm.setRange(day, day)
-                    }.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
-                        Text(d.dayHeader(day), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        if (net != 0L) Text(d.money(net, compact = true), style = MaterialTheme.typography.labelLarge,
-                            color = if (net > 0) MoneyColors.income() else MoneyColors.expense())
+        if (!searching) item(key = "period") {
+            KCard(padding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { vm.shift(-1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous") }
+                    Column(
+                        Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Pick dates") { pickRange = true }.padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(periodLabel(s, d), style = MaterialTheme.typography.titleMedium)
+                            Icon(Icons.Filled.ArrowDropDown, null)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Text("In " + d.money(s.income, compact = true), color = MoneyColors.income(), style = MaterialTheme.typography.labelLarge)
+                            Text("Out " + d.money(s.expense, compact = true), color = MoneyColors.expense(), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
+                    IconButton(onClick = { vm.shift(1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next") }
                 }
-                items(list, key = { it.txn.id }) { t ->
-                    androidx.compose.foundation.layout.Box(Modifier.animateItem()) {
-                        TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
-                            onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = false,
-                            personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected)
+                if (s.range != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    androidx.compose.material3.InputChip(selected = true, onClick = vm::clearRange, label = { Text("Back to whole month") },
+                        trailingIcon = { Icon(Icons.Filled.Close, "Clear dates", Modifier.size(18.dp)) })
+                }
+            }
+        }
+        if (s.people.isNotEmpty()) item(key = "people") {
+            Column {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(s.personFilter == null, { vm.setPersonFilter(null) }, label = { Text("Everyone") })
+                    s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.setPersonFilter(p.id) }, label = { Text(p.name) }) }
+                    FilterChip(s.personFilter == NOT_SET, { vm.setPersonFilter(NOT_SET) }, label = { Text("Not set") })
+                }
+                if (!selecting && s.days.isNotEmpty()) Text("Long-press entries to set who spent them in bulk.",
+                    Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        bulkMessage?.let { msg ->
+            item(key = "bulk") {
+                Text(msg, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                androidx.compose.runtime.LaunchedEffect(msg) { kotlinx.coroutines.delay(3000); vm.bulkMessage.value = null }
+            }
+        }
+        if (s.days.isEmpty()) item(key = "empty") {
+            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing here",
+                if (searching) "No entry matches \"${s.query}\"." else "Your entries for these dates will show here. Tap + to add one.")
+        }
+        s.days.forEach { (day, list) ->
+            item(key = "h-$day") {
+                val net = list.sumOf { when (it.txn.type) { TxnType.INCOME -> it.txn.amount; TxnType.EXPENSE -> -it.txn.amount; else -> 0 } }
+                val head = d.dayHeader(day)
+                // Tapping a day's label shows just that day.
+                Row(Modifier.fillMaxWidth().clickable(enabled = s.range?.let { it.first == day && it.second == day } != true, onClickLabel = "Show only this day") {
+                    vm.setQuery(""); vm.setRange(day, day)
+                }.heightIn(min = 48.dp).padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
+                    Text(if (head == "Today" || head == "Yesterday") "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (net != 0L) Text((if (net > 0) "+" else "−") + d.money(kotlin.math.abs(net), compact = true), style = MaterialTheme.typography.labelLarge,
+                        color = if (net > 0) MoneyColors.income() else MoneyColors.expense())
+                }
+            }
+            item(key = "d-$day") {
+                KCard(Modifier.animateItem(), padding = PaddingValues(vertical = 4.dp)) {
+                    Column {
+                        list.forEachIndexed { i, t ->
+                            if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
+                            TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
+                                onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = false,
+                                personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected)
+                        }
                     }
                 }
             }
@@ -319,7 +339,7 @@ private fun periodLabel(s: ActivityState, d: app.khutru.ui.components.Display): 
     return d.range(r.first, r.second)
 }
 
-/** Rounded, borderless search box for the app bar: 44dp pill, not a full 56dp text field. */
+/** Rounded, borderless search box: a 48dp pill, not a full 56dp text field. */
 @Composable
 fun CompactSearchField(query: String, onChange: (String) -> Unit, placeholder: String = "Search entries", modifier: Modifier = Modifier, autoFocus: Boolean = true) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -334,7 +354,7 @@ fun CompactSearchField(query: String, onChange: (String) -> Unit, placeholder: S
         modifier = modifier.focusRequester(focus),
         decorationBox = { inner ->
             Row(
-                Modifier.height(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                Modifier.height(48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

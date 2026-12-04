@@ -6,12 +6,21 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.ListItem
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.TxnType
 import app.khutru.data.db.TxnWithLines
@@ -72,21 +81,25 @@ fun TxnRow(
     val shownAmount = if (isDest) (x.toAmount ?: x.amount) else x.amount
     val ccy = d.currency(accountCurrency[if (isDest) x.toAccountId else x.accountId])
 
-    ListItem(
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        colors = if (selected) androidx.compose.material3.ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-            else androidx.compose.material3.ListItemDefaults.colors(),
-        leadingContent = {
-            if (selected) IconBadge(Icons.Filled.Check, MaterialTheme.colorScheme.primary) else IconBadge(icon, tint)
-        },
-        headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingContent = {
-            // Time under the amount: the subtitle is already full, and it explains the order within a day.
-            androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                AmountText(shownAmount, x.type, ccy, perspectiveAccountIsDestination = isDest)
-                Text(d.time(x.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-    )
+    // Transparent row (tinted when picked), so it sits on a white card or on the page alike.
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (selected) IconBadge(Icons.Filled.Check, MaterialTheme.colorScheme.primary) else IconBadge(icon, tint)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // Time under the amount: the subtitle is already full, and it explains the order within a day.
+        Column(horizontalAlignment = Alignment.End) {
+            AmountText(shownAmount, x.type, ccy, style = MaterialTheme.typography.titleSmall, perspectiveAccountIsDestination = isDest)
+            Text(d.time(x.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
