@@ -296,12 +296,12 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
     val d = LocalDisplay.current
     var exporting by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<String?>(null) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         TopAppBar(
             title = { Text("Reports", fontWeight = FontWeight.Bold) },
             actions = {
-                TextButton(onClick = onOpenYear) { Text("Year in review") }
                 IconButton(onClick = { exporting = true }, enabled = s.ready) { Icon(Icons.Filled.IosShare, "Export") }
             },
         )
@@ -323,9 +323,26 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
         Text(d.date(range.start) + " – " + d.date(range.endInclusive), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+        // Four tabs instead of one long scroll: the overview, what the money went on, who and which account, and patterns.
+        val tabs = listOf("Overview", "Categories", "People & accounts", "Patterns")
+        androidx.compose.material3.PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+            tabs.forEachIndexed { i, t -> androidx.compose.material3.Tab(tab == i, { tab = i }, text = { Text(t) }) }
+        }
         LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { SummarySection(s) }
-            item {
+            if (tab == 0) item { SummarySection(s) }
+            if (tab == 0) item {
+                androidx.compose.material3.Card(onClick = onOpenYear, Modifier.fillMaxWidth(),
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Year in review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Fiscal year: earned, spent, saved, and where it went", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("›", style = MaterialTheme.typography.headlineSmall)
+                    }
+                }
+            }
+            if (tab == 0 && s.flow.any { it.income != 0L || it.expense != 0L }) item {
                 Section("Income vs expense") {
                     val labels = s.flow.map { b ->
                         when (s.bucket) {
@@ -336,8 +353,8 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     IncomeExpenseBars(s.flow, labels)
                 }
             }
-            item { CategorySection(s, onDrill = vm::drillInto, onUp = vm::drillUp, onTrend = { onOpenFocus("category", it) }) }
-            if (s.movers.isNotEmpty() && s.drillParent == null) item {
+            if (tab == 1) item { CategorySection(s, onDrill = vm::drillInto, onUp = vm::drillUp, onTrend = { onOpenFocus("category", it) }) }
+            if (tab == 1 && s.movers.isNotEmpty() && s.drillParent == null) item {
                 Section("Biggest changes") {
                     Text(s.toDateDays?.let { "First $it days, against the same days of the previous period" } ?: "Against the previous period",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -355,11 +372,11 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             }
-            if (s.personFilter != null) item {
+            if (tab == 2 && s.personFilter != null) item {
                 Text("Showing expenses spent by " + (s.personNames[s.personFilter] ?: "nobody set") + ". Net worth and income need Everyone.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (s.personFilter == null) item {
+            if (tab == 2 && s.personFilter == null) item {
                 Section("Net worth") {
                     val last = s.worth.lastOrNull()
                     if (last != null) {
@@ -372,8 +389,8 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             }
-            s.trend?.let { t -> if (s.personFilter == null) item { TrendSection(t) } }
-            s.year?.takeIf { it.averageMonthlyExpense > 0 }?.let { y -> item {
+            s.trend?.let { t -> if (tab == 1 && s.personFilter == null) item { TrendSection(t) } }
+            s.year?.takeIf { it.averageMonthlyExpense > 0 && tab == 0 }?.let { y -> item {
                 Section("Months in this range") {
                     Text("Average spending " + d.money(y.averageMonthlyExpense / 100 * 100) + " a month")
                     y.bestMonth?.let { Text("Best month: " + d.month(it.period.start) + " · saved " + d.money(it.net), style = MaterialTheme.typography.bodyMedium) }
@@ -383,14 +400,14 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             } }
-            if (features[app.khutru.settings.Feature.TAGS] && tagTotals.any { it.spent > 0 || it.received > 0 }) item {
+            if (tab == 1 && features[app.khutru.settings.Feature.TAGS] && tagTotals.any { it.spent > 0 || it.received > 0 }) item {
                 Section("Tags") {
                     tagTotals.filter { it.spent > 0 || it.received > 0 }.forEach { t ->
                         CheckRow("#" + t.name, "${t.count} ${if (t.count == 1) "entry" else "entries"}", d.money(t.spent)) { onOpenTag(t.tagId) }
                     }
                 }
             }
-            if (features[app.khutru.settings.Feature.CHARGES] && (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty())) item {
+            if (tab == 1 && features[app.khutru.settings.Feature.CHARGES] && (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty())) item {
                 Section("Bank charges") {
                     if (s.charges.isEmpty()) Text("None in this range.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     s.charges.forEach { sl -> Row { Text(sl.name, Modifier.weight(1f)); Text(d.money(sl.amount)) } }
@@ -402,7 +419,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             }
-            if (s.byAccount.size > 1) item {
+            if (tab == 2 && s.byAccount.size > 1) item {
                 Section("Paid from") {
                     s.byAccount.forEachIndexed { i, a ->
                         Column(Modifier.padding(vertical = 3.dp)) {
@@ -412,7 +429,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             }
-            if (s.byWeekday.any { it.total > 0 }) item {
+            if (tab == 3 && s.byWeekday.any { it.total > 0 }) item {
                 Section("By day of the week") {
                     WeekdayBars(s.byWeekday)
                     s.byWeekday.maxByOrNull { it.average }?.let { top ->
@@ -421,13 +438,13 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             }
-            if (s.largest.isNotEmpty()) item {
+            if (tab == 0 && s.largest.isNotEmpty()) item {
                 Section("Largest expenses") {
                     s.largest.forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { onOpenTxn(e.id) } }
                 }
             }
-            if (range.days <= 400) item { Section("Daily spending") { SpendHeatmap(range.start, range.endInclusive, s.daily) } }
-            if (features[app.khutru.settings.Feature.SPENT_BY] && s.byPerson.isNotEmpty()) item {
+            if (tab == 3 && range.days <= 400) item { Section("Daily spending") { SpendHeatmap(range.start, range.endInclusive, s.daily) } }
+            if (tab == 2 && features[app.khutru.settings.Feature.SPENT_BY] && s.byPerson.isNotEmpty()) item {
                 Section("Spent by") {
                     val max = s.byPerson.first().amount.coerceAtLeast(1)
                     Text("Tap a person for their own report.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -442,7 +459,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             }
-            if (s.payees.isNotEmpty()) item {
+            if (tab == 1 && s.payees.isNotEmpty()) item {
                 Section("Top titles") {
                     val max = s.payees.first().amount.coerceAtLeast(1)
                     s.payees.forEach { p ->
@@ -454,7 +471,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                 }
             }
             s.quality?.let { q ->
-                if (q.uncategorised.isNotEmpty() || q.possibleDuplicates.isNotEmpty() || q.skippedOtherCurrency > 0) item {
+                if (tab == 0 && (q.uncategorised.isNotEmpty() || q.possibleDuplicates.isNotEmpty() || q.skippedOtherCurrency > 0)) item {
                     Section("Data check") {
                         if (q.uncategorised.isNotEmpty()) {
                             Text("${q.uncategorised.size} without a category", fontWeight = FontWeight.SemiBold)

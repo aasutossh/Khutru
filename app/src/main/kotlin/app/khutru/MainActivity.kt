@@ -89,6 +89,11 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 if (needsSetup == null) return@KhutruTheme
+                if (sec.appLock && !lock.unlocked) {
+                    LockScreen(this@MainActivity, sec) { lock.unlocked = true }
+                    return@KhutruTheme
+                }
+                // Setup comes after the lock, so a locked app never shows it.
                 if (needsSetup == true) {
                     CompositionLocalProvider(LocalDisplay provides display,
                         app.khutru.settings.LocalFeatures provides container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features()).value) {
@@ -97,10 +102,6 @@ class MainActivity : FragmentActivity() {
                             if (end == app.khutru.ui.SetupEnd.CASHEW) openRoute = app.khutru.ui.Routes.CASHEW
                         }
                     }
-                    return@KhutruTheme
-                }
-                if (sec.appLock && !lock.unlocked) {
-                    LockScreen(this@MainActivity, sec) { lock.unlocked = true }
                     return@KhutruTheme
                 }
                 val features by container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features())
