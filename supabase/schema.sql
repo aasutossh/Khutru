@@ -75,17 +75,24 @@ create table if not exists public.account_share (
 );
 
 -- Visibility helpers (security definer so policies don't recurse).
+-- A share counts only while the owner and the recipient are still in a family together: leaving or being removed
+-- ends access to everything shared with you, even if a share row is left behind.
 create or replace function public.can_read_account(acc uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from account a where a.id = acc and a.owner_id = auth.uid())
-      or exists (select 1 from account_share s where s.account_id = acc and s.user_id = auth.uid() and not s.deleted);
+      or exists (select 1 from account_share s join account a on a.id = s.account_id
+                 where s.account_id = acc and s.user_id = auth.uid() and not s.deleted
+                   and exists (select 1 from family_member me join family_member them using (family_id)
+                               where me.user_id = auth.uid() and them.user_id = a.owner_id));
 $$;
 
 create or replace function public.can_write_account(acc uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from account a where a.id = acc and a.owner_id = auth.uid())
-      or exists (select 1 from account_share s where s.account_id = acc and s.user_id = auth.uid()
-                 and s.role = 'EDITOR' and not s.deleted);
+      or exists (select 1 from account_share s join account a on a.id = s.account_id
+                 where s.account_id = acc and s.user_id = auth.uid() and s.role = 'EDITOR' and not s.deleted
+                   and exists (select 1 from family_member me join family_member them using (family_id)
+                               where me.user_id = auth.uid() and them.user_id = a.owner_id));
 $$;
 
 create or replace function public.is_family_peer(other uuid) returns boolean

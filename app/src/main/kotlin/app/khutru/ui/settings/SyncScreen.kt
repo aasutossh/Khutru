@@ -73,7 +73,8 @@ class SyncViewModel(private val c: AppContainer) : ViewModel() {
         val inv = text?.let(app.khutru.data.Invite::parse) ?: return@run "No Khutru invite found. Copy the whole invite message first."
         fill(inv.url, inv.anonKey)
         c.settings.setPendingInvite(inv.code)
-        "Invite read. Tap Connect, then sign in; you can join the family after that."
+        "This invite connects to ${inv.host}. Whoever runs that project can read everything you sync there, so only " +
+            "tap Connect if you trust them. Then sign in; you can join the family after that."
     }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { SyncViewModel(container()) } } }

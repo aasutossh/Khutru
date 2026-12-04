@@ -19,20 +19,28 @@ data class Member(val userId: String, val name: String, val role: String)
 /** Project URL, anon key and invite code, as carried in an invite message. */
 data class Invite(val url: String, val anonKey: String, val code: String) {
     /** A message to send on Viber/WhatsApp: instructions plus one line the app can read back. */
-    fun message(familyName: String): String =
-        "Join \"$familyName\" on Khutru, our family cashbook.\n" +
+    fun message(familyName: String): String {
+        // The name is free text: keep it to one plain line so it can never look like (or break) the invite line.
+        val name = familyName.replace(Regex("""[\r\n"]"""), " ").replace(PREFIX, "").replace(Regex("""\s+"""), " ").trim().take(60)
+        return "Join \"$name\" on Khutru, our family cashbook.\n" +
             "1. Install Khutru, open More → Sync and tap \"Paste an invite\".\n" +
             "2. Sign in with your email, then More → Family → Join.\n" +
-            "Your accounts stay private until you choose to share one.\n\n" +
+            "Family members see none of your accounts until you share one. The project's owner runs the server your data syncs to.\n\n" +
             "$PREFIX;url=$url;key=$anonKey;code=$code"
+    }
+
+    /** The project's host name, shown before connecting. */
+    val host: String get() = url.removePrefix("https://").substringBefore('/')
 
     companion object {
         private const val PREFIX = "khutru-invite:v1"
-        private val RE = Regex("""khutru-invite:v1;url=(https://[^;\s]+);key=([A-Za-z0-9._-]+);code=([0-9a-fA-F]{6,32})""")
+        // Only hosted Supabase projects, on a line of their own; the last such line wins.
+        private val RE = Regex("""^khutru-invite:v1;url=(https://[a-z0-9-]+\.supabase\.co);key=([A-Za-z0-9._-]+);code=([0-9a-fA-F]{6,32})\s*$""",
+            RegexOption.MULTILINE)
         private val CODE = Regex("""^\s*([0-9a-fA-F]{6,32})\s*$""")
 
         /** Reads a pasted invite message; null when it holds none. */
-        fun parse(text: String): Invite? = RE.find(text)?.let { Invite(it.groupValues[1], it.groupValues[2], it.groupValues[3].lowercase()) }
+        fun parse(text: String): Invite? = RE.findAll(text).lastOrNull()?.let { Invite(it.groupValues[1], it.groupValues[2], it.groupValues[3].lowercase()) }
 
         /** The invite code from a pasted message or a bare code. */
         fun codeOf(text: String): String? = parse(text)?.code ?: CODE.find(text)?.groupValues?.get(1)?.lowercase()
@@ -98,8 +106,13 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
     }
 
     /** Leaves a family; the owner removes a member the same way. Shares with that person are not touched here. */
-    suspend fun removeMember(familyId: String, userId: String) = remote { api, tok, _ ->
+    suspend fun removeMember(familyId: String, userId: String) = remote { api, tok, me ->
         api.delete(tok, "family_member", "family_id=eq.$familyId&user_id=eq.$userId")
+        // Stop sharing your accounts with someone you removed (the server also ends access once you share no family).
+        if (userId != me) {
+            val mine = db.accounts().observeAll().first().filter { it.ownerId == me }.map { it.id }.toSet()
+            db.shares().observeAll().first().filter { it.userId == userId && it.accountId in mine }.forEach { share(it.accountId, userId, null) }
+        }
     }
 
     /** A fresh invite code; the old one stops working (owner only). */
