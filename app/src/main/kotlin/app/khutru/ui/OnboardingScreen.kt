@@ -138,7 +138,7 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                     0 -> {
                         StepTitle("Khutru", "Your family's cashbook")
                         KCard {
-                            Text("Write down what comes in and goes out, and see where the money goes. Bank SMS can fill in entries for you.",
+                            Text("Track what comes in and goes out. Bank SMS can fill in entries.",
                                 style = MaterialTheme.typography.bodyLarge)
                             Text("Everything stays on this phone unless you choose to sync.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -155,7 +155,7 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                         }
                     }
                     1 -> {
-                        StepTitle("Where do you keep money?", "Pick what you have. Balance is optional; add more any time.")
+                        StepTitle("Where do you keep money?", "Balance is optional")
                         KCard {
                             suggested.forEachIndexed { i, a ->
                                 if (i > 0) KDivider()
@@ -173,7 +173,7 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                         }
                     }
                     2 -> {
-                        StepTitle("Let bank SMS add entries?", "Khutru reads the amount from bank and wallet SMS; you confirm each with one tap.")
+                        StepTitle("Let bank SMS add entries?", "You confirm each one")
                         KCard {
                             Text("Only bank messages are kept. Nothing leaves your phone.", style = MaterialTheme.typography.bodyLarge)
                             Text("Android says the setting is restricted? Open App info → ⋮ → Allow restricted settings, then try again.",
@@ -181,7 +181,7 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                         }
                     }
                     else -> {
-                        StepTitle("What do you need?", "Switch off what you don't use. Change it any time in More → Features.")
+                        StepTitle("What do you need?", "Change it any time in More → Features")
                         featureGroups.forEach { (label, list) ->
                             KSectionLabel(label)
                             KCard {

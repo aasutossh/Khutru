@@ -91,10 +91,10 @@ fun barLabel(d: Display, minor: Long, currency: Currency = d.home): String {
 /**
  * Money in (green) and spending (red) per period, with each bar's amount written above it and the period under it.
  * When no period has income, only spending bars are drawn. With many periods only spending is labelled, and the
- * caption says so. [caption] replaces the default key line.
+ * key line says so.
  */
 @Composable
-fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, caption: String? = null, currency: Currency? = null) {
+fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency: Currency? = null) {
     val d = LocalDisplay.current
     val ccy = currency ?: d.home
     val inc = MoneyColors.income(); val exp = MoneyColors.expense()
@@ -146,8 +146,7 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, caption: 
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (caption != null) ChartCaption(caption)
-        else if (!single) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!single) Row(verticalAlignment = Alignment.CenterVertically) {
             LegendDot(inc); Spacer(Modifier.width(4.dp)); ChartCaption("Money in")
             Spacer(Modifier.width(12.dp))
             LegendDot(exp); Spacer(Modifier.width(4.dp)); ChartCaption("Spending" + if (labelBoth) "" else " (numbers show spending)")
@@ -368,7 +367,7 @@ fun CashFlowTrendCard(buckets: List<FlowBucket>, currency: Currency, modifier: M
     // Callers place this card with their own margins, so it is drawn like a KCard without KCard's outer padding.
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            KCardTitle("Cash in and out", "Each month's money in and spending")
+            KCardTitle("Cash in and out")
             IncomeExpenseBars(buckets, buckets.map { d.month(it.period.start).take(3) }, currency = currency)
             val last = buckets.last()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -376,7 +375,7 @@ fun CashFlowTrendCard(buckets: List<FlowBucket>, currency: Currency, modifier: M
                 Text("Out " + d.money(last.expense, currency), color = MoneyColors.expense(), style = MaterialTheme.typography.bodySmall)
                 Text("Net " + d.money(last.net, currency), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             }
-            ChartCaption("Totals for ${d.month(last.period.start)}. Transfers between these accounts and balance corrections are not counted.")
+            ChartCaption("Totals for ${d.month(last.period.start)}, without transfers between these accounts or corrections.")
         }
     }
 }

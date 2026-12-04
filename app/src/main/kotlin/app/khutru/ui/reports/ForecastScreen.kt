@@ -179,7 +179,6 @@ fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: Foreca
     val r = ui.result
     KPage(
         title = "Cash-flow forecast",
-        subtitle = "How much cash, bank and wallet money you'll have",
         onBack = onBack,
     ) {
         if (r == null) return@KPage
@@ -219,7 +218,7 @@ fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: Foreca
                 Text("Look ahead", style = MaterialTheme.typography.labelLarge)
                 KChoiceChips(listOf(30 to "30 days", 60 to "60 days", 90 to "90 days"), ui.horizon, { h -> vm.horizon.value = h })
                 KToggleRow("Count loan EMIs", ui.includeLoans, { vm.includeLoans.value = it })
-                Text("Counts ${ui.liquidCount} cash, bank and wallet accounts in ${ui.currency}; locked savings are left out." +
+                Text("${ui.liquidCount} cash, bank and wallet accounts in ${ui.currency}; locked savings left out." +
                     (if (!ui.salarySet) " Payday isn't counted: set up Salary with a bank account." else ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -228,7 +227,7 @@ fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: Foreca
         if (r.timeline.isEmpty()) item(key = "empty") {
             KCard {
                 Text("Nothing scheduled", style = MaterialTheme.typography.titleMedium)
-                Text("Add bills & subscriptions, loans, salary or card due days, and they show here day by day.",
+                Text("Bills, loan EMIs, payday and card due days show here.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

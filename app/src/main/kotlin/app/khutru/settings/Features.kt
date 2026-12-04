@@ -16,7 +16,7 @@ enum class Feature(val title: String, val description: String) {
     TAGS("Tags", "Trips, events and projects across categories"),
     RECEIPTS("Receipt photos", "Scan and keep a photo of the bill"),
     CHARGES("Bank charges", "Split transfer and ATM charges off payments"),
-    QUICK("Quick entries", "One-tap chips for things you add often"),
+    QUICK("Quick entries", "Chips for things you add often"),
     SMS("Bank SMS and wallet alerts", "Read bank SMS and eSewa/Khalti notifications into the inbox"),
 }
 

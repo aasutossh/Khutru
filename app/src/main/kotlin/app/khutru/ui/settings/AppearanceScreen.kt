@@ -169,7 +169,6 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
                 Text("Hue"); Slider(h, { h = it }, valueRange = 0f..360f)
                 Text("Saturation"); Slider(s, { s = it }, valueRange = 0.2f..1f)
                 Text("Lightness"); Slider(l, { l = it }, valueRange = 0.25f..0.65f)
-                Row { Text("The whole app palette is generated from this colour.", style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = { TextButton(onClick = { onPick(color) }) { Text("Use") } },

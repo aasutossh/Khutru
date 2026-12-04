@@ -152,7 +152,6 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
 
     KPage(
         title = "Backup & restore", onBack = onBack,
-        subtitle = "Everything in one file, saved where you choose",
         bottomBar = {
             KBottomAction("Back up now", enabled = !ui.busy, onClick = {
                 if (protect) askingPassword = true
@@ -172,7 +171,7 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
         }
         item(key = "save") {
             KCard {
-                KCardTitle("Back up", "Accounts, entries, categories, budgets, loans, bills, rules and tags. Save it to Downloads or Google Drive.")
+                KCardTitle("Back up")
                 KToggleRow("Protect with a password", protect, { protect = it },
                     subtitle = if (protect) "Unreadable without the password, which cannot be recovered"
                         else "Plain file: anyone who gets it can read your entries")
@@ -183,7 +182,7 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
         }
         item(key = "restore") {
             KCard {
-                KNavRow("Restore from a file", "Replaces everything on this phone. You see what's in the file first.") {
+                KNavRow("Restore from a file", "Replaces everything on this phone") {
                     if (!ui.busy) open.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
                 }
             }

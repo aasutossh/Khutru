@@ -140,7 +140,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
 
     KPage(
         title = "Family", onBack = onBack,
-        subtitle = "Joining shares nothing: each person picks which of their accounts others can see",
+        subtitle = "Joining shares nothing until you pick accounts",
         actions = { if (sync.signedIn) IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, "Refresh") } },
         bottomBar = { if (!sync.signedIn) KBottomAction(if (sync.configured) "Sign in" else "Set up sync step by step", onClick = onSync) },
     ) {
@@ -148,9 +148,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
             item(key = "signin") {
                 KCard {
                     KCardTitle("Sign in first", "Family sharing works through sync")
-                    Text("A few short steps: what sync does, connect a project (or paste an invite), sign in with your email, then create or join a family." +
-                        (if (pending != null) " An invite is waiting: you can join right after signing in." else ""),
-                        style = MaterialTheme.typography.bodyMedium)
+                    if (pending != null) Text("An invite is waiting: join right after signing in.", style = MaterialTheme.typography.bodyMedium)
                 }
             }
             return@KPage
@@ -180,8 +178,6 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
                             }
                         }) { Text("Invite") }
                     }
-                    Text("The invite lets them connect and join in two taps.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     members.forEach { m ->
                         KDivider()
                         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,7 +204,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
             item(key = "share") {
                 val names = ui.members.values.flatten().associate { it.userId to it.name }
                 KCard {
-                    Text("Private by default. View: sees the account and its entries. Edit: can also add entries.",
+                    Text("Private by default. View: sees its entries. Edit: can also add them.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     myAccounts.forEach { a ->
                         val with = shares[a.id].orEmpty().filter { !it.deleted }

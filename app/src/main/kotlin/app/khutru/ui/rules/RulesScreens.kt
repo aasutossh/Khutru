@@ -124,7 +124,6 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
     KPage(
         title = "Auto-categorise",
         onBack = onBack,
-        subtitle = "Khutru files matching SMS and entries for you.",
         floatingActionButton = {
             if (rules.isNotEmpty()) ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New rule") })
         },
@@ -133,7 +132,7 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
             item(key = "empty") {
                 KCard {
                     EmptyState(Icons.Filled.AutoFixHigh, "No rules yet",
-                        "Teach Khutru once, for example: when the SMS says \"Bhatbhateni\", put it in Groceries.") {
+                        "For example: SMS that say \"Bhatbhateni\" go to Groceries.") {
                         Button(onClick = { onEdit(null) }, Modifier.heightIn(min = 48.dp)) { Text("Add a rule") }
                     }
                 }
@@ -142,7 +141,7 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
         }
         item(key = "rules") {
             KCard {
-                KCardTitle("Your rules", "Checked from the top; the first one that matches wins.")
+                KCardTitle("Your rules", "First match wins, from the top")
                 rules.forEachIndexed { i, (e, r) ->
                     if (i > 0) KDivider()
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onEdit(e.id) }.padding(vertical = 6.dp),
@@ -319,12 +318,10 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
                 KDivider()
                 Text("Treat as a transfer to", style = MaterialTheme.typography.labelLarge)
                 AccountChips(everyday, f.transferTo) { id -> vm.update { it.copy(transferTo = if (it.transferTo == id) null else id) } }
-                Text("For money moving between your own accounts, like an eSewa load.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 KDivider()
                 KToggleRow("Ignore these messages", f.ignore, { v -> vm.update { it.copy(ignore = v) } },
                     subtitle = "For offers, OTPs and failed payments. Search still finds them.")
-                KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Rule name", hint = "Shown in your list of rules")
+                KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Rule name")
             }
         }
     }

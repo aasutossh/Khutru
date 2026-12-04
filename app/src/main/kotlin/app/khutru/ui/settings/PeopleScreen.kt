@@ -112,7 +112,6 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
     KPage(
         title = "People",
         onBack = onBack,
-        subtitle = "Who spent each expense.",
         floatingActionButton = {
             if (people.isNotEmpty()) ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.PersonAdd, null) },
                 text = { Text("Add person") })
@@ -122,7 +121,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
             item(key = "empty") {
                 KCard {
                     EmptyState(Icons.Filled.Person, "No people yet",
-                        "Add family members to mark who spent each expense, then see spending per person in Reports.") {
+                        "Add family members to mark who spent each expense.") {
                         Button(onClick = { adding = true }, Modifier.heightIn(min = 48.dp)) { Text("Add person") }
                     }
                 }
@@ -152,11 +151,6 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
                 }
             }
         }
-        item(key = "help") {
-            Text("Add people even if they don't use Khutru. Link them once they join your family; their entries stay theirs.",
-                Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 
     actionsFor?.let { p ->
@@ -166,8 +160,8 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
                 Text(p.name, Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleLarge)
                 Text(status(p), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                KNavRow("Assign categories", "Mark their usual expenses as spent by them", Icons.Filled.Category) { assigning = p; actionsFor = null }
-                KNavRow(if (p.userId == null) "Link to a family member" else "Change link", "So their own new expenses start as theirs", Icons.Filled.Link) {
+                KNavRow("Assign categories", icon = Icons.Filled.Category) { assigning = p; actionsFor = null }
+                KNavRow(if (p.userId == null) "Link to a family member" else "Change link", icon = Icons.Filled.Link) {
                     linking = p; vm.loadMembers(); actionsFor = null
                 }
                 KNavRow("Rename", icon = Icons.Filled.Edit) { editing = p; actionsFor = null }

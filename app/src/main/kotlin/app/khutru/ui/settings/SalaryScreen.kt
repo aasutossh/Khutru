@@ -192,7 +192,6 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
     val canRecord = p != null && p.gross > 0 && vm.split(p).isSuccess && vm.missing(p) == null && p.bankAccountId != null
     KPage(
         title = "Salary & tax", onBack = onBack,
-        subtitle = "Record payday in one tap: funds and tax split out for you",
         bottomBar = {
             if (p != null && p.gross > 0) KBottomAction("Record salary", enabled = canRecord, onClick = { pick = true },
                 secondary = "Bonus" to { bonusOpen = true })
@@ -211,7 +210,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
         // Required: what you earn, where it lands, and when.
         run {
             KCard {
-                KCardTitle("Your salary", if (p.gross > 0) null else "Start here: three things and you're set")
+                KCardTitle("Your salary")
                 MoneyField("Gross monthly salary ($code)", p.gross, ccy) { v -> vm.update { it.copy(gross = v) } }
                 Text("Comes into", style = MaterialTheme.typography.labelLarge)
                 AccountChips(accounts.filter { it.subtype != AccountSubtype.RETIREMENT_FUND && it.currency == code }, p.bankAccountId) { id -> vm.update { it.copy(bankAccountId = id) } }
@@ -259,7 +258,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
                     "Medical".takeIf { p.medicalExpenses > 0 }, p.remoteArea?.let { "Remote area $it" },
                 )
                 KMoreOptions("Tax savings", summary = summary.joinToString(" · ").ifEmpty { "Insurance, donations, rebates" }, initiallyOpen = summary.isNotEmpty()) {
-                    Text("Amounts for this fiscal year. The tax updates as you type.",
+                    Text("Amounts for this fiscal year.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     KToggleRow("Woman with salary income only", p.female, { on -> vm.update { it.copy(female = on) } }, subtitle = "10% tax rebate")
                     if (est?.schedule?.marriedBands != null) KToggleRow("Married (couple slabs)", p.married, { on -> vm.update { it.copy(married = on) } },
@@ -287,7 +286,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
                     MoneyField("Bonuses still expected this fiscal year", p.expectedBonus, ccy,
                         hint = "Spreads their tax over the year. Record each one with Bonus when paid.") { v -> vm.update { it.copy(expectedBonus = v) } }
                     if (earlier) {
-                        Text("Started mid-year? Enter this year's figures before Khutru from your last payslip (blank = assume same salary).",
+                        Text("Started mid-year? Enter this year's figures from before Khutru (blank = same salary).",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         MoneyField("Salary received earlier this year", if (p.priorFy == fy) p.priorIncome ?: 0 else 0, ccy) { v ->
                             vm.update { it.copy(priorFy = fy, priorIncome = v.takeIf { x -> x > 0 }) } }
@@ -298,7 +297,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
             }
             est?.let { e -> TaxCard(e, ccy) }
         }
-        KCard { KNavRow("Set up again step by step", "Salary, account, pay day, funds and tax") { vm.guide.value = 0 } }
+        KCard { KNavRow("Set up again step by step") { vm.guide.value = 0 } }
         } }
     }
     if (p != null) guide?.let { step -> SalaryPrompt(vm, p, step, est, code, accounts, ccy) }
@@ -500,7 +499,7 @@ private fun RecordSalaryDialog(vm: SalaryViewModel, date: LocalDate, ccy: app.kh
         title = { Text("Record salary for " + d.date(date)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Change any number to match this month's payslip. Your salary setup stays as it is.",
+                Text("Match this month's payslip; your salary setup stays as it is.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Field("Gross salary", grossText ?: vm.profile.value?.gross?.let(::plain).orEmpty()) { grossText = it }
                 pv?.transfers?.forEach { l ->
@@ -508,7 +507,7 @@ private fun RecordSalaryDialog(vm: SalaryViewModel, date: LocalDate, ccy: app.kh
                 }
                 Field("Bonus / arrears with it", extraText) { extraText = it }
                 Field("Income tax (TDS)", taxText ?: pv?.tds?.let(::plain).orEmpty()) { taxText = it }
-                if (taxText == null) Text("Worked out from your salary and the tax slabs.", style = MaterialTheme.typography.bodySmall,
+                if (taxText == null) Text("Worked out from the tax slabs.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
                 when {

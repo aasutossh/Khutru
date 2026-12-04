@@ -207,7 +207,7 @@ fun SetPinDialog(onDismiss: () -> Unit, onSet: (String) -> Unit) {
         title = { Text(if (confirming) "Repeat the PIN" else "Choose a PIN") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("4 to 6 digits. Asked when opening Khutru and after a minute away. It is separate from your phone's lock.",
+                Text("4 to 6 digits, separate from your phone's lock.",
                     style = MaterialTheme.typography.bodySmall)
                 androidx.compose.material3.OutlinedTextField(
                     value, { v -> val d = v.filter(Char::isDigit).take(6); if (confirming) second = d else first = d; error = null },

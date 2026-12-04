@@ -148,7 +148,6 @@ fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: BudgetsView
     val cards by vm.cards.collectAsStateWithLifecycle()
     KPage(
         title = "Budgets",
-        subtitle = if (cards.isEmpty()) null else "Tap a budget to change it",
         onBack = onBack,
         floatingActionButton = {
             if (cards.isNotEmpty()) ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) },
@@ -158,7 +157,7 @@ fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: BudgetsView
         if (cards.isEmpty()) item(key = "empty") {
             KCard {
                 EmptyState(Icons.Filled.Savings, "No budgets yet",
-                    "A budget is a spending limit: for the month, the year, or a festival like Dashain. Khutru shows how much is left.") {
+                    "Set a spending limit for a month, a year or a festival like Dashain.") {
                     Button(onClick = { onEdit(null) }) { Text("Create a budget") }
                 }
             }

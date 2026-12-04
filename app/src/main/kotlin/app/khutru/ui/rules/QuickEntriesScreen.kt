@@ -67,12 +67,12 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
     var renaming by remember { mutableStateOf<QuickEntry?>(null) }
     var deleting by remember { mutableStateOf<QuickEntry?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
-    KPage(title = "Quick entries", onBack = onBack, subtitle = "One-tap chips at the top of a new entry.") {
+    KPage(title = "Quick entries", onBack = onBack) {
         if (all.isEmpty()) {
             item(key = "empty") {
                 KCard {
                     EmptyState(Icons.Filled.Bolt, "No quick entries yet",
-                        "Fill in something you add often, like tea or bus fare, then tap the bookmark icon at the top of the entry.") {
+                        "Save an entry you add often, like tea or bus fare, with the bookmark icon on the entry.") {
                         Button(onClick = onUse, Modifier.heightIn(min = 48.dp)) { Text("Add an entry") }
                     }
                 }
@@ -81,7 +81,7 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
         }
         item(key = "list") {
             KCard {
-                KCardTitle("Saved", "Tap one on a new entry, check it, Save.")
+                KCardTitle("Saved")
                 all.forEachIndexed { i, q ->
                     if (i > 0) KDivider()
                     val t = q.template

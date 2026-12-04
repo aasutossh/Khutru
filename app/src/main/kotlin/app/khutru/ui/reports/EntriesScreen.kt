@@ -202,10 +202,6 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
         },
     ) {
         if (!s.ready) return@KPage
-        if (s.people.isNotEmpty() && !selecting && s.days.isNotEmpty()) item(key = "hint") {
-            Text("Long-press entries to set who spent them in bulk.", Modifier.padding(horizontal = 24.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         bulkMessage?.let { msg ->
             item(key = "bulk") {
                 Text(msg, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
@@ -213,7 +209,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
             }
         }
         if (s.days.isEmpty()) item(key = "empty") {
-            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "No entries", "Entries behind this number will show here.")
+            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "No entries")
         }
         s.days.forEach { (day, list) ->
             item(key = "h-$day") {

@@ -89,8 +89,8 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry("Plan ahead", "Salary & tax", "Payday, SSF, CIT and income tax", Icons.Filled.Work, Routes.SALARY, "tds income tax pay day payslip bonus ssf cit"),
     MoreEntry("Plan ahead", "Forecast", "Money left after upcoming bills", Icons.AutoMirrored.Filled.TrendingUp, Routes.FORECAST, "cash-flow future projection runs short"),
     MoreEntry("Money owed", "Loans & EMIs", "Bank loans, money lent or borrowed", Icons.Filled.Handshake, Routes.LOANS, "borrow lend emi interest friend"),
-    MoreEntry("Save time", "Bank SMS inbox", "Bank SMS waiting for a tap", Icons.Filled.Sms, Routes.INBOX, "message bank scan"),
-    MoreEntry("Save time", "Quick entries", "One tap for things you add often", Icons.Filled.Bolt, Routes.QUICK, "template shortcut favourite tea bus"),
+    MoreEntry("Save time", "Bank SMS inbox", "Bank SMS waiting to be added", Icons.Filled.Sms, Routes.INBOX, "message bank scan"),
+    MoreEntry("Save time", "Quick entries", "Things you add often", Icons.Filled.Bolt, Routes.QUICK, "template shortcut favourite tea bus"),
     MoreEntry("Save time", "Auto-categorise rules", "\"Bhatbhateni\" → Groceries", Icons.Filled.AutoFixHigh, Routes.RULES, "rule automatic category ignore spam"),
     MoreEntry("Organise", "Tags & trips", "What each trip or event cost", Icons.Filled.Tag, Routes.TAGS, "trip travel wedding event project label hashtag"),
     MoreEntry("Organise", "People", "Who spent it in the family", Icons.Filled.People, Routes.PEOPLE, "family spouse spent by"),
@@ -255,8 +255,7 @@ private fun SampleDataDialog(onDismiss: () -> Unit) {
             Text(when {
                 busy -> "Working…"
                 present == true -> "The sample household is loaded (accounts marked \"Sample data\"). Remove it? Your own entries stay."
-                else -> "Adds a made-up Kathmandu household: 5 accounts, four months of entries, rent and subscriptions, a home loan " +
-                    "and two budgets. Your own data is not changed, and you can remove all of it here later."
+                else -> "Adds a made-up household with four months of entries. Your own data is not changed; remove it here later."
             })
         },
         confirmButton = {

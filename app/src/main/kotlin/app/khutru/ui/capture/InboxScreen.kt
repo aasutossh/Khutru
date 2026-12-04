@@ -208,7 +208,7 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
         }
         if (query.isNotBlank()) {
             item(key = "count") {
-                Text("${results.size} message${if (results.size == 1) "" else "s"} (all, including added and dismissed)",
+                Text("${results.size} message${if (results.size == 1) "" else "s"}, including added and dismissed",
                     Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -238,7 +238,7 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }
         if (hasPermission && rows.isEmpty()) item(key = "empty") {
-            EmptyState(Icons.Filled.Inbox, "All caught up", "New bank SMS appear here for you to check and add.")
+            EmptyState(Icons.Filled.Inbox, "All caught up", "New bank SMS show here.")
         }
         items(rows, key = { it.entry.item.id }) { r ->
             Box(Modifier.animateItem()) {
@@ -264,8 +264,8 @@ private fun AccessCard(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 @Composable
 private fun PermissionCard(blocked: Boolean, onAllow: () -> Unit, onOpenSettings: () -> Unit) {
     AccessCard(Icons.Filled.Sms, "Read bank SMS") {
-        Text("Khutru reads bank and wallet SMS on this phone to suggest entries. Messages stay on the phone; " +
-            "only bank transaction messages are kept, and nothing is added until you review it.",
+        Text("Khutru reads bank and wallet SMS to suggest entries. Only bank transaction messages are kept, on this phone; " +
+            "nothing is added until you review it.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!blocked) Button(onClick = onAllow, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Allow SMS access") }
         else {
@@ -357,10 +357,10 @@ private fun SearchResultCard(item: InboxItemEntity, p: app.khutru.core.sms.Parse
         Text(item.raw, style = MaterialTheme.typography.bodySmall)
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (label, color) = when (item.status) {
-                "POSTED" -> "Added · tap to open" to MaterialTheme.colorScheme.primary
+                "POSTED" -> "Added" to MaterialTheme.colorScheme.primary
                 "DISMISSED" -> "Dismissed" to MaterialTheme.colorScheme.onSurfaceVariant
                 "DUPLICATE" -> "Duplicate" to MaterialTheme.colorScheme.onSurfaceVariant
-                else -> "Waiting · tap to review" to MaterialTheme.colorScheme.tertiary
+                else -> "Waiting" to MaterialTheme.colorScheme.tertiary
             }
             Text(label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.labelLarge)
             p?.balanceMinor?.let { Text("Bal " + d.money(it, compact = true), style = MaterialTheme.typography.labelMedium) }
@@ -372,8 +372,8 @@ private fun SearchResultCard(item: InboxItemEntity, p: app.khutru.core.sms.Parse
 @Composable
 private fun WalletAccessCard(onOpen: () -> Unit, onHide: () -> Unit) {
     AccessCard(Icons.Filled.Notifications, "eSewa and Khalti payments") {
-        Text("Wallet apps often send no SMS. Allow notification access and Khutru reads payment notifications from " +
-            "eSewa and Khalti (IME Pay included) only, and lists them here for you to check. Other apps' notifications are ignored.",
+        Text("Wallet apps often send no SMS. With notification access, Khutru reads payment notifications from " +
+            "eSewa and Khalti (IME Pay included) only. Other apps' notifications are ignored.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("If Android says the setting is restricted: App info → ⋮ → Allow restricted settings, then try again.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
