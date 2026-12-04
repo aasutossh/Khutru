@@ -1,5 +1,9 @@
 package app.khutru.ui.txn
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.animation.AnimatedVisibility
@@ -321,6 +325,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 }
                 if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
                     modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2)
+                if (loanMode == null) ReceiptsRow(vm, onClose = { keypadFor = null })
 
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.height(8.dp))
@@ -601,4 +606,117 @@ private fun RecurringPicker(vm: EditTxnViewModel, rules: List<app.khutru.data.db
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/**
+ * Receipt photos: the ML Kit document scanner finds the receipt's edges, straightens it and lets the user adjust
+ * the crop (no camera permission needed). Without Google Play services it falls back to picking a photo.
+ */
+@Composable
+private fun ReceiptsRow(vm: EditTxnViewModel, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val saved by vm.receipts.collectAsStateWithLifecycle()
+    val pending by vm.pendingReceipts.collectAsStateWithLifecycle()
+    val busy by vm.receiptBusy.collectAsStateWithLifecycle()
+    var viewing by remember { mutableStateOf<Any?>(null) } // AttachmentEntity or ReceiptImage
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.addReceipt(context, uri)
+    }
+    val scan = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val uri = com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult.fromActivityResultIntent(r.data)?.pages?.firstOrNull()?.imageUri
+        if (uri != null) vm.addReceipt(context, uri)
+    }
+    fun start() {
+        onClose()
+        val activity = context.findActivity() ?: return
+        val options = com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true).setPageLimit(1)
+            .setResultFormats(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL).build()
+        val scanner = com.google.mlkit.vision.documentscanner.GmsDocumentScanning.getClient(options)
+        fun pickPhoto() = pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+        // The scanner is a Play services module fetched on first use. If it is not on the phone yet, ask for it in the
+        // background and let the user pick a photo now instead of waiting on a download screen.
+        val modules = com.google.android.gms.common.moduleinstall.ModuleInstall.getClient(context)
+        modules.areModulesAvailable(scanner).addOnSuccessListener { r ->
+            if (r.areModulesAvailable()) scanner.getStartScanIntent(activity)
+                .addOnSuccessListener { scan.launch(androidx.activity.result.IntentSenderRequest.Builder(it).build()) }
+                .addOnFailureListener { pickPhoto() }
+            else {
+                modules.deferredInstall(scanner)
+                android.widget.Toast.makeText(context, "The receipt scanner is downloading. Pick a photo for now.", android.widget.Toast.LENGTH_LONG).show()
+                pickPhoto()
+            }
+        }.addOnFailureListener { pickPhoto() }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Receipt", style = MaterialTheme.typography.labelLarge)
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(saved.size) { i -> ReceiptThumb(vm, saved[i]) { viewing = saved[i] } }
+            items(pending.size) { i -> ReceiptThumb(pending[i].bitmap()) { viewing = pending[i] } }
+            item {
+                androidx.compose.material3.OutlinedCard(onClick = ::start, enabled = !busy, modifier = Modifier.size(72.dp, 96.dp)) {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
+                        else Icon(Icons.Filled.DocumentScanner, null)
+                        Text(if (saved.isEmpty() && pending.isEmpty()) "Scan" else "Add", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+    viewing?.let { v ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { viewing = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Black) {
+                Column {
+                    Row(Modifier.fillMaxWidth().padding(8.dp)) {
+                        IconButton(onClick = { viewing = null }) { Icon(Icons.Filled.Close, "Close", tint = androidx.compose.ui.graphics.Color.White) }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            when (v) { is app.khutru.data.db.AttachmentEntity -> vm.removeReceipt(v); is app.khutru.data.ReceiptImage -> vm.dropPending(v) }
+                            viewing = null
+                        }) { Text("Remove", color = androidx.compose.ui.graphics.Color.White) }
+                    }
+                    val bmp = when (v) {
+                        is app.khutru.data.ReceiptImage -> v.bitmap()
+                        is app.khutru.data.db.AttachmentEntity -> rememberReceiptBitmap(vm, v)
+                        else -> null
+                    }
+                    if (bmp != null) androidx.compose.foundation.Image(bmp, "Receipt", Modifier.fillMaxSize().padding(8.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                    else Text("Receipt not available offline yet.", Modifier.padding(24.dp), color = androidx.compose.ui.graphics.Color.White)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberReceiptBitmap(vm: EditTxnViewModel, a: app.khutru.data.db.AttachmentEntity): androidx.compose.ui.graphics.ImageBitmap? {
+    val bmp by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, a.id) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            vm.receiptFile(a)?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }?.asImageBitmap()
+        }
+    }
+    return bmp
+}
+
+@Composable
+private fun ReceiptThumb(vm: EditTxnViewModel, a: app.khutru.data.db.AttachmentEntity, onClick: () -> Unit) = ReceiptThumb(rememberReceiptBitmap(vm, a), onClick)
+
+@Composable
+private fun ReceiptThumb(bmp: androidx.compose.ui.graphics.ImageBitmap?, onClick: () -> Unit) {
+    androidx.compose.material3.Card(onClick = onClick, modifier = Modifier.size(72.dp, 96.dp)) {
+        if (bmp != null) androidx.compose.foundation.Image(bmp, "Receipt", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Receipt, null) }
+    }
+}
+
+private fun app.khutru.data.ReceiptImage.bitmap(): androidx.compose.ui.graphics.ImageBitmap? =
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) { if (c is android.app.Activity) return c; c = c.baseContext }
+    return null
 }

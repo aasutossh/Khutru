@@ -20,6 +20,7 @@ ktor = "3.6.2"
 okhttp = "5.5.1"
 junit = "4.13.2"
 materialKolor = "5.0.1"
+docScanner = "16.0.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -54,6 +55,8 @@ okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 mockwebserver = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
+# Receipt capture: edge detection, perspective fix and crop UI on device (Google Play services, ~0.3 MB in the APK).
+mlkit-docscanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "docScanner" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

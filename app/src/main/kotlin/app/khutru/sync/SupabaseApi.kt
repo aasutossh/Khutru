@@ -152,6 +152,18 @@ class SupabaseApi(
     }
 
     /** Calls a SQL function exposed through PostgREST. */
+    /** Uploads (or replaces) a file in Storage, e.g. a receipt under receipts/{account}/{txn}/{id}.webp. */
+    fun putObject(token: String, bucket: String, path: String, bytes: ByteArray, contentType: String) {
+        call(request("/storage/v1/object/$bucket/$path", token).header("x-upsert", "true").post(bytes.toRequestBody(contentType.toMediaType())).build())
+    }
+
+    /** Downloads a private Storage file the signed-in user may read. */
+    fun getObject(token: String, bucket: String, path: String): ByteArray =
+        http.newCall(request("/storage/v1/object/authenticated/$bucket/$path", token).get().build()).execute().use { resp ->
+            if (!resp.isSuccessful) throw SyncException(errorText(resp.code, resp.body.string()), resp.code)
+            resp.body.bytes()
+        }
+
     fun rpc(token: String, fn: String, args: JsonObject): String =
         call(request("/rest/v1/rpc/$fn", token).post(args.toString().toRequestBody(jsonType)).build())
 

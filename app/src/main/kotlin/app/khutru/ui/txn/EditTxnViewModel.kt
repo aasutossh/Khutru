@@ -1,5 +1,7 @@
 package app.khutru.ui.txn
 
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.lifecycle.SavedStateHandle
 import app.khutru.data.db.AccountKind
 import androidx.lifecycle.ViewModel
@@ -124,6 +126,29 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         quickSaved.value = name
     }
     val quickSaved = MutableStateFlow<String?>(null)
+
+    /** Saved receipts of this entry, plus photos taken on a new entry that are stored when it is saved. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val receipts: StateFlow<List<app.khutru.data.db.AttachmentEntity>> by lazy {
+        _ui.map { it.id }.distinctUntilChanged()
+            .flatMapLatest { c.receipts.observeFor(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }
+    val pendingReceipts = MutableStateFlow<List<app.khutru.data.ReceiptImage>>(emptyList())
+    val receiptBusy = MutableStateFlow(false)
+
+    fun addReceipt(context: android.content.Context, uri: android.net.Uri) = viewModelScope.launch {
+        receiptBusy.value = true
+        val img = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { app.khutru.data.ReceiptCompressor.compress(context, uri) }
+        receiptBusy.value = false
+        if (img == null) return@launch fail("Could not read that image")
+        // An entry that already exists gets the receipt at once; a new one when it is saved.
+        if (_ui.value.isNew) pendingReceipts.value = pendingReceipts.value + img else c.receipts.attach(_ui.value.id, img)
+    }
+    fun dropPending(img: app.khutru.data.ReceiptImage) { pendingReceipts.value = pendingReceipts.value - img }
+    fun removeReceipt(a: app.khutru.data.db.AttachmentEntity) = viewModelScope.launch { c.receipts.remove(a) }
+    /** The receipt's file, downloaded first when it was added on another phone; null when it cannot be fetched. */
+    suspend fun receiptFile(a: app.khutru.data.db.AttachmentEntity): java.io.File? =
+        c.receipts.fileFor(a).takeIf { it.exists() } ?: c.sync.downloadReceipt(a)
 
     val recurringRules: StateFlow<List<app.khutru.data.db.RecurringRuleEntity>> =
         c.recurring.rules.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -414,6 +439,8 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             if (s.recurringId to s.occurrence != linkedAtOpen)
                 c.txns.linkRecurring(s.id, s.recurringId, s.occurrence?.toEpochDay())
             if (inboxId != null && s.isNew) c.capture.markPosted(inboxId, s.id)
+            pendingReceipts.value.forEach { c.receipts.attach(s.id, it) }
+            pendingReceipts.value = emptyList()
             _ui.update { it.copy(saved = true) }
         } catch (e: TxnValidationException) {
             fail(e.message ?: "Cannot save")

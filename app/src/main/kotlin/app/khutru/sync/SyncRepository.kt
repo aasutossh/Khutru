@@ -16,7 +16,9 @@ import kotlinx.serialization.json.Json
 class SyncRepository(
     private val settings: SettingsRepository,
     private val session: Session,
-    db: KhutruDatabase,
+    private val db: KhutruDatabase,
+    /** Where a receipt's image file is on this phone. */
+    private val receiptFile: (app.khutru.data.db.AttachmentEntity) -> java.io.File = { java.io.File("/dev/null") },
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val engine = SyncEngine(db)
@@ -92,6 +94,28 @@ class SyncRepository(
         return api to s.accessToken!!
     }
 
+    private suspend fun uploadReceipts(api: SupabaseApi, tok: String): Int {
+        var n = 0
+        for (a in db.attachments().pendingUpload()) {
+            val f = receiptFile(a).takeIf { it.exists() } ?: continue
+            val txn = db.txns().get(a.txnId)?.txn ?: continue
+            val path = "${txn.accountId}/${a.txnId}/${a.id}.webp"
+            runCatching { api.putObject(tok, "receipts", path, f.readBytes(), "image/webp") }.onSuccess {
+                db.attachments().upsert(a.copy(remotePath = path, updatedAt = System.currentTimeMillis(), dirty = true)); n++
+            }
+        }
+        return n
+    }
+
+    /** Fetches a receipt synced from another phone and keeps it locally; null when offline or not signed in. */
+    suspend fun downloadReceipt(a: app.khutru.data.db.AttachmentEntity): java.io.File? = withContext(Dispatchers.IO) {
+        val path = a.remotePath ?: return@withContext null
+        runCatching {
+            val (api, tok) = token()
+            receiptFile(a).apply { parentFile?.mkdirs(); writeBytes(api.getObject(tok, "receipts", path)) }
+        }.getOrNull()
+    }
+
     /** Other members of the user's families (for linking people), or empty when not signed in / no family. */
     suspend fun familyMembers(): List<FamilyMember> = withContext(Dispatchers.IO) {
         if (!current().signedIn) return@withContext emptyList()
@@ -124,7 +148,10 @@ class SyncRepository(
                     pulled += n; cursors = c
                     if ((c["category"] ?: 0L) > 0L) engine.dropUnsentUnusedCategories()
                 }
-                val pushed = engine.push(api, tok, schema, userId)
+                var pushed = engine.push(api, tok, schema, userId)
+                // Receipt images go up after their entries exist on the server (Storage checks account access), then
+                // the rows are pushed again with their remote path.
+                if (uploadReceipts(api, tok) > 0) pushed += engine.push(api, tok, schema, userId)
                 val (n, c) = engine.pull(api, tok, schema, cursors)
                 pulled += n
                 save(current().copy(lastPull = c, lastSyncAt = System.currentTimeMillis(), lastError = null))
