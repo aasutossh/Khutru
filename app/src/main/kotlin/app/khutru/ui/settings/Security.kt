@@ -97,9 +97,9 @@ private fun PinLockScreen(activity: FragmentActivity, security: SecuritySettings
     var checking by remember { mutableStateOf(false) }
     var forgot by remember { mutableStateOf(false) }
     val bio = remember { security.pinBiometric && canUseBiometric(activity) }
-    val phoneLock = remember { canLock(activity) }
-    fun unlockedOtherWay() { scope.launch { c.settings.resetPinTries(); onUnlocked() } }
-    val askBio = { authenticate(activity, "Unlock Khutru", biometricOnly = true) { ok, msg -> if (ok) unlockedOtherWay() else msg?.let { message = it } } }
+    // Only the user's own fingerprint/face (if they turned it on) is accepted besides the PIN; the phone's PIN is not,
+    // since the Khutru PIN exists for people who share the phone's PIN. It also leaves the wrong-try count alone.
+    val askBio = { authenticate(activity, "Unlock Khutru", biometricOnly = true) { ok, msg -> if (ok) onUnlocked() else msg?.let { message = it } } }
     LaunchedEffect(Unit) { if (bio) askBio() }
     LaunchedEffect(waitUntil) { while (System.currentTimeMillis() < waitUntil) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(500) }; now = System.currentTimeMillis() }
     val waiting = waitUntil > now
@@ -165,18 +165,11 @@ private fun PinLockScreen(activity: FragmentActivity, security: SecuritySettings
         onDismissRequest = { forgot = false },
         title = { Text("Forgot your PIN?") },
         text = {
-            Text(if (phoneLock) "Unlock with your phone's own lock instead, then set a new PIN in More → Security."
-            else "Without the PIN, the only way in is to clear Khutru's data in Android settings (Apps → Khutru → Storage). " +
+            Text("The PIN cannot be recovered, by design: not even the phone's own lock opens Khutru. " +
+                "The only way in is to clear Khutru's data in Android settings (Apps → Khutru → Storage). " +
                 "If you sync, sign in again afterwards and your entries come back; otherwise they are lost.")
         },
-        confirmButton = {
-            if (phoneLock) androidx.compose.material3.TextButton(onClick = {
-                forgot = false
-                authenticate(activity, "Unlock Khutru") { ok, msg -> if (ok) unlockedOtherWay() else msg?.let { message = it } }
-            }) { Text("Use phone lock") }
-            else androidx.compose.material3.TextButton(onClick = { forgot = false }) { Text("OK") }
-        },
-        dismissButton = { if (phoneLock) androidx.compose.material3.TextButton(onClick = { forgot = false }) { Text("Cancel") } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { forgot = false }) { Text("OK") } },
     )
 }
 

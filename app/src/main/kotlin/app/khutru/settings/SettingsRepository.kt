@@ -72,7 +72,11 @@ class SettingsRepository(private val context: Context) {
         val pinLength = androidx.datastore.preferences.core.intPreferencesKey("pin_length")
         val pinBiometric = booleanPreferencesKey("pin_biometric")
         val pinFails = androidx.datastore.preferences.core.intPreferencesKey("pin_fails")
-        val pinLockedUntil = androidx.datastore.preferences.core.longPreferencesKey("pin_locked_until")
+        // A pause after wrong tries is timed on the uptime clock, which the user cannot set: its length, when it began
+        // (elapsedRealtime) and the boot it began in. After a reboot the pause starts over.
+        val pinWait = androidx.datastore.preferences.core.longPreferencesKey("pin_wait_ms")
+        val pinWaitFrom = androidx.datastore.preferences.core.longPreferencesKey("pin_wait_from")
+        val pinWaitBoot = androidx.datastore.preferences.core.intPreferencesKey("pin_wait_boot")
         val salary = stringPreferencesKey("salary_profile")
         val sync = stringPreferencesKey("sync_state")
     }
@@ -117,32 +121,51 @@ class SettingsRepository(private val context: Context) {
         val hash = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { PinHasher.hash(pin, salt) }
         context.dataStore.edit {
             it[Keys.pinSalt] = salt; it[Keys.pinHash] = hash; it[Keys.pinLength] = pin.length
-            it[Keys.pinFails] = 0; it.remove(Keys.pinLockedUntil)
+            it[Keys.pinFails] = 0; it.remove(Keys.pinWait)
         }
     }
     suspend fun clearPin() = context.dataStore.edit {
         it.remove(Keys.pinHash); it.remove(Keys.pinSalt); it.remove(Keys.pinLength); it.remove(Keys.pinBiometric)
-        it.remove(Keys.pinFails); it.remove(Keys.pinLockedUntil)
+        it.remove(Keys.pinFails); it.remove(Keys.pinWait)
     }
     suspend fun setPinBiometric(on: Boolean) = context.dataStore.edit { it[Keys.pinBiometric] = on }
-    /** Clears the wrong-try count after another way of unlocking (fingerprint or the phone's lock) succeeded. */
-    suspend fun resetPinTries() = context.dataStore.edit { it[Keys.pinFails] = 0; it.remove(Keys.pinLockedUntil) }
 
     /**
      * Checks [pin]. Every 5 wrong tries in a row lock PIN entry for a while (30 s, then 1, 2, 4… minutes, at most an
-     * hour); the count survives restarts so closing the app does not reset it.
+     * hour); the count survives restarts so closing the app does not reset it, and changing the phone's clock does
+     * not shorten a pause. [elapsed] and [boot] are the uptime clock and boot number (parameters for tests).
      */
-    suspend fun checkPin(pin: String, now: Long = System.currentTimeMillis()): PinCheck {
+    /** Android's boot counter; changes on every reboot (0 where unavailable). */
+    private fun bootCount(): Int =
+        runCatching { android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT) }.getOrDefault(0)
+
+    suspend fun checkPin(pin: String, elapsed: Long = android.os.SystemClock.elapsedRealtime(), boot: Int = bootCount()): PinCheck {
         val p = context.dataStore.data.first()
-        val until = p[Keys.pinLockedUntil] ?: 0
-        if (until > now) return PinCheck(false, waitMs = until - now)
+        val wait = p[Keys.pinWait] ?: 0
+        if (wait > 0) {
+            val from = p[Keys.pinWaitFrom] ?: 0
+            if (p[Keys.pinWaitBoot] != boot || elapsed < from) {
+                // Rebooted since the pause began: the uptime clock restarted, so the pause starts over.
+                context.dataStore.edit { it[Keys.pinWaitFrom] = elapsed; it[Keys.pinWaitBoot] = boot }
+                return PinCheck(false, waitMs = wait)
+            }
+            val left = wait - (elapsed - from)
+            if (left > 0) return PinCheck(false, waitMs = left)
+            context.dataStore.edit { it.remove(Keys.pinWait) }
+        }
         val hash = p[Keys.pinHash] ?: return PinCheck(false)
         val salt = p[Keys.pinSalt] ?: return PinCheck(false)
-        if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { PinHasher.matches(pin, salt, hash) }) { resetPinTries(); return PinCheck(true) }
+        if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { PinHasher.matches(pin, salt, hash) }) {
+            context.dataStore.edit { it[Keys.pinFails] = 0 }
+            return PinCheck(true)
+        }
         val fails = (p[Keys.pinFails] ?: 0) + 1
-        val wait = if (fails % PIN_TRIES == 0) minOf(60 * 60_000L, 30_000L shl (fails / PIN_TRIES - 1).coerceAtMost(7)) else 0L
-        context.dataStore.edit { it[Keys.pinFails] = fails; if (wait > 0) it[Keys.pinLockedUntil] = now + wait }
-        return PinCheck(false, waitMs = wait, triesLeft = PIN_TRIES - fails % PIN_TRIES)
+        val pause = if (fails % PIN_TRIES == 0) minOf(60 * 60_000L, 30_000L shl (fails / PIN_TRIES - 1).coerceAtMost(7)) else 0L
+        context.dataStore.edit {
+            it[Keys.pinFails] = fails
+            if (pause > 0) { it[Keys.pinWait] = pause; it[Keys.pinWaitFrom] = elapsed; it[Keys.pinWaitBoot] = boot }
+        }
+        return PinCheck(false, waitMs = pause, triesLeft = PIN_TRIES - fails % PIN_TRIES)
     }
     suspend fun setAppLock(on: Boolean) = context.dataStore.edit { it[Keys.appLock] = on }
     suspend fun setHideInRecents(on: Boolean) = context.dataStore.edit { it[Keys.secure] = on }
@@ -189,3 +212,4 @@ object PinHasher {
     fun matches(pin: String, salt: String, hash: String): Boolean =
         java.security.MessageDigest.isEqual(hash(pin, salt).toByteArray(), hash.toByteArray())
 }
+

@@ -27,18 +27,27 @@ class PinTest {
     @Test fun fiveWrongTriesPauseEntryEvenForTheRightPin() = runBlocking {
         settings.setPin("123456")
         val t = 1_000_000L
-        repeat(4) { assertEquals(0L, settings.checkPin("000000", t).waitMs) }
-        assertEquals(30_000L, settings.checkPin("000000", t).waitMs)
+        repeat(4) { assertEquals(0L, settings.checkPin("000000", t, boot = 1).waitMs) }
+        assertEquals(30_000L, settings.checkPin("000000", t, boot = 1).waitMs)
         // While paused even the right PIN is refused.
-        assertFalse(settings.checkPin("123456", t + 10_000).ok)
-        assertTrue(settings.checkPin("123456", t + 31_000).ok)
+        assertFalse(settings.checkPin("123456", t + 10_000, boot = 1).ok)
+        assertTrue(settings.checkPin("123456", t + 31_000, boot = 1).ok)
+    }
+
+    @Test fun rebootRestartsThePause() = runBlocking {
+        settings.setPin("1357")
+        repeat(5) { settings.checkPin("0000", 500_000L, boot = 3) }
+        // After a reboot the uptime clock is small again; the pause starts over instead of ending.
+        assertEquals(30_000L, settings.checkPin("1357", 2_000L, boot = 4).waitMs)
+        assertFalse(settings.checkPin("1357", 20_000L, boot = 4).ok)
+        assertTrue(settings.checkPin("1357", 33_000L, boot = 4).ok)
     }
 
     @Test fun pausesGrow() = runBlocking {
         settings.setPin("2468")
         val t = 1_000_000L
-        repeat(5) { settings.checkPin("0000", t) }
-        repeat(4) { settings.checkPin("0000", t + 31_000) }
-        assertEquals(60_000L, settings.checkPin("0000", t + 31_000).waitMs)
+        repeat(5) { settings.checkPin("0000", t, boot = 1) }
+        repeat(4) { settings.checkPin("0000", t + 31_000, boot = 1) }
+        assertEquals(60_000L, settings.checkPin("0000", t + 31_000, boot = 1).waitMs)
     }
 }
