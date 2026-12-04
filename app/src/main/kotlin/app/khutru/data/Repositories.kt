@@ -347,7 +347,7 @@ data class EntrySnapshot(
     }
 }
 
-private const val FEES = "Fees & Charges"
+private const val FEES = DefaultCategories.FEES
 /** Category names for each kind of bank charge (see DefaultCategories). */
 val CHARGE_NAMES: Map<app.khutru.core.sms.ChargeKind, String> = mapOf(
     app.khutru.core.sms.ChargeKind.TRANSFER to "Transfer charges",

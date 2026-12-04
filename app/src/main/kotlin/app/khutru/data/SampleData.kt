@@ -33,7 +33,9 @@ class SampleData(private val c: AppContainer) {
         val user = c.session.userId()
         val r = Random(2083)
         val cats = db.categories().all()
-        fun cat(name: String): String? = cats.firstOrNull { it.name == name }?.id
+        // Older installs have the earlier default names, so a renamed category is found by what it used to be called.
+        fun cat(name: String): String? = (listOf(name) + DefaultCategories.formerNames[name].orEmpty())
+            .firstNotNullOfOrNull { n -> cats.firstOrNull { it.name == n }?.id }
         fun ms(d: LocalDate, h: Int = 12, m: Int = 0) = d.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
         // Entries never sit later than now, so today's sample dinner does not sort above what the user adds this morning.
         val latest = System.currentTimeMillis() - 60_000
@@ -81,25 +83,29 @@ class SampleData(private val c: AppContainer) {
                     earn(d, BANK, rs(125_000), "Salary", "Salary", ref)
                     move(d, BANK, SSF, rs(13_750), "SSF contribution", "$ref:SSF")
                     c.txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = BANK, amount = rs(4_200), date = past(d, 11), title = "Income tax (TDS)",
-                        lines = listOf(LineDraft(cat("Taxes"), rs(4_200))), sourceRef = "$ref:tds"))
+                        lines = listOf(LineDraft(cat(DefaultCategories.INCOME_TAX), rs(4_200))), sourceRef = "$ref:tds"))
                 }
+                if (bs.day == 2) spend(d, CASH, rs(3_000), "Milk (monthly)", "Milk & Dairy", SPOUSE, 7)
+                if (bs.day == 2) spend(d, BANK, rs(4_000), "Sent to Ama-Buwa", "Family support", me)
                 if (bs.day == 3) spend(d, WALLET, rs(1_100 + r.nextInt(1_300)), "NEA electricity", "Electricity (NEA)")
                 if (bs.day == 4) move(d, BANK, WALLET, rs(6_000), "Load eSewa")
                 if (bs.day == 7 || bs.day == 21) move(d, BANK, CASH, rs(10_000), "ATM withdrawal")
-                if (bs.day == 12) spend(d, WALLET, rs(500), "Ncell recharge", "Mobile recharge")
+                if (bs.day == 12) spend(d, WALLET, rs(500), "Ncell recharge", "Mobile & Data")
                 if (bs.day == 15) spend(d, BANK, rs(4_500), "School fee", "School fee", SPOUSE)
+                if (bs.day == 20 && bs.month % 2 == 0) spend(d, CASH, rs(1_910), "Gas cylinder", "Gas cylinder", SPOUSE)
                 if (d.dayOfMonth == 10 && d.isAfter(start.plusDays(20))) move(d, BANK, CARD, rs(9_000 + r.nextInt(6_000)), "Card bill")
                 // Everyday spending.
-                if (r.nextInt(7) < 2) spend(d, if (r.nextBoolean()) BANK else CARD, rs(700 + r.nextInt(2_400)),
+                if (r.nextInt(7) < 1) spend(d, if (r.nextBoolean()) BANK else CARD, rs(700 + r.nextInt(2_400)),
                     listOf("Bhatbhateni", "Big Mart", "Salesberry").random(r), "Groceries", who, 18)
-                if (r.nextInt(7) < 3) spend(d, CASH, rs(150 + r.nextInt(250)), listOf("Momo", "Chowmein", "Samosa & tea").random(r), "Snacks & Momo", who, 16)
-                if (r.nextInt(7) < 4) spend(d, CASH, rs(40 + r.nextInt(100)), "Tea", "Cafe & Tea", me, 10)
+                if (r.nextInt(7) < 3) spend(d, CASH, rs(150 + r.nextInt(250)), listOf("Momo", "Chowmein", "Samosa & tea").random(r), "Momo & Khaja", who, 16)
+                if (r.nextInt(7) < 4) spend(d, CASH, rs(40 + r.nextInt(100)), "Tea", "Tea & Coffee", me, 10)
                 if (r.nextInt(7) < 2) spend(d, CASH, rs(300 + r.nextInt(700)), "Vegetables", "Vegetables & Fruits", SPOUSE, 8)
                 if (r.nextInt(14) == 0) spend(d, BANK, rs(1_500 + r.nextInt(1_200)), "Fuel", "Fuel", me, 9)
                 if (r.nextInt(10) == 0) spend(d, WALLET, rs(200 + r.nextInt(400)), "Pathao", "Taxi & Ride app", who, 19)
                 if (r.nextInt(20) == 0) spend(d, CARD, rs(1_500 + r.nextInt(8_000)), "Daraz order", "Household items", who, 21)
                 if (r.nextInt(25) == 0) spend(d, BANK, rs(2_000 + r.nextInt(4_000)), "Restaurant dinner", "Restaurant", me, 20)
                 if (r.nextInt(30) == 0) spend(d, CASH, rs(300 + r.nextInt(1_500)), "Pharmacy", "Medicine", who, 17)
+                if (r.nextInt(30) == 0) spend(d, CASH, rs(300), "Haircut", "Haircut & Salon", me, 15)
                 // Dashain and Tihar (Ashwin end – Kartik).
                 if (bs.month == 6 && bs.day in 24..26 || bs.month == 7 && bs.day in 1..3) {
                     spend(d, BANK, rs(4_000 + r.nextInt(8_000)), "Dashain shopping", "Dashain", who)
@@ -139,9 +145,11 @@ class SampleData(private val c: AppContainer) {
             for (k in 4 downTo 1) c.loans.recordPayment(LOAN, BANK, loanStart.plusMonths(5L - k), rs(12_400), rs(21_300))
 
             // Two monthly budgets.
-            fun ids(vararg names: String) = names.mapNotNull(::cat).joinToString(",", "[", "]") { "\"$it\"" }
-            c.budgets.save(BudgetEntity(id = BUDGET_FOOD, ownerId = user, name = "Food", period = "MONTH", amount = rs(40_000),
-                categoryIds = ids("Food & Groceries", "Dining Out"), createdAt = 0, updatedAt = 0, createdBy = user, updatedBy = user))
+            // A budget counts the whole top-level category (on older installs "Groceries" is a child of Food & Groceries).
+            fun ids(vararg names: String) = names.mapNotNull(::cat).map { id -> cats.first { it.id == id }.parentId ?: id }.distinct()
+                .joinToString(",", "[", "]") { "\"$it\"" }
+            c.budgets.save(BudgetEntity(id = BUDGET_FOOD, ownerId = user, name = "Food", period = "MONTH", amount = rs(30_000),
+                categoryIds = ids("Groceries", "Dining Out"), createdAt = 0, updatedAt = 0, createdBy = user, updatedBy = user))
             c.budgets.save(BudgetEntity(id = BUDGET_TRANSPORT, ownerId = user, name = "Transport", period = "MONTH", amount = rs(6_000),
                 categoryIds = ids("Transport"), createdAt = 0, updatedAt = 0, createdBy = user, updatedBy = user))
         }
