@@ -129,7 +129,7 @@ private const val INTEREST = "interest"
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditTxnScreen(
-    onDone: () -> Unit, onSalary: (String) -> Unit = {}, onEditSteps: () -> Unit = {},
+    onDone: () -> Unit, onEditSteps: () -> Unit = {},
     vm: EditTxnViewModel = viewModel(factory = EditTxnViewModel.Factory),
 ) {
     val s by vm.ui.collectAsStateWithLifecycle()
@@ -158,6 +158,7 @@ fun EditTxnScreen(
     val quick by vm.quickEntries.collectAsStateWithLifecycle()
     val quickSaved by vm.quickSaved.collectAsStateWithLifecycle()
     var namingQuick by remember { mutableStateOf(false) }
+    var salarySheet by remember { mutableStateOf<String?>(null) } // "record" or "bonus"
 
     // A plain new entry asks its questions step by step first (Settings → Quick add steps); null = the full form.
     val stepsCfg by vm.addSteps.collectAsStateWithLifecycle()
@@ -295,12 +296,12 @@ fun EditTxnScreen(
                         ) { Text(label, maxLines = 1, softWrap = false) }
                     }
                 }
-                // Salary and bonus are recorded by the Salary screen (SSF, CIT and tax split out); offer them here too.
+                // Salary and bonus have their own sheets (SSF, CIT and tax split out), opened right here.
                 if (s.isNew && loanMode == null && s.type == TxnType.INCOME && features[app.khutru.settings.Feature.SALARY]) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AssistChip(onClick = { onSalary("record") }, label = { Text("Salary") },
+                        AssistChip(onClick = { salarySheet = "record" }, label = { Text("Salary") },
                             leadingIcon = { Icon(Icons.Filled.Work, null, Modifier.size(18.dp)) })
-                        AssistChip(onClick = { onSalary("bonus") }, label = { Text("Bonus") },
+                        AssistChip(onClick = { salarySheet = "bonus" }, label = { Text("Bonus") },
                             leadingIcon = { Icon(Icons.Filled.Redeem, null, Modifier.size(18.dp)) })
                     }
                 }
@@ -559,6 +560,19 @@ fun EditTxnScreen(
                 Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
         }
+    }
+    // Recorded salary or bonus entries are saved by the sheet: leave the editor as a save does.
+    when (salarySheet) {
+        "record" -> app.khutru.ui.settings.RecordSalarySheet(onDismiss = { salarySheet = null }, onRecorded = {
+            salarySheet = null
+            android.widget.Toast.makeText(context, "Salary recorded", android.widget.Toast.LENGTH_SHORT).show()
+            onDone()
+        })
+        "bonus" -> app.khutru.ui.settings.RecordBonusSheet(onDismiss = { salarySheet = null }, onRecorded = {
+            salarySheet = null
+            android.widget.Toast.makeText(context, "Bonus recorded", android.widget.Toast.LENGTH_SHORT).show()
+            onDone()
+        })
     }
     if (confirmDelete) KConfirmSheet("Delete this entry?", "Delete", onConfirm = { confirmDelete = false; vm.delete() },
         onDismiss = { confirmDelete = false }, body = "It moves to the trash; you can restore it for 30 days.")

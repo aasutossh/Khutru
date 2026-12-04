@@ -144,13 +144,16 @@ class SalaryViewModel(private val c: AppContainer) : ViewModel() {
     suspend fun taxFor(date: LocalDate, extra: Long) = profile.value?.let { c.salary.taxFor(it, date, extra) } ?: 0
 
     suspend fun bonusTax(amount: Long) = profile.value?.let { c.salary.bonusTax(it, LocalDate.now(), amount) } ?: 0
-    fun recordBonus(amount: Long, accountId: String, title: String, tax: Long?) = viewModelScope.launch {
+    /** [onDone] gets null once recorded, or the error. */
+    fun recordBonus(amount: Long, accountId: String, title: String, tax: Long?, onDone: (String?) -> Unit = {}) = viewModelScope.launch {
         val p = profile.value ?: return@launch
+        var err: String? = null
         message.value = try {
             val t = c.salary.recordBonus(p, LocalDate.now(), amount, accountId, title, tax)
             profile.value = c.salary.profile.first()
             "Bonus recorded" + if (t > 0) " with tax withheld." else "."
-        } catch (e: Exception) { e.message }
+        } catch (e: Exception) { err = e.message ?: "Could not record the bonus"; e.message }
+        onDone(err)
     }
 
     suspend fun preview(date: LocalDate, extra: Long, edits: app.khutru.data.SalaryEdits): Result<app.khutru.data.SalaryPreview> {
@@ -158,10 +161,15 @@ class SalaryViewModel(private val c: AppContainer) : ViewModel() {
         return runCatching { c.salary.preview(p, date, extra, edits) }
     }
 
-    fun record(date: LocalDate, extra: Long, edits: app.khutru.data.SalaryEdits = app.khutru.data.SalaryEdits()) = viewModelScope.launch {
-        val p = profile.value ?: return@launch
-        message.value = try { c.salary.record(p, date, extra, edits); profile.value = c.salary.profile.first(); "Salary recorded." } catch (e: SalaryException) { e.message }
-    }
+    /** [onDone] gets null once recorded, or the error. */
+    fun record(date: LocalDate, extra: Long, edits: app.khutru.data.SalaryEdits = app.khutru.data.SalaryEdits(), onDone: (String?) -> Unit = {}) =
+        viewModelScope.launch {
+            val p = profile.value ?: return@launch
+            var err: String? = null
+            message.value = try { c.salary.record(p, date, extra, edits); profile.value = c.salary.profile.first(); "Salary recorded." }
+            catch (e: SalaryException) { err = e.message ?: "Could not record the salary"; e.message }
+            onDone(err)
+        }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { SalaryViewModel(container()) } } }
 }
@@ -176,7 +184,6 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
     val est by vm.estimate.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val ccy = Currencies.find(code) ?: Currencies.NPR
-    var pick by remember { mutableStateOf(false) }
     var recordFor by remember { mutableStateOf<LocalDate?>(null) }
     var newFund by remember { mutableStateOf<Boolean?>(null) } // true = SSF, false = CIT
     var bonusOpen by remember { mutableStateOf(false) }
@@ -193,7 +200,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
     KPage(
         title = "Salary & tax", onBack = onBack,
         bottomBar = {
-            if (p != null && p.gross > 0) KBottomAction("Record salary", enabled = canRecord, onClick = { pick = true },
+            if (p != null && p.gross > 0) KBottomAction("Record salary", enabled = canRecord, onClick = { recordFor = LocalDate.now() },
                 secondary = "Bonus" to { bonusOpen = true })
         },
     ) {
@@ -301,9 +308,8 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
         } }
     }
     if (p != null) guide?.let { step -> SalaryPrompt(vm, p, step, est, code, accounts, ccy) }
-    if (pick) KDatePickerDialog(LocalDate.now(), onDismiss = { pick = false }) { date -> pick = false; recordFor = date }
-    recordFor?.let { date -> RecordSalaryDialog(vm, date, ccy, onDismiss = { recordFor = null }) }
-    if (bonusOpen) BonusDialog(vm, p?.bankAccountId, accounts, ccy, onDismiss = { bonusOpen = false })
+    recordFor?.let { date -> RecordSalarySheet(onDismiss = { recordFor = null }, onRecorded = { recordFor = null }, initialDate = date, vm = vm) }
+    if (bonusOpen) RecordBonusSheet(onDismiss = { bonusOpen = false }, onRecorded = { bonusOpen = false }, vm = vm)
     newFund?.let { ssf -> NewFundDialog(if (ssf) "SSF" else "CIT", onDismiss = { newFund = null }) { name -> vm.createFund(ssf, name); newFund = null } }
 }
 
@@ -387,7 +393,7 @@ private fun SalaryPrompt(vm: SalaryViewModel, p: SalaryProfile, step: Int, est: 
 
 /** An amount field in [ccy]; blank means 0. Keeps what was typed while it does not parse yet. */
 @Composable
-private fun MoneyField(label: String, value: Long, ccy: app.khutru.core.money.Currency, hint: String? = null, onChange: (Long) -> Unit) {
+internal fun MoneyField(label: String, value: Long, ccy: app.khutru.core.money.Currency, hint: String? = null, onChange: (Long) -> Unit) {
     fun plain(v: Long) = if (v > 0) v.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else ""
     var text by remember(label) { mutableStateOf(plain(value)) }
     // Follows the value when it changes elsewhere (the setup prompt in front of the screen edits the same profile).
@@ -470,64 +476,6 @@ private fun TaxCard(e: app.khutru.data.TaxEstimate, ccy: app.khutru.core.money.C
 }
 
 @Composable
-private fun RecordSalaryDialog(vm: SalaryViewModel, date: LocalDate, ccy: app.khutru.core.money.Currency, onDismiss: () -> Unit) {
-    val d = LocalDisplay.current
-    fun parse(t: String): Long? = if (t.isBlank()) 0L else MoneyParser.parse(t, ccy)
-    fun plain(v: Long) = v.toMajorUnits(ccy).stripTrailingZeros().toPlainString()
-    // Every number starts as worked out from the profile; whatever is typed here is used for this month only.
-    var grossText by remember { mutableStateOf<String?>(null) }
-    val lineTexts = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
-    var taxText by remember { mutableStateOf<String?>(null) }
-    var extraText by remember { mutableStateOf("") }
-    val extra = parse(extraText) ?: 0L
-    val edits = app.khutru.data.SalaryEdits(
-        gross = grossText?.let(::parse),
-        lines = lineTexts.mapNotNull { (k, v) -> parse(v)?.let { k to it } }.toMap(),
-        tds = taxText?.let(::parse),
-    )
-    var preview by remember { mutableStateOf<Result<app.khutru.data.SalaryPreview>?>(null) }
-    var dup by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(edits, extra) { preview = vm.preview(date, extra, edits) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { dup = vm.alreadyRecorded(date) }
-    val pv = preview?.getOrNull()
-    @Composable
-    fun Field(label: String, text: String, onChange: (String) -> Unit) = OutlinedTextField(text, onChange, label = { Text(label) }, singleLine = true,
-        modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        isError = parse(text) == null)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Record salary for " + d.date(date)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Match this month's payslip; your salary setup stays as it is.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Field("Gross salary", grossText ?: vm.profile.value?.gross?.let(::plain).orEmpty()) { grossText = it }
-                pv?.transfers?.forEach { l ->
-                    Field(l.name, lineTexts[l.name] ?: plain(l.amount)) { lineTexts[l.name] = it }
-                }
-                Field("Bonus / arrears with it", extraText) { extraText = it }
-                Field("Income tax (TDS)", taxText ?: pv?.tds?.let(::plain).orEmpty()) { taxText = it }
-                if (taxText == null) Text("Worked out from the tax slabs.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HorizontalDivider()
-                when {
-                    pv != null -> Row { Text("Take-home", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text(d.money(pv.takeHome, ccy), fontWeight = FontWeight.Bold) }
-                    preview?.isFailure == true -> Text(preview?.exceptionOrNull()?.message ?: "Check the numbers", color = MaterialTheme.colorScheme.error)
-                }
-                if (pv != null && pv.takeHome < 0) Text("Tax and contributions are more than the salary.", color = MaterialTheme.colorScheme.error)
-                if (dup) Text("This month already has a salary. Recording again adds another.", color = MaterialTheme.colorScheme.error)
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = pv != null && pv.takeHome >= 0, onClick = { vm.record(date, extra, edits); onDismiss() }) {
-                Text(if (dup) "Record again" else "Record")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
 private fun NewFundDialog(
     kind: String,
     title: String = "New $kind account",
@@ -535,19 +483,9 @@ private fun NewFundDialog(
     onDismiss: () -> Unit, onCreate: (String) -> Unit,
 ) {
     var name by remember { mutableStateOf(kind) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-                Text(note, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = { TextButton(onClick = { onCreate(name) }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    app.khutru.ui.components.KSheet(title, onDismiss = onDismiss, primaryLabel = "Create", onPrimary = { onCreate(name) }) {
+        KField(name, { name = it }, "Name", hint = note)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -579,47 +517,3 @@ private fun PayDayPicker(p: SalaryProfile, update: ((SalaryProfile) -> SalaryPro
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
-
-/** A bonus paid on its own day: amount, account and the tax withheld on it (worked out, editable to match the payslip). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BonusDialog(vm: SalaryViewModel, defaultAccount: String?, accounts: List<app.khutru.data.db.AccountEntity>,
-                        ccy: app.khutru.core.money.Currency, onDismiss: () -> Unit) {
-    val d = LocalDisplay.current
-    var amountText by remember { mutableStateOf("") }
-    var title by remember { mutableStateOf("Dashain bonus") }
-    var account by remember { mutableStateOf(defaultAccount ?: accounts.firstOrNull()?.id) }
-    var taxText by remember { mutableStateOf<String?>(null) } // null = use the worked-out tax
-    val amount = app.khutru.core.money.MoneyParser.parse(amountText, ccy) ?: 0
-    val worked by androidx.compose.runtime.produceState(0L, amount) { value = vm.bonusTax(amount) }
-    val tax = taxText?.let { app.khutru.core.money.MoneyParser.parse(it, ccy) } ?: worked
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Record a bonus") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("What") }, singleLine = true)
-                OutlinedTextField(amountText, { amountText = it; taxText = null }, label = { Text("Bonus amount (before tax)") }, singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
-                Text("Paid into", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    accounts.forEach { a -> FilterChip(account == a.id, { account = a.id }, label = { Text(a.name) }) }
-                }
-                OutlinedTextField(taxText ?: if (worked > 0) worked.toMajorUnitsPlain(ccy) else "", { taxText = it },
-                    label = { Text("Tax withheld on it") }, singleLine = true,
-                    supportingText = { Text("Worked out from your slabs: ${d.money(worked, ccy)}. Change it to match the payslip.") },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
-                if (amount > 0) Text("You receive ${d.money(amount - tax, ccy)}", fontWeight = FontWeight.SemiBold)
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = amount > 0 && account != null && tax in 0..amount, onClick = {
-                vm.recordBonus(amount, account!!, title, tax); onDismiss()
-            }) { Text("Record") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-private fun Long.toMajorUnitsPlain(ccy: app.khutru.core.money.Currency): String =
-    java.math.BigDecimal(this).movePointLeft(ccy.decimals).stripTrailingZeros().toPlainString()

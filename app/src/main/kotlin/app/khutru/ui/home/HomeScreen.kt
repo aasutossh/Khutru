@@ -219,11 +219,13 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
     }
     // Swipe-down-to-close is off so a drag inside never closes the sheet; Done, Back or a tap outside close it.
-    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), sheetGesturesEnabled = false) {
-        LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
+    // A reorderable lazy list, so not a KSheet (its content scrolls as one column); styled to match it.
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetGesturesEnabled = false, dragHandle = null) {
+        LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp)) {
             item(key = "head") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Edit home", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("Edit home", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                     Button(onClick = onDone) { Text("Done") }
                 }
             }

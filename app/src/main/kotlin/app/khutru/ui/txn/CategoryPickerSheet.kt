@@ -40,8 +40,9 @@ import app.khutru.ui.components.colorOf
 @Composable
 fun CategoryPickerSheet(categories: List<CategoryEntity>, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        CategoryPickerContent(categories, onPick)
+    // A grid that scrolls itself, so not a KSheet (its content scrolls as one column); styled to match it.
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
+        Column(Modifier.padding(top = 20.dp)) { CategoryPickerContent(categories, onPick) }
     }
 }
 
@@ -55,7 +56,8 @@ fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) ->
     Column {
         val p = parent
         if (p == null) {
-            if (showTitle) Text("Category", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+            if (showTitle) Text("Category", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
             LazyVerticalGrid(
                 modifier = Modifier.weight(1f, fill = false),
                 columns = GridCells.Adaptive(88.dp), contentPadding = PaddingValues(16.dp),

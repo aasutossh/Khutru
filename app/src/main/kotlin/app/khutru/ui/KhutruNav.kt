@@ -247,7 +247,7 @@ fun KhutruNav(
                     navArgument("recurringId") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("occurrence") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
-            ) { EditTxnScreen(onDone = { nav.popBackStack() }, onSalary = { open -> nav.popBackStack(); nav.navigate(Routes.salary(open)) },
+            ) { EditTxnScreen(onDone = { nav.popBackStack() },
                 onEditSteps = { nav.navigate(Routes.ADD_STEPS) }) }
             composable(Routes.ADD_STEPS) { app.khutru.ui.settings.AddStepsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.EDIT_ACCOUNT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
