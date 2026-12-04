@@ -77,7 +77,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** A category's change against the previous fiscal year. */
-data class YearChange(val name: String, val now: Long, val before: Long)
+data class YearChange(val name: String, val now: Long, val before: Long, val categoryId: String? = null)
 
 data class YearReview(
     val fy: FiscalYear,
@@ -85,6 +85,8 @@ data class YearReview(
     val years: List<FiscalYear>,
     /** True while the year is still running ("so far"). */
     val running: Boolean,
+    /** The year up to today: what the totals and category shares count. */
+    val range: app.khutru.core.calendar.DateRange,
     val totals: FlowTotals,
     val previous: FlowTotals,
     val flow: MoneyFlow,
@@ -125,7 +127,7 @@ class YearReviewViewModel(private val c: AppContainer) : ViewModel() {
             val prevRange = app.khutru.core.calendar.DateRange(year.previous().start, minOf(year.previous().endInclusive, year.previous().start.plusDays(range.days - 1L)))
             val now = r.categoryBreakdown(range, income = false).associateBy { it.categoryId }
             val then = r.categoryBreakdown(prevRange, income = false).associateBy { it.categoryId }
-            val changes = (now.keys + then.keys).map { k -> YearChange((now[k] ?: then[k])!!.name, now[k]?.amount ?: 0, then[k]?.amount ?: 0) }
+            val changes = (now.keys + then.keys).map { k -> YearChange((now[k] ?: then[k])!!.name, now[k]?.amount ?: 0, then[k]?.amount ?: 0, k) }
                 .sortedByDescending { it.now }.take(8)
             val fees = cats.firstOrNull { it.parentId == null && it.name.equals("Fees & Charges", true) && !it.deleted }?.id
             val chargeNames = app.khutru.data.CHARGE_NAMES.values.map { it.lowercase() }.toSet()
@@ -134,7 +136,7 @@ class YearReviewViewModel(private val c: AppContainer) : ViewModel() {
             val years = generateSequence(current) { it.previous() }.takeWhile { it.startYear >= firstYear.startYear }.take(30).toList()
             fun worth(d: LocalDate) = r.worthAt(d).let { it.assets - it.liabilities }
             YearReview(
-                fy = year, years = years, running = end < year.endInclusive,
+                fy = year, years = years, running = end < year.endInclusive, range = range,
                 totals = r.totals(range), previous = r.totals(prevRange),
                 flow = r.moneyFlow(range),
                 months = r.incomeExpense(app.khutru.core.calendar.DateRange(year.start, year.endInclusive), PeriodType.MONTH),
@@ -156,7 +158,7 @@ class YearReviewViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag: (String) -> Unit,
+fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag: (String) -> Unit, onOpenEntries: (String) -> Unit = {},
                      vm: YearReviewViewModel = viewModel(factory = YearReviewViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val tags by vm.tags.collectAsStateWithLifecycle()
@@ -199,7 +201,11 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
                 KCardTitle("Spending by category", "Share of the year's spending, and the change against the same part of FY ${y.fy.previous().label}")
                 ShareList(y.changes.mapIndexed { i, ch ->
                     ShareRow(ch.name, ch.now, ch.now.toDouble() / total, chartColor(i), note = changeText(ch.now, ch.before, d.money(kotlin.math.abs(ch.now - ch.before))),
-                        noteColor = up.takeIf { ch.now > ch.before && ch.before != 0L })
+                        noteColor = up.takeIf { ch.now > ch.before && ch.before != 0L },
+                        onClick = {
+                            onOpenEntries(entriesRoute(ch.name + " · FY " + y.fy.label, y.range, app.khutru.data.db.TxnType.EXPENSE,
+                                category = ch.categoryId ?: app.khutru.ui.txn.NOT_SET))
+                        })
                 })
             }
         }

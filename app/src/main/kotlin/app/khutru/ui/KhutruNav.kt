@@ -130,6 +130,13 @@ object Routes {
     fun focus(kind: String, id: String) = "report/$kind/$id"
     const val TAG = "tag/{id}"
     fun tag(id: String) = "tag/$id"
+    /** The entries behind a report figure; [from]/[to] epoch ms inclusive. [exact] = the category alone, without its subcategories. */
+    const val ENTRIES = "entries?title={title}&from={from}&to={to}&type={type}&cat={cat}&person={person}&account={account}&exact={exact}"
+    fun entries(title: String, from: Long? = null, to: Long? = null, type: String? = null, cat: String? = null, person: String? = null,
+                account: String? = null, exact: Boolean = false) =
+        "entries?" + listOfNotNull("title=" + android.net.Uri.encode(title), from?.let { "from=$it" }, to?.let { "to=$it" },
+            type?.let { "type=$it" }, cat?.let { "cat=" + android.net.Uri.encode(it) }, person?.let { "person=" + android.net.Uri.encode(it) },
+            account?.let { "account=" + android.net.Uri.encode(it) }, if (exact) "exact=1" else null).joinToString("&")
 
     /** [payTo] opens a transfer into that account (e.g. paying a card bill), prefilled with [amount] in minor units. */
     fun editTxn(id: String? = null, accountId: String? = null, inboxId: String? = null, payTo: String? = null, amount: Long? = null, loanId: String? = null,
@@ -219,7 +226,12 @@ fun KhutruNav(
             }
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }
             composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, onOpenTag = { nav.navigate(Routes.tag(it)) }, onOpenYear = { nav.navigate(Routes.YEAR) },
-                onOpenFocus = { k, id -> nav.navigate(Routes.focus(k, id)) }) }
+                onOpenFocus = { k, id -> nav.navigate(Routes.focus(k, id)) }, onOpenEntries = { nav.navigate(it) }) }
+            composable(Routes.ENTRIES, arguments = listOf("title", "from", "to", "type", "cat", "person", "account", "exact").map { name ->
+                navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
+            }) {
+                app.khutru.ui.reports.EntriesScreen(onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) })
+            }
             composable(Routes.MORE) { MoreScreen(onNavigate = { nav.navigate(it) }, contentPadding = tabPadding) }
             composable(
                 Routes.EDIT_TXN,
@@ -280,7 +292,7 @@ fun KhutruNav(
             composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.YEAR) {
                 app.khutru.ui.reports.YearReviewScreen(onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
-                    onOpenTag = { nav.navigate(Routes.tag(it)) })
+                    onOpenTag = { nav.navigate(Routes.tag(it)) }, onOpenEntries = { nav.navigate(it) })
             }
             composable(Routes.TAGS) { app.khutru.ui.tags.TagsScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.tag(it)) }) }
             composable(Routes.TAG) { app.khutru.ui.tags.TagDetailScreen(onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }) }
@@ -294,7 +306,8 @@ fun KhutruNav(
             composable(Routes.PEOPLE) { PeopleScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.SYNC) { SyncScreen(onBack = { nav.popBackStack() }, onFamily = { nav.navigate(Routes.FAMILY) }) }
             composable(Routes.FOCUS) {
-                app.khutru.ui.reports.FocusReportScreen(onBack = { nav.popBackStack() }, onOpenCategory = { nav.navigate(Routes.focus("category", it)) })
+                app.khutru.ui.reports.FocusReportScreen(onBack = { nav.popBackStack() }, onOpenCategory = { nav.navigate(Routes.focus("category", it)) },
+                    onOpenEntries = { nav.navigate(it) })
             }
             composable(Routes.SETTINGS) { app.khutru.ui.more.SettingsScreen(onBack = { nav.popBackStack() }, onNavigate = { nav.navigate(it) }) }
             composable(Routes.FEATURES) { app.khutru.ui.settings.FeaturesScreen(onBack = { nav.popBackStack() }) }

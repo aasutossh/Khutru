@@ -37,6 +37,7 @@ import app.khutru.ui.components.KCard
 import app.khutru.ui.components.KCardTitle
 import app.khutru.ui.components.KChoiceChips
 import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
@@ -129,8 +130,13 @@ class FocusReportViewModel(private val c: AppContainer, handle: SavedStateHandle
 }
 
 @Composable
-fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, vm: FocusReportViewModel = viewModel(factory = FocusReportViewModel.Factory)) {
+fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOpenEntries: (String) -> Unit = {},
+                      vm: FocusReportViewModel = viewModel(factory = FocusReportViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
+    // A person's report counts their expenses; a category's counts every expense line in it and its subcategories.
+    fun entries(title: String, range: DateRange) = onOpenEntries(
+        if (vm.kind == "person") entriesRoute(title, range, app.khutru.data.db.TxnType.EXPENSE, person = vm.id)
+        else entriesRoute(title, range, app.khutru.data.db.TxnType.EXPENSE, category = vm.id))
     val choice by vm.choice.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     KPage(
@@ -148,6 +154,8 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, vm: 
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(d.money(r.total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 ChartCaption("${d.percent(r.share)} of all spending · about ${d.money(r.averageMonth / 100 * 100)} a month")
+                KDivider()
+                KNavRow("All entries", "Every expense behind this total", onClick = { entries(r.title, r.range) })
             }
         }
         item(key = "months") {
@@ -157,6 +165,11 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, vm: 
                     caption = if (r.months.any { it.income != 0L }) null else "Numbers above the bars are each month's spending")
                 r.months.maxByOrNull { it.expense }?.takeIf { it.expense > 0 }?.let {
                     Text("Highest: ${d.month(it.period.start)} · ${d.money(it.expense)}", style = MaterialTheme.typography.bodyMedium)
+                }
+                // Each month with spending opens its entries (the bars themselves are not tappable).
+                r.months.filter { it.expense != 0L }.takeLast(12).forEach { m ->
+                    KDivider()
+                    KNavRow(d.month(m.period.start), value = d.money(m.expense), onClick = { entries(r.title + " · " + d.month(m.period.start), m.period.range) })
                 }
             }
         }

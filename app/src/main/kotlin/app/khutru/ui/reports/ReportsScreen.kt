@@ -72,6 +72,9 @@ import app.khutru.core.report.Reports
 import app.khutru.core.report.Slice
 import app.khutru.core.report.WorthPoint
 import app.khutru.data.db.TagSummary
+import app.khutru.data.db.TxnType
+import app.khutru.ui.txn.NOT_SET
+import androidx.compose.foundation.layout.size
 import app.khutru.settings.Feature
 import app.khutru.settings.LocalFeatures
 import app.khutru.ui.components.Display
@@ -134,6 +137,8 @@ data class ReportsState(
     val incomeSlices: List<Slice> = emptyList(),
     val drillParent: String? = null,
     val drillName: String? = null,
+    /** Categories that have subcategories: tapping one shows its parts; any other opens its entries. */
+    val withChildren: Set<String> = emptySet(),
     val worth: List<WorthPoint> = emptyList(),
     val daily: Map<LocalDate, Long> = emptyMap(),
     val payees: List<PayeeTotal> = emptyList(),
@@ -261,6 +266,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             expenseSlices = r.categoryBreakdown(range, income = false, parentId = inp.drill?.first),
             incomeSlices = r.categoryBreakdown(range, income = true),
             drillParent = inp.drill?.first, drillName = inp.drill?.second,
+            withChildren = cats.filter { !it.deleted }.mapNotNullTo(HashSet()) { it.parentId },
             worth = r.netWorth(worthRange, PeriodType.MONTH),
             daily = r.dailySpend(range),
             payees = r.topPayees(range, 10),
@@ -307,6 +313,8 @@ private class ReportActions(
     val onOpenFocus: (kind: String, id: String) -> Unit,
     val onDrill: (String?, String) -> Unit,
     val onDrillUp: () -> Unit,
+    /** Opens the entries behind a figure (a ready route, see [entriesRoute]). */
+    val onOpenEntries: (String) -> Unit,
 )
 
 /** A rounded button showing the current choice with ▾; tapping it lists the [options]. */
@@ -331,6 +339,7 @@ private fun DropPill(label: String, description: String, options: List<String>, 
 @Composable
 fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {}, onOpenTag: (String) -> Unit = {}, onOpenYear: () -> Unit = {},
                   onOpenFocus: (kind: String, id: String) -> Unit = { _, _ -> },
+                  onOpenEntries: (String) -> Unit = {},
                   vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val tagTotals by vm.tags.collectAsStateWithLifecycle()
@@ -341,7 +350,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
     var exporting by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val act = ReportActions(onOpenTxn, onOpenTag, onOpenYear, onOpenFocus, vm::drillInto, vm::drillUp)
+    val act = ReportActions(onOpenTxn, onOpenTag, onOpenYear, onOpenFocus, vm::drillInto, vm::drillUp, onOpenEntries)
     val showPeople = s.people.isNotEmpty() && features[Feature.SPENT_BY]
     val tags = if (features[Feature.TAGS]) tagTotals.filter { it.spent > 0 || it.received > 0 } else emptyList()
     val showCharges = features[Feature.CHARGES] && (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty())
@@ -404,7 +413,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
 
 /** Overview: the totals, money in and out over time, the biggest expenses, and anything that needs fixing. */
 private fun LazyListScope.overviewTab(s: ReportsState, act: ReportActions) {
-    item(key = "summary") { SummaryCard(s) }
+    item(key = "summary") { SummaryCard(s, act) }
     if (s.flow.any { it.income != 0L || it.expense != 0L }) item(key = "flow") {
         val d = LocalDisplay.current
         val byWeek = s.bucket == PeriodType.WEEK || s.bucket == PeriodType.DAY
@@ -511,7 +520,8 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
             KCardTitle("Spent by", "Each person's share of the spending · tap one for their report")
             ShareList(s.byPerson.mapIndexed { i, p ->
                 ShareRow(p.personId?.let { s.personNames[it] ?: "Removed person" } ?: "Not set", p.amount, p.amount.toDouble() / total, chartColor(i),
-                    onClick = p.personId?.let { id -> { act.onOpenFocus("person", id) } })
+                    onClick = p.personId?.let { id -> { act.onOpenFocus("person", id) } }
+                        ?: { s.range?.let { r -> act.onOpenEntries(entriesRoute("Spent by: not set", r, TxnType.EXPENSE, person = NOT_SET)) } })
             })
         }
     }
@@ -521,7 +531,11 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
         KCard {
             KCardTitle("Paid from", "Which accounts the spending came out of")
             LabeledDonut(s.byAccount.mapIndexed { i, a -> DonutSlice(a.name, a.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true))
-            ShareList(s.byAccount.mapIndexed { i, a -> ShareRow(a.name, a.amount, a.share, chartColor(i)) })
+            ShareList(s.byAccount.mapIndexed { i, a ->
+                ShareRow(a.name, a.amount, a.share, chartColor(i), onClick = {
+                    s.range?.let { r -> act.onOpenEntries(entriesRoute("Paid from ${a.name}", r, TxnType.EXPENSE, person = s.personFilter, account = a.accountId)) }
+                })
+            })
         }
     }
     if (s.personFilter == null) item(key = "worth") {
@@ -569,13 +583,15 @@ private fun LazyListScope.patternsTab(s: ReportsState, range: DateRange) {
 }
 
 @Composable
-private fun SummaryCard(s: ReportsState) {
+private fun SummaryCard(s: ReportsState, act: ReportActions) {
     val d = LocalDisplay.current
     KCard {
         KCardTitle("Summary", "Money in, money out, and what was left")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Metric("Income", d.money(s.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f))
-            Metric("Spent", d.money(s.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
+            // Income and Spent open the entries behind them.
+            fun open(title: String, type: TxnType) = { s.range?.let { r -> act.onOpenEntries(entriesRoute(title, r, type, person = s.personFilter)) }; Unit }
+            Metric("Income", d.money(s.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f), onClick = open("Income", TxnType.INCOME))
+            Metric("Spent", d.money(s.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f), onClick = open("Spent", TxnType.EXPENSE))
             Metric("Left", d.money(s.totals.net, compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
         }
         s.totals.savingsRate?.let { Text("You kept ${d.percent(it)} of your income", style = MaterialTheme.typography.bodyMedium) }
@@ -593,9 +609,12 @@ private fun change(d: Display, now: Long, before: Long): String = when {
 }
 
 @Composable
-private fun Metric(label: String, value: String, color: Color, modifier: Modifier) {
-    Column(modifier) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Metric(label: String, value: String, color: Color, modifier: Modifier, onClick: (() -> Unit)? = null) {
+    Column(if (onClick == null) modifier else modifier.heightIn(min = 48.dp).clickable(onClickLabel = "See the entries", onClick = onClick)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onClick != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, androidx.compose.ui.Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
+        }
         // Shrinks to fit its third of the card, so three amounts never run into each other.
         Text(value, style = MaterialTheme.typography.titleLarge, color = color, fontWeight = FontWeight.Bold, maxLines = 1,
             autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 22.sp))
@@ -610,7 +629,7 @@ private fun CategoryCard(s: ReportsState, act: ReportActions) {
     KCard {
         KCardTitle(
             if (drilled) "Spending: ${s.drillName}" else "Spending by category",
-            if (drilled) "What ${s.drillName} was made of" else "Where the money went · tap a category to see its parts",
+            if (drilled) "What ${s.drillName} was made of" else "Where the money went · tap a category to see its parts or entries",
             action = if (drilled) ({ TextButton(onClick = act.onDrillUp) { Text("All categories") } }) else null,
         )
         if (s.expenseSlices.isEmpty()) {
@@ -618,10 +637,23 @@ private fun CategoryCard(s: ReportsState, act: ReportActions) {
             return@KCard
         }
         val total = s.expenseSlices.sumOf { it.amount }
+        val range = s.range
+        fun entries(title: String, cat: String, exact: Boolean = false) {
+            if (range != null) act.onOpenEntries(entriesRoute(title, range, TxnType.EXPENSE, category = cat, person = s.personFilter, exact = exact))
+        }
+        s.drillParent?.let { id -> KNavRow("All entries in ${s.drillName}", "Every expense behind this total", onClick = { entries(s.drillName ?: "Entries", id) }) }
         LabeledDonut(s.expenseSlices.mapIndexed { i, sl -> DonutSlice(sl.name, sl.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true))
         ShareList(s.expenseSlices.mapIndexed { i, sl ->
             ShareRow(sl.name, sl.amount, sl.share, chartColor(i),
-                onClick = if (!drilled && sl.categoryId != null) ({ act.onDrill(sl.categoryId, sl.name) }) else null)
+                onClick = {
+                    val id = sl.categoryId
+                    when {
+                        // A category with parts shows them first; anything else (a part, "(general)", Uncategorised) lists its entries.
+                        !drilled && id != null && id in s.withChildren -> act.onDrill(id, sl.name)
+                        id == null -> entries(sl.name, NOT_SET)
+                        else -> entries(sl.name, id, exact = drilled && id == s.drillParent)
+                    }
+                })
         })
         s.drillParent?.let { id -> KNavRow("12-month report", "How ${s.drillName} changed month by month", onClick = { act.onOpenFocus("category", id) }) }
     }
