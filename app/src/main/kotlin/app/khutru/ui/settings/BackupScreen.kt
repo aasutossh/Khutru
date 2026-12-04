@@ -30,6 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -152,14 +154,14 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
                     Text("Save a backup", style = MaterialTheme.typography.titleMedium)
                     Text("One file with all accounts, entries, categories, budgets, loans, recurring payments, rules and tags. " +
                         "Save it to Downloads or Google Drive. Receipt photos, app settings and unreviewed bank SMS are not included.")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.toggleable(value = protect, role = Role.Switch, onValueChange = { protect = it }), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Protect with a password")
                             Text(if (protect) "Encrypted: unreadable without the password, which cannot be recovered"
                                 else "Plain file: anyone who gets it can read your entries",
                                 style = MaterialTheme.typography.bodySmall, color = if (protect) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
                         }
-                        androidx.compose.material3.Switch(protect, { protect = it })
+                        androidx.compose.material3.Switch(protect, null)
                     }
                     Button(enabled = !ui.busy, onClick = {
                         if (protect) askingPassword = true

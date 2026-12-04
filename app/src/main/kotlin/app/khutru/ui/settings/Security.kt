@@ -1,5 +1,9 @@
 package app.khutru.ui.settings
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -272,31 +276,32 @@ fun SecurityScreen(onBack: () -> Unit) {
     }) { inner ->
         Column(Modifier.padding(inner)) {
             ListItem(
+                modifier = Modifier.toggleable(value = s.appLock, role = Role.Switch, onValueChange = { on ->
+                    error = null
+                    when {
+                        on && available -> authenticate(activity, "Turn on app lock") { ok, msg ->
+                            if (ok) scope.launch { c.settings.setAppLock(true) } else msg?.let { error = it } }
+                        on -> settingPin = true // no phone lock: a Khutru PIN is the only way
+                        else -> confirm("Turn off app lock") { scope.launch { c.settings.setAppLock(false); c.settings.clearPin() } }
+                    }
+                }),
                 headlineContent = { Text("App lock") },
                 supportingContent = { Text("Asked when opening Khutru, and after a minute away.") },
                 trailingContent = {
-                    Switch(s.appLock, onCheckedChange = { on ->
-                        error = null
-                        when {
-                            on && available -> authenticate(activity, "Turn on app lock") { ok, msg ->
-                                if (ok) scope.launch { c.settings.setAppLock(true) } else msg?.let { error = it } }
-                            on -> settingPin = true // no phone lock: a Khutru PIN is the only way
-                            else -> confirm("Turn off app lock") { scope.launch { c.settings.setAppLock(false); c.settings.clearPin() } }
-                        }
-                    })
+                    Switch(s.appLock, null)
                 },
             )
             if (s.appLock) {
                 Text("Unlock with", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary)
                 ListItem(
-                    modifier = Modifier.clickable(enabled = available && s.usesPin) { confirm("Use phone lock") { scope.launch { c.settings.clearPin() } } },
+                    modifier = Modifier.selectable(selected = !s.usesPin, enabled = available && s.usesPin, role = Role.RadioButton) { confirm("Use phone lock") { scope.launch { c.settings.clearPin() } } },
                     leadingContent = { androidx.compose.material3.RadioButton(!s.usesPin, null, enabled = available) },
                     headlineContent = { Text("Phone lock") },
                     supportingContent = { Text(if (available) "Fingerprint, face or your phone's PIN" else "Your phone has no screen lock set") },
                 )
                 ListItem(
-                    modifier = Modifier.clickable(enabled = !s.usesPin) { settingPin = true },
+                    modifier = Modifier.selectable(selected = s.usesPin, enabled = !s.usesPin, role = Role.RadioButton) { settingPin = true },
                     leadingContent = { androidx.compose.material3.RadioButton(s.usesPin, null) },
                     headlineContent = { Text("Khutru PIN") },
                     supportingContent = { Text("A separate PIN, useful when family members know the phone's PIN") },
@@ -307,17 +312,19 @@ fun SecurityScreen(onBack: () -> Unit) {
                         headlineContent = { Text("Change PIN") },
                     )
                     if (bioAvailable) ListItem(
+                        modifier = Modifier.toggleable(value = s.pinBiometric, role = Role.Switch, onValueChange = { on -> scope.launch { c.settings.setPinBiometric(on) } }),
                         headlineContent = { Text("Fingerprint or face too") },
                         supportingContent = { Text("Unlock with a fingerprint or face; the PIN still works") },
-                        trailingContent = { Switch(s.pinBiometric, { on -> scope.launch { c.settings.setPinBiometric(on) } }) },
+                        trailingContent = { Switch(s.pinBiometric, null) },
                     )
                 }
                 androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
             }
             ListItem(
+                modifier = Modifier.toggleable(value = s.hideInRecents, role = Role.Switch, onValueChange = { on -> scope.launch { c.settings.setHideInRecents(on) } }),
                 headlineContent = { Text("Hide in recent apps") },
                 supportingContent = { Text("Blank preview in the app switcher. Also blocks screenshots.") },
-                trailingContent = { Switch(s.hideInRecents, { on -> scope.launch { c.settings.setHideInRecents(on) } }) },
+                trailingContent = { Switch(s.hideInRecents, null) },
             )
             error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         }

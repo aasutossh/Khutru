@@ -28,9 +28,13 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
      * already named "Me" is reused). New expenses then default to Me unless a category says otherwise.
      */
     suspend fun ensureMe(): String {
-        me()?.let { return it.id }
-        val existing = db.people().observeAll().first().firstOrNull { it.userId == null && it.name.equals("Me", ignoreCase = true) }
         val user = session.userId()
+        val all = db.people().observeAll().first()
+        // Older sample data added a second "Me" for this phone: fold any such copy into one, keeping the non-sample one.
+        val mine = all.filter { !it.deleted && it.userId == user && it.name.equals("Me", ignoreCase = true) }.sortedBy { it.id.startsWith("sample-") }
+        if (mine.size > 1) mine.drop(1).forEach { merge(it.id, mine.first().id) }
+        me()?.let { return it.id }
+        val existing = all.firstOrNull { !it.deleted && it.userId == null && it.name.equals("Me", ignoreCase = true) }
         if (existing != null) { touch(existing.id) { it.copy(userId = user) }; return existing.id }
         return add("Me", user)
     }

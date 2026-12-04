@@ -1,5 +1,8 @@
 package app.khutru.ui.settings
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -194,7 +197,8 @@ fun SalaryScreen(onBack: () -> Unit, vm: SalaryViewModel = viewModel(factory = S
             }
             FoldSection("SSF & CIT", listOfNotNull("SSF".takeIf { p.ssf }, "CIT".takeIf { p.citAmount > 0 }).joinToString(" · ").ifEmpty { "None" }, false) {
                 ListItem(headlineContent = { Text("Social Security Fund (SSF)") }, supportingContent = { Text("Employee 11% + employer 20% of basic") },
-                    trailingContent = { Switch(p.ssf, { on -> vm.update { it.copy(ssf = on) } }) })
+                    modifier = Modifier.toggleable(value = p.ssf, role = Role.Switch, onValueChange = { on -> vm.update { it.copy(ssf = on) } }),
+                    trailingContent = { Switch(p.ssf, null) })
                 if (p.ssf) {
                     val modes = listOf(EmployerShareMode.ON_TOP to "Employer 20% paid on top", EmployerShareMode.INCLUDED_IN_GROSS to "Included in my gross")
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -212,16 +216,19 @@ fun SalaryScreen(onBack: () -> Unit, vm: SalaryViewModel = viewModel(factory = S
             }
             FoldSection("Income tax", if (p.autoTax) "Worked out from the slabs" + (est?.let { " · ${d.money(it.result.annualTax, ccy)} this year" } ?: "") else "Fixed amount", false) {
                 ListItem(
+                    modifier = Modifier.toggleable(value = p.autoTax, role = Role.Switch, onValueChange = { on -> vm.update { it.copy(autoTax = on) } }),
                     headlineContent = { Text("Work out tax (TDS) for me") },
                     supportingContent = { Text("Nepal slabs for FY ${est?.schedule?.fiscalYear ?: "2083/84"}. Re-worked every month, so raises and bonuses spread over the rest of the year.") },
-                    trailingContent = { Switch(p.autoTax, { on -> vm.update { it.copy(autoTax = on) } }) },
+                    trailingContent = { Switch(p.autoTax, null) },
                 )
                 if (p.autoTax) {
                     ListItem(headlineContent = { Text("Woman with salary income only") }, supportingContent = { Text("10% tax rebate") },
-                        trailingContent = { Switch(p.female, { on -> vm.update { it.copy(female = on) } }) })
+                        modifier = Modifier.toggleable(value = p.female, role = Role.Switch, onValueChange = { on -> vm.update { it.copy(female = on) } }),
+                        trailingContent = { Switch(p.female, null) })
                     if (est?.schedule?.marriedBands != null) ListItem(headlineContent = { Text("Married (couple slabs)") },
                         supportingContent = { Text("FY ${est?.schedule?.fiscalYear} taxes couples on separate slabs") },
-                        trailingContent = { Switch(p.married, { on -> vm.update { it.copy(married = on) } }) })
+                        modifier = Modifier.toggleable(value = p.married, role = Role.Switch, onValueChange = { on -> vm.update { it.copy(married = on) } }),
+                        trailingContent = { Switch(p.married, null) })
                     Text("Lowers your tax", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     Text("Amounts for this fiscal year. Donations count only to approved (tax-exempt) organisations. The tax below updates as you type.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

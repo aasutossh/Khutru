@@ -1,5 +1,8 @@
 package app.khutru.ui.settings
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -110,7 +113,7 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
 
     Scaffold(
         topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Categories") }) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { editing = Editing.New(type, null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Category") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { editing = Editing.New(type, null) }, modifier = Modifier.semantics { contentDescription = "New category" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Category") }) },
     ) { inner ->
         Column(Modifier.fillMaxSize().padding(inner)) {
             PrimaryTabRow(selectedTabIndex = tab) {

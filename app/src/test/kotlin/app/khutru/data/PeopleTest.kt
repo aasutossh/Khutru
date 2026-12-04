@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.khutru.data.db.CategoryType
 import app.khutru.data.db.KhutruDatabase
+import app.khutru.data.db.PersonEntity
 import app.khutru.data.db.TxnType
 import app.khutru.settings.SettingsRepository
 import kotlinx.coroutines.flow.first
@@ -48,6 +49,17 @@ class PeopleTest {
         val mine = people.add("me")
         assertEquals(mine, people.ensureMe())
         assertEquals(1, db.people().observeAll().first().size)
+    }
+
+    @Test fun aSecondMeFromOldSampleDataIsFoldedIn() = runBlocking {
+        val id = people.ensureMe()
+        val user = people.me()!!.userId
+        db.people().upsert(PersonEntity("sample-me", user!!, "Me", 0, user, 0, 0, user, user))
+        val food = cats.create("Food", CategoryType.EXPENSE, null, null, null)
+        val t = spend(food, by = "sample-me")
+        assertEquals(id, people.ensureMe())
+        assertEquals(listOf(id), db.people().observeAll().first().filter { !it.deleted }.map { it.id })
+        assertEquals(id, by(t))
     }
 
     @Test fun assignByCategoryIncludesSubcategoriesAndRespectsOnlyUnset() = runBlocking {

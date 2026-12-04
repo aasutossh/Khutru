@@ -179,7 +179,7 @@ fun HomeScreen(
             }
 
             item { SectionHeader("Accounts", action = { TextButton(onClick = onAddAccount) { Text("Add") } }) }
-            if (state.accounts.isEmpty()) {
+            if (state.accounts.isEmpty() && state.loaded) {
                 item {
                     EmptyState(Icons.Filled.AccountBalanceWallet, "No accounts yet",
                         "Add your cash, bank, eSewa or Khalti accounts to start tracking.",
@@ -259,7 +259,7 @@ private fun SpendCard(s: SpendSummary?, state: HomeState, onOpenFocus: (String, 
                     Column(Modifier.fillMaxWidth().clickable(enabled = canOpen) { r.id?.let { onOpenFocus(kind, it) } }.padding(vertical = 4.dp)) {
                         Row {
                             Text(r.name, Modifier.weight(1f), color = onCard, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(d.money(r.amount.rupees()) + "  " + (r.amount * 100 / total) + "%", color = onCard, fontWeight = FontWeight.SemiBold)
+                            Text(d.money(r.amount.rupees()) + "  " + d.percent(r.amount.toDouble() / total), color = onCard, fontWeight = FontWeight.SemiBold)
                         }
                         val color = r.color?.let { androidx.compose.ui.graphics.Color(it) } ?: app.khutru.ui.reports.ChartPalette[i % app.khutru.ui.reports.ChartPalette.size]
                         androidx.compose.material3.LinearProgressIndicator(progress = { r.amount.toFloat() / total }, Modifier.fillMaxWidth().padding(top = 3.dp),

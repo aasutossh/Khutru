@@ -40,6 +40,10 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -115,7 +119,7 @@ fun LoansScreen(onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit,
     val d = LocalDisplay.current
     Scaffold(
         topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Loans") }) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = onNew, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = onNew, modifier = Modifier.semantics { contentDescription = "New loan" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New") }) },
     ) { inner ->
         if (loans.isEmpty()) Column(Modifier.padding(inner)) {
             EmptyState(Icons.Filled.Handshake, "No loans", "Track bank loans with EMI, money borrowed from friends, or money you lent. Interest is optional.")
@@ -332,9 +336,10 @@ fun EditLoanScreen(onDone: () -> Unit, vm: EditLoanViewModel = viewModel(factory
             Text(if (lent) "Paid from account" else "Received into / EMIs paid from", style = MaterialTheme.typography.labelLarge)
             AccountChips(accounts.filter { it.currency == f.currency }, f.linkedAccountId) { id -> vm.update { it.copy(linkedAccountId = id) } }
             if (f.isNew && f.linkedAccountId != null) ListItem(
+                modifier = Modifier.toggleable(value = f.recordDisbursement, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(recordDisbursement = v) } }),
                 headlineContent = { Text(if (lent) "Record the money going out now" else "Record the money coming in now") },
                 supportingContent = { Text("Turn off if this happened before you started using Khutru and the balance already includes it.") },
-                trailingContent = { Switch(f.recordDisbursement, { v -> vm.update { it.copy(recordDisbursement = v) } }) },
+                trailingContent = { Switch(f.recordDisbursement, null) },
             )
             f.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(24.dp))

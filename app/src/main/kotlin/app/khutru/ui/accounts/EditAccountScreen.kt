@@ -1,5 +1,8 @@
 package app.khutru.ui.accounts
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -217,20 +220,23 @@ fun EditAccountScreen(onDone: () -> Unit, vm: EditAccountViewModel = viewModel(f
 
             if (f.kind == AccountKind.NORMAL) {
                 ListItem(
+                    modifier = Modifier.toggleable(value = f.locked, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(locked = v) } }),
                     headlineContent = { Text("Locked savings") },
                     supportingContent = { Text("Savings you don't spend from (share capital, FD, SSF, CIT).") },
-                    trailingContent = { Switch(f.locked, { v -> vm.update { it.copy(locked = v) } }) },
+                    trailingContent = { Switch(f.locked, null) },
                 )
             }
             ListItem(
+                modifier = Modifier.toggleable(value = f.notMine, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(notMine = v) } }),
                 headlineContent = { Text("Someone else's money") },
                 supportingContent = { Text("An account you look after for a family member. Its entries stay out of your spending, Home, Reports and the forecast; it is listed under \"Held for others\".") },
-                trailingContent = { Switch(f.notMine, { v -> vm.update { it.copy(notMine = v) } }) },
+                trailingContent = { Switch(f.notMine, null) },
             )
             if (!f.isNew) ListItem(
+                modifier = Modifier.toggleable(value = f.archived, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(archived = v) } }),
                 headlineContent = { Text("Archived") },
                 supportingContent = { Text("Hide from lists; history stays in reports.") },
-                trailingContent = { Switch(f.archived, { v -> vm.update { it.copy(archived = v) } }) },
+                trailingContent = { Switch(f.archived, null) },
             )
             f.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(24.dp))

@@ -34,6 +34,10 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -123,7 +127,7 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
     val accMap = remember(accs) { accs.associateBy { it.id } }
     Scaffold(
         topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Auto-categorise rules") }) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New rule") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { onEdit(null) }, modifier = Modifier.semantics { contentDescription = "New rule" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New rule") }) },
     ) { inner ->
         if (rules.isEmpty()) {
             EmptyState(Icons.Filled.AutoFixHigh, "No rules yet",
@@ -142,7 +146,7 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
                     modifier = Modifier.clickable { onEdit(e.id) },
                     headlineContent = { Text(e.name) },
                     supportingContent = { Text(describe(r, catMap, accMap)) },
-                    trailingContent = { Switch(e.enabled, { vm.setEnabled(e.id, it) }) },
+                    trailingContent = { Switch(e.enabled, { vm.setEnabled(e.id, it) }, modifier = Modifier.semantics { contentDescription = e.name }) },
                 )
             }
         }
@@ -277,13 +281,13 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
 
             Spacer(Modifier.height(4.dp))
             Text("Then", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().toggleable(value = f.ignore, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(ignore = v) } }), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Ignore these messages")
                     Text("Filed as dismissed (search still finds them): offers, OTPs, failed payments.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(f.ignore, { v -> vm.update { it.copy(ignore = v) } })
+                Switch(f.ignore, null)
             }
             if (!f.ignore) {
                 if (f.transferTo == null) {

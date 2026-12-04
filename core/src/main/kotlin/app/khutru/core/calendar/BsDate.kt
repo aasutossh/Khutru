@@ -55,7 +55,7 @@ data class BsDate(val year: Int, val month: Int, val day: Int) : Comparable<BsDa
     override fun compareTo(other: BsDate): Int = compareValuesBy(this, other, BsDate::year, BsDate::month, BsDate::day)
 
     /** ISO-like "2082-04-15". */
-    override fun toString(): String = "%04d-%02d-%02d".format(year, month, day)
+    override fun toString(): String = "%04d-%02d-%02d".format(java.util.Locale.ROOT, year, month, day)
 
     companion object {
         val MIN: BsDate get() = BsDate(BsCalendar.MIN_YEAR, 1, 1)

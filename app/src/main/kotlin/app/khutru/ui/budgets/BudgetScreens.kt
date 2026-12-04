@@ -1,5 +1,8 @@
 package app.khutru.ui.budgets
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -146,7 +149,7 @@ fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: BudgetsView
                 title = { Text("Budgets") },
             )
         },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { onEdit(null) }, modifier = Modifier.semantics { contentDescription = "New budget" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New") }) },
     ) { inner ->
         if (cards.isEmpty()) Column(Modifier.padding(inner)) {
             EmptyState(Icons.Filled.Savings, "No budgets yet", "Set a monthly limit, a yearly one, or a festival budget for Dashain and Tihar.")

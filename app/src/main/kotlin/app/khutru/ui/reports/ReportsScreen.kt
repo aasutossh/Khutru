@@ -1,5 +1,8 @@
 package app.khutru.ui.reports
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -423,7 +426,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                 Section("Paid from") {
                     s.byAccount.forEachIndexed { i, a ->
                         Column(Modifier.padding(vertical = 3.dp)) {
-                            Row { Text(a.name, Modifier.weight(1f), maxLines = 1); Text(d.money(a.amount) + "  " + (a.share * 100).toInt() + "%") }
+                            Row { Text(a.name, Modifier.weight(1f), maxLines = 1); Text(d.money(a.amount) + "  " + d.percent(a.share)) }
                             ShareBar(a.share.toFloat(), ChartPalette[i % ChartPalette.size])
                         }
                     }
@@ -519,20 +522,20 @@ private fun SummarySection(s: ReportsState) {
             Metric("Expense", d.money(s.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
             Metric("Net", d.money(s.totals.net, compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
         }
-        s.totals.savingsRate?.let { Text("Saved %.0f%% of income".format(it * 100), style = MaterialTheme.typography.bodyMedium) }
+        s.totals.savingsRate?.let { Text("Saved ${d.percent(it)} of income", style = MaterialTheme.typography.bodyMedium) }
         val so = s.toDateDays?.let { "first $it days" } ?: "period"
-        Text("Spending vs the previous $so: " + change(s.totals.expense, s.previous.expense) +
-            (if (s.lastYear.expense > 0) " · vs a year ago: " + change(s.totals.expense, s.lastYear.expense) else ""),
+        Text("Spending vs the previous $so: " + change(d, s.totals.expense, s.previous.expense) +
+            (if (s.lastYear.expense > 0) " · vs a year ago: " + change(d, s.totals.expense, s.lastYear.expense) else ""),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (s.totals.adjustments != 0L) Text("Balance corrections: " + d.money(s.totals.adjustments) + " (not counted as income or expense)",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-private fun change(now: Long, before: Long): String = when {
+private fun change(d: app.khutru.ui.components.Display, now: Long, before: Long): String = when {
     before == 0L && now == 0L -> "no change"
     before == 0L -> "nothing before"
-    else -> "%+.0f%%".format((now - before) * 100.0 / before)
+    else -> d.percent((now - before).toDouble() / before, signed = true)
 }
 
 @Composable
@@ -567,7 +570,7 @@ private fun CategorySection(s: ReportsState, onDrill: (String?, String) -> Unit,
                 .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendDot(ChartPalette[i % ChartPalette.size]); Spacer(Modifier.width(8.dp))
                 Text(sl.name, Modifier.weight(1f), maxLines = 1)
-                Text("%.0f%%".format(sl.share * 100), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(d.percent(sl.share), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
                 Text(d.money(sl.amount))
             }
@@ -592,8 +595,8 @@ private fun ExportDialog(tables: List<ReportTable>, onDismiss: () -> Unit) {
         text = {
             Column {
                 tables.forEachIndexed { i, t ->
-                    Row(Modifier.fillMaxWidth().clickable { selected = i }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected == i, { selected = i }); Text("${t.title} (${t.rows.size} rows)")
+                    Row(Modifier.fillMaxWidth().selectable(selected == i, role = Role.RadioButton) { selected = i }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected == i, null); Text("${t.title} (${t.rows.size} rows)")
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))

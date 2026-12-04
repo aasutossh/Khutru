@@ -1,5 +1,8 @@
 package app.khutru.ui.settings
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,9 +47,10 @@ fun FeaturesScreen(onBack: () -> Unit) {
             }
             items(Feature.entries) { f ->
                 ListItem(
+                    modifier = Modifier.toggleable(value = features[f], role = Role.Switch, onValueChange = { on -> scope.launch { c.settings.setFeature(f, on) } }),
                     headlineContent = { Text(f.title) },
                     supportingContent = { Text(f.description) },
-                    trailingContent = { Switch(features[f], { on -> scope.launch { c.settings.setFeature(f, on) } }) },
+                    trailingContent = { Switch(features[f], null) },
                 )
             }
         }

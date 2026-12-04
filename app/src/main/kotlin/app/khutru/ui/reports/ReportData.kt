@@ -60,13 +60,13 @@ class TableBuilder(private val d: Display, private val ccy: Currency, private va
     fun incomeExpense(b: List<FlowBucket>) = ReportTable(
         "Income vs expense", listOf("Period", "Income", "Expense", "Net", "Savings rate %"),
         b.map { listOf(text(d.month(it.period.start)), m(it.income), m(it.expense), m(it.net),
-            text(it.savingsRate?.let { r -> "%.1f".format(r * 100) } ?: "")) },
+            text(it.savingsRate?.let { r -> "%.1f".format(java.util.Locale.US, r * 100) } ?: "")) },
         listOf(rangeNote),
     )
 
     fun categories(title: String, s: List<Slice>) = ReportTable(
         title, listOf("Category", "Amount", "Share %", "Entries"),
-        s.map { listOf(text(it.name), m(it.amount), text("%.1f".format(it.share * 100)), text(it.count.toString())) },
+        s.map { listOf(text(it.name), m(it.amount), text("%.1f".format(java.util.Locale.US, it.share * 100)), text(it.count.toString())) },
         listOf(rangeNote),
     )
 

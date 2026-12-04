@@ -27,6 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -84,7 +88,7 @@ fun TagsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, vm: TagsViewModel =
     var creating by remember { mutableStateOf(false) }
     Scaffold(
         topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Tags") }) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New tag") }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, modifier = Modifier.semantics { contentDescription = "New tag" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New tag") }) },
     ) { inner ->
         val tags = list ?: return@Scaffold
         if (tags.isEmpty()) {
@@ -114,12 +118,12 @@ fun TagsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, vm: TagsViewModel =
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("Pokhara trip") })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.toggleable(value = on, role = Role.Switch, onValueChange = { on = it }), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Add to new entries")
                             Text("Until you switch it off", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(on, { on = it })
+                        Switch(on, null)
                     }
                 }
             },
@@ -204,12 +208,12 @@ fun TagDetailScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: TagDeta
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().toggleable(value = s.active, role = Role.Switch, onValueChange = vm::setActive).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Add to new entries")
                         Text("While a trip or event lasts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(s.active, vm::setActive)
+                    Switch(s.active, null)
                 }
             }
             if (s.byCategory.isNotEmpty()) item {

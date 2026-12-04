@@ -49,6 +49,8 @@ data class HomeState(
     val categories: Map<String, CategoryEntity> = emptyMap(),
     val accountNames: Map<String, String> = emptyMap(),
     val accountCurrency: Map<String, String> = emptyMap(),
+    /** False until the database has answered, so "No accounts yet" does not flash on start. */
+    val loaded: Boolean = false,
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -167,6 +169,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             categories = cats.associateBy { it.id },
             accountNames = accounts.associate { it.id to it.name },
             accountCurrency = accounts.associate { it.id to it.currency },
+            loaded = true,
         ) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
 

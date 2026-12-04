@@ -42,6 +42,10 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -168,7 +172,7 @@ fun RecurringListScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New") })
+            ExtendedFloatingActionButton(onClick = { onEdit(null) }, modifier = Modifier.semantics { contentDescription = "New recurring payment" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New") })
         },
     ) { inner ->
         if (rules.isEmpty()) Column(Modifier.padding(inner)) {
@@ -392,9 +396,10 @@ fun EditRecurringScreen(
             OutlinedTextField(f.name, { v -> vm.update { it.copy(name = v) } }, label = { Text("Name (e.g. Rent, Internet, Netflix)") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             if (f.type == TxnType.EXPENSE) ListItem(
+                modifier = Modifier.toggleable(value = f.subscription, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(subscription = v) } }),
                 headlineContent = { Text("Subscription") },
                 supportingContent = { Text("Netflix, Spotify, YouTube, iCloud…: grouped with a monthly and yearly total") },
-                trailingContent = { Switch(f.subscription, { v -> vm.update { it.copy(subscription = v) } }) },
+                trailingContent = { Switch(f.subscription, null) },
             )
             val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -450,7 +455,8 @@ fun EditRecurringScreen(
                 }
             }
             if (!f.isNew) ListItem(headlineContent = { Text("Active") },
-                trailingContent = { Switch(f.active, { v -> vm.update { it.copy(active = v) } }) })
+                modifier = Modifier.toggleable(value = f.active, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(active = v) } }),
+                trailingContent = { Switch(f.active, null) })
             Text("Nothing is posted automatically: each payment appears as Due on Home, where you Post or Skip it.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             f.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

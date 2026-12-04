@@ -25,6 +25,8 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
@@ -328,6 +330,8 @@ fun KhutruNav(
         ) {
             ExtendedFloatingActionButton(
                 onClick = { nav.navigate(Routes.editTxn()) },
+                // Its text is not read out reliably on its own, so name it for TalkBack.
+                modifier = Modifier.semantics { contentDescription = "Add entry" },
                 icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") },
             )
         }

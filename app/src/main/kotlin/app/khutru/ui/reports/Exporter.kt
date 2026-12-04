@@ -73,7 +73,8 @@ object Exporter {
 
     private fun cellText(c: Cell) = when (c) {
         is Cell.Text -> c.value
-        is Cell.Number -> "%,.2f".format(c.value)
+        // Plain 0-9 digits even when the phone is set to Nepali, so spreadsheets read the numbers.
+        is Cell.Number -> "%,.2f".format(java.util.Locale.US, c.value)
     }
 
     /** A4 pages; numeric columns right-aligned; header repeated on each page. */
@@ -160,7 +161,7 @@ object Exporter {
             c.drawText(n, 40f, y + 30f, label)
             val len = (v.abs().toFloat() / max.toFloat()) * (width - left - right - 160)
             c.drawRoundRect(RectF(left, y + 8f, left + len.coerceAtLeast(2f), y + barH - 8f), 8f, 8f, if (v.signum() < 0) neg else pos)
-            c.drawText("%,.0f".format(v), left + len + 12, y + 30f, value)
+            c.drawText("%,.0f".format(java.util.Locale.US, v),left + len + 12, y + 30f, value)
         }
         c.drawText(t.notes.firstOrNull().orEmpty(), 40f, height - 30f, value)
         return bmp

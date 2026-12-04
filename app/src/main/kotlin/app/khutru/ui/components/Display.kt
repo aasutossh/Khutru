@@ -43,6 +43,16 @@ class Display(val settings: DisplaySettings) {
             devanagariDigits = digits, masked = settings.privacyMode,
         ))
 
+    /**
+     * A share as a whole percentage ("38%", or "+12%" with [signed]), in the app's digits: never the phone's, which in
+     * Nepali would mix ३८% with Rs. 25,000.
+     */
+    fun percent(fraction: Double, signed: Boolean = false): String {
+        val v = Math.round(fraction * 100)
+        val s = (if (signed && v > 0) "+" else "") + v + "%"
+        return if (digits) app.khutru.core.calendar.Devanagari.toDevanagariDigits(s) else s
+    }
+
     fun localDate(epochMs: Long): LocalDate = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
 
     fun date(epochMs: Long): String = date(localDate(epochMs))

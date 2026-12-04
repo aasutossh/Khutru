@@ -35,7 +35,9 @@ fun CalculatorPad(onKey: (String) -> Unit, onDone: () -> Unit, modifier: Modifie
     val haptic = LocalHapticFeedback.current
     fun press(k: String) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onKey(k) }
     val rows = listOf(listOf("1", "2", "3", "÷"), listOf("4", "5", "6", "×"), listOf("7", "8", "9", "−"), listOf(".", "0", CalcInput.BACK, "+"))
-    Column(modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Tighter on small phones, so the account and category stay in view above the pad.
+    val small = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 720
+    Column(modifier.padding(horizontal = 10.dp, vertical = if (small) 4.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (small) 6.dp else 8.dp)) {
         rows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { k ->
@@ -75,8 +77,9 @@ private fun RowScope.Key(onClick: () -> Unit, kind: KeyKind, weight: Float = 1f,
         KeyKind.OP -> cs.secondaryContainer to cs.onSecondaryContainer
         KeyKind.DONE -> cs.primary to cs.onPrimary
     }
+    val keyHeight = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 720) 44.dp else 58.dp
     Surface(color = bg, contentColor = fg, shape = MaterialTheme.shapes.large,
-        modifier = Modifier.weight(weight).height(58.dp).clip(MaterialTheme.shapes.large)
+        modifier = Modifier.weight(weight).height(keyHeight).clip(MaterialTheme.shapes.large)
             .combinedClickable(onClick = onClick, onLongClick = onLong)) {
         Box(contentAlignment = Alignment.Center) { content() }
     }

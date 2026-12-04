@@ -269,12 +269,12 @@ private fun Hero(y: YearReview) {
                 Stat(if (y.saved >= 0) "Saved" else "Overspent", d.money(kotlin.math.abs(y.saved)), Modifier.weight(1f))
             }
             y.savingsRate?.let { rate ->
-                Text(if (rate >= 0) "You kept $rate% of what you earned." else "You spent ${-rate}% more than you earned.",
+                Text(if (rate >= 0) "You kept ${d.percent(rate / 100.0)} of what you earned." else "You spent ${d.percent(-rate / 100.0)} more than you earned.",
                     style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             }
             if (y.previous.expense > 0) {
                 val pct = ((y.totals.expense - y.previous.expense) * 100 / y.previous.expense).toInt()
-                Text("Spending ${if (pct >= 0) "up" else "down"} ${kotlin.math.abs(pct)}% on the same part of FY ${y.fy.previous().label}.",
+                Text("Spending ${if (pct >= 0) "up" else "down"} ${d.percent(kotlin.math.abs(pct) / 100.0)} on the same part of FY ${y.fy.previous().label}.",
                     style = MaterialTheme.typography.bodyMedium)
             }
         }

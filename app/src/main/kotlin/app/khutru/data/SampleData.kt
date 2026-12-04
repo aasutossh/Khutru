@@ -42,6 +42,8 @@ class SampleData(private val c: AppContainer) {
                 accountHint = hint, locked = locked, creditLimit = limit, statementDay = statementDay, dueDay = dueDay, notes = NOTE,
                 createdAt = 0, updatedAt = 0, createdBy = user, updatedBy = user)
         val start = today.minusDays(120)
+        // The phone's own "Me" (made at startup), so there is never a second one.
+        val me = c.people.ensureMe()
 
         db.withTransaction {
             c.accounts.save(acc(CASH, "Cash", AccountSubtype.CASH, rs(6_000)))
@@ -51,7 +53,6 @@ class SampleData(private val c: AppContainer) {
                 hint = "4321", limit = rs(100_000), statementDay = 25, dueDay = 10))
             c.accounts.save(acc(SSF, "SSF", AccountSubtype.RETIREMENT_FUND, rs(120_000), locked = true))
 
-            db.people().upsert(PersonEntity(ME, user, "Me", 0, user, 0, 0, user, user))
             db.people().upsert(PersonEntity(SPOUSE, user, "Sita", 1, null, 0, 0, user, user))
 
             suspend fun spend(d: LocalDate, account: String, amount: Long, title: String, category: String?, by: String? = null, h: Int = 12) =
@@ -67,7 +68,7 @@ class SampleData(private val c: AppContainer) {
             var d = start
             while (!d.isAfter(today)) {
                 val bs = d.toBsDate()
-                val who = if (r.nextInt(3) == 0) SPOUSE else ME
+                val who = if (r.nextInt(3) == 0) SPOUSE else me
                 if (bs.day == 1) {
                     // Recorded the way the Salary screen records it, so tax and "salary received?" pick it up.
                     val ref = c.salary.refFor(d)
@@ -86,17 +87,17 @@ class SampleData(private val c: AppContainer) {
                 if (r.nextInt(7) < 2) spend(d, if (r.nextBoolean()) BANK else CARD, rs(700 + r.nextInt(2_400)),
                     listOf("Bhatbhateni", "Big Mart", "Salesberry").random(r), "Groceries", who, 18)
                 if (r.nextInt(7) < 3) spend(d, CASH, rs(150 + r.nextInt(250)), listOf("Momo", "Chowmein", "Samosa & tea").random(r), "Snacks & Momo", who, 16)
-                if (r.nextInt(7) < 4) spend(d, CASH, rs(40 + r.nextInt(100)), "Tea", "Cafe & Tea", ME, 10)
+                if (r.nextInt(7) < 4) spend(d, CASH, rs(40 + r.nextInt(100)), "Tea", "Cafe & Tea", me, 10)
                 if (r.nextInt(7) < 2) spend(d, CASH, rs(300 + r.nextInt(700)), "Vegetables", "Vegetables & Fruits", SPOUSE, 8)
-                if (r.nextInt(14) == 0) spend(d, BANK, rs(1_500 + r.nextInt(1_200)), "Fuel", "Fuel", ME, 9)
+                if (r.nextInt(14) == 0) spend(d, BANK, rs(1_500 + r.nextInt(1_200)), "Fuel", "Fuel", me, 9)
                 if (r.nextInt(10) == 0) spend(d, WALLET, rs(200 + r.nextInt(400)), "Pathao", "Taxi & Ride app", who, 19)
                 if (r.nextInt(20) == 0) spend(d, CARD, rs(1_500 + r.nextInt(8_000)), "Daraz order", "Household items", who, 21)
-                if (r.nextInt(25) == 0) spend(d, BANK, rs(2_000 + r.nextInt(4_000)), "Restaurant dinner", "Restaurant", ME, 20)
+                if (r.nextInt(25) == 0) spend(d, BANK, rs(2_000 + r.nextInt(4_000)), "Restaurant dinner", "Restaurant", me, 20)
                 if (r.nextInt(30) == 0) spend(d, CASH, rs(300 + r.nextInt(1_500)), "Pharmacy", "Medicine", who, 17)
                 // Dashain and Tihar (Ashwin end – Kartik).
                 if (bs.month == 6 && bs.day in 24..26 || bs.month == 7 && bs.day in 1..3) {
                     spend(d, BANK, rs(4_000 + r.nextInt(8_000)), "Dashain shopping", "Dashain", who)
-                    if (bs.day == 1) spend(d, CASH, rs(15_000), "Tika dakshina", "Tika & Dakshina", ME)
+                    if (bs.day == 1) spend(d, CASH, rs(15_000), "Tika dakshina", "Tika & Dakshina", me)
                 }
                 if (bs.month == 7 && bs.day in 18..20) spend(d, CASH, rs(2_000 + r.nextInt(3_000)), "Tihar", "Tihar", who)
                 d = d.plusDays(1)
@@ -149,6 +150,7 @@ class SampleData(private val c: AppContainer) {
      */
     suspend fun loadStress(count: Int = 50_000, years: Int = 5, today: LocalDate = LocalDate.now(zone)) {
         if (!present()) load(today)
+        val me = c.people.ensureMe()
         val cats = db.categories().all()
         val leaves = cats.filter { c -> c.type == app.khutru.data.db.CategoryType.EXPENSE && cats.none { it.parentId == c.id } }.map { it.id }
         val income = cats.filter { it.type == app.khutru.data.db.CategoryType.INCOME }.map { it.id }
@@ -169,7 +171,7 @@ class SampleData(private val c: AppContainer) {
                 val account = listOf(CASH, BANK, WALLET, CARD)[rnd.nextInt(4)].let { if (isIncome) BANK else it }
                 txns += app.khutru.data.db.TxnEntity(id, if (isIncome) TxnType.INCOME else TxnType.EXPENSE, account, amount = amount, date = at,
                     title = if (isIncome) "Freelance" else titles[rnd.nextInt(titles.size)], sourceRef = "stress:$i",
-                    spentBy = if (!isIncome && rnd.nextBoolean()) ME else null,
+                    spentBy = if (!isIncome && rnd.nextBoolean()) me else null,
                     createdAt = at, updatedAt = at, createdBy = user, updatedBy = user, dirty = false)
                 lines += app.khutru.data.db.TxnLineEntity("$id-l", id, if (isIncome) income.randomOrNull(kotlin.random.Random(i)) else leaves[rnd.nextInt(leaves.size)],
                     amount, createdAt = at, updatedAt = at, createdBy = user, updatedBy = user, dirty = false)
@@ -196,7 +198,7 @@ class SampleData(private val c: AppContainer) {
         const val REF = "sample:"
         const val CASH = "sample-cash"; const val BANK = "sample-bank"; const val WALLET = "sample-esewa"
         const val CARD = "sample-card"; const val SSF = "sample-ssf"
-        const val ME = "sample-me"; const val SPOUSE = "sample-sita"
+        const val SPOUSE = "sample-sita"
         const val RENT = "sample-rent"; const val INTERNET = "sample-internet"; const val NETFLIX = "sample-netflix"; const val SPOTIFY = "sample-spotify"
         const val LOAN = "sample-loan"; const val BUDGET_FOOD = "sample-budget-food"; const val BUDGET_TRANSPORT = "sample-budget-transport"
     }

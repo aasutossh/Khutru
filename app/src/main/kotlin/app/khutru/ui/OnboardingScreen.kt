@@ -26,6 +26,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -138,12 +140,12 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                         Text("Switch off what your household doesn't use; it disappears from the app. Change it any time in More → Features.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Feature.entries.forEach { f ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.toggleable(value = features[f], role = Role.Switch, onValueChange = { on -> scope.launch { c.settings.setFeature(f, on) } }), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(f.title)
                                     Text(f.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Switch(features[f], { on -> scope.launch { c.settings.setFeature(f, on) } })
+                                Switch(features[f], null)
                             }
                         }
                     }

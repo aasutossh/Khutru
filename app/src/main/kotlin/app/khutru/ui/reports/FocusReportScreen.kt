@@ -161,7 +161,7 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, vm: 
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (r.kind == "person") "${r.title} spent" else "Spent on ${r.title}", style = MaterialTheme.typography.labelLarge)
                         Text(d.money(r.total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text("${(r.share * 100).toInt()}% of all spending · about ${d.money(r.averageMonth / 100 * 100)} a month", style = MaterialTheme.typography.bodyMedium)
+                        Text("${d.percent(r.share)} of all spending · about ${d.money(r.averageMonth / 100 * 100)} a month", style = MaterialTheme.typography.bodyMedium)
                         Text(d.date(r.range.start) + " – " + d.date(r.range.endInclusive), style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -179,7 +179,7 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, vm: 
                     val total = r.people.sumOf { it.second }.coerceAtLeast(1)
                     r.people.forEachIndexed { i, (name, amount) ->
                         Column(Modifier.padding(vertical = 3.dp)) {
-                            Row { Text(name, Modifier.weight(1f)); Text(d.money(amount) + "  " + (amount * 100 / total) + "%") }
+                            Row { Text(name, Modifier.weight(1f)); Text(d.money(amount) + "  " + d.percent(amount.toDouble() / total)) }
                             ShareBar(amount.toFloat() / total, ChartPalette[i % ChartPalette.size])
                         }
                     }

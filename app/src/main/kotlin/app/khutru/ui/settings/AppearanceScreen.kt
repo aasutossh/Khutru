@@ -1,5 +1,11 @@
 package app.khutru.ui.settings
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,19 +95,21 @@ fun AppearanceScreen(onBack: () -> Unit) {
                 }
             }
             ListItem(
+                modifier = Modifier.toggleable(value = a.amoledBlack, role = Role.Switch, onValueChange = { v -> scope.launch { settings.setAmoledBlack(v) } }),
                 headlineContent = { Text("Pure black dark mode") },
                 supportingContent = { Text("Saves battery on AMOLED screens") },
-                trailingContent = { Switch(a.amoledBlack, { v -> scope.launch { settings.setAmoledBlack(v) } }) },
+                trailingContent = { Switch(a.amoledBlack, null) },
             )
 
             SectionHeader("Colours")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ListItem(
+                modifier = Modifier.toggleable(value = a.paletteSource == PaletteSource.DYNAMIC, role = Role.Switch, onValueChange = { v ->
+                    scope.launch { settings.setPaletteSource(if (v) PaletteSource.DYNAMIC else PaletteSource.SEED) }
+                }),
                 headlineContent = { Text("Match wallpaper") },
                 supportingContent = { Text("Use Material You colours from your wallpaper") },
                 trailingContent = {
-                    Switch(a.paletteSource == PaletteSource.DYNAMIC, { v ->
-                        scope.launch { settings.setPaletteSource(if (v) PaletteSource.DYNAMIC else PaletteSource.SEED) }
-                    })
+                    Switch(a.paletteSource == PaletteSource.DYNAMIC, null)
                 },
             )
             FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -135,19 +143,22 @@ fun AppearanceScreen(onBack: () -> Unit) {
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             ListItem(
+                modifier = Modifier.toggleable(value = disp.nepaliLanguage, role = Role.Switch, onValueChange = { v -> scope.launch { settings.setNepaliLanguage(v) } }),
                 headlineContent = { Text("Nepali month names") },
                 supportingContent = { Text("साउन instead of Shrawan") },
-                trailingContent = { Switch(disp.nepaliLanguage, { v -> scope.launch { settings.setNepaliLanguage(v) } }) },
+                trailingContent = { Switch(disp.nepaliLanguage, null) },
             )
             ListItem(
+                modifier = Modifier.toggleable(value = disp.devanagariDigits, role = Role.Switch, onValueChange = { v -> scope.launch { settings.setDevanagariDigits(v) } }),
                 headlineContent = { Text("Devanagari digits") },
                 supportingContent = { Text("रु. १,२३,४५६ instead of Rs. 1,23,456") },
-                trailingContent = { Switch(disp.devanagariDigits, { v -> scope.launch { settings.setDevanagariDigits(v) } }) },
+                trailingContent = { Switch(disp.devanagariDigits, null) },
             )
             ListItem(
+                modifier = Modifier.toggleable(value = disp.privacyMode, role = Role.Switch, onValueChange = { v -> scope.launch { settings.setPrivacyMode(v) } }),
                 headlineContent = { Text("Privacy mode") },
                 supportingContent = { Text("Hide amounts on screen") },
-                trailingContent = { Switch(disp.privacyMode, { v -> scope.launch { settings.setPrivacyMode(v) } }) },
+                trailingContent = { Switch(disp.privacyMode, null) },
             )
             Spacer(Modifier.height(32.dp))
         }
@@ -165,7 +176,8 @@ private fun Swatch(color: Color, name: String, selected: Boolean, label: String?
         Box(
             Modifier.size(48.dp).clip(CircleShape).background(color)
                 .border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                .clickable(onClick = onClick),
+                .semantics { contentDescription = name }
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
             contentAlignment = androidx.compose.ui.Alignment.Center,
         ) {
             if (selected) Icon(Icons.Filled.Check, null, tint = Color.White)
