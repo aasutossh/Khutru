@@ -243,18 +243,27 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
                     Button(onClick = onDone) { Text("Done") }
                 }
             }
+            // The same checklist as "Adding an entry": ticked cards show on Home in this order (drag ⠿ to change it),
+            // unticked ones are listed below to tick.
             item(key = "greeting") {
-                Box(Modifier.padding(horizontal = 16.dp)) { KToggleRow("Greeting", local.greeting, { set(local.toggleGreeting()) }) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Checkbox) { set(local.toggleGreeting()) }.heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(local.greeting, { set(local.toggleGreeting()) })
+                    Text("Greeting at the top", style = MaterialTheme.typography.bodyLarge)
+                }
             }
             val on = local.shown(features)
-            item(key = "on-label") { KSectionLabel("On your home") }
+            item(key = "on-label") { KSectionLabel("Cards, in order") }
             items(on, key = { "on-" + it.name }) { w ->
                 ReorderableItem(reorder, key = "on-" + w.name) { dragging ->
                     val i = on.indexOf(w)
-                    Surface(shadowElevation = if (dragging) 8.dp else 0.dp, color = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh
-                        else MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), shape = MaterialTheme.shapes.medium,
+                        shadowElevation = if (dragging) 8.dp else 0.dp,
+                        color = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest) {
                         Row(with(this@ReorderableItem) { Modifier.longPressDraggableHandle() }.fillMaxWidth().heightIn(min = 60.dp)
-                            .padding(start = 4.dp, end = 8.dp)
+                            .clickable(role = androidx.compose.ui.semantics.Role.Checkbox) { set(local.toggle(w)) }
                             .semantics {
                                 // TalkBack cannot drag: offer the same moves as actions.
                                 customActions = listOfNotNull(
@@ -263,37 +272,32 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
                                 )
                             },
                             verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = {}, modifier = with(this@ReorderableItem) { Modifier.draggableHandle() }) {
-                                Icon(Icons.Filled.DragIndicator, "Drag to reorder ${w.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            androidx.compose.material3.Checkbox(true, { set(local.toggle(w)) })
                             Column(Modifier.weight(1f)) {
                                 Text(w.title, style = MaterialTheme.typography.bodyLarge)
                                 Text(w.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { set(local.toggle(w)) }) {
-                                Icon(Icons.Filled.RemoveCircleOutline, "Remove ${w.title}", tint = MaterialTheme.colorScheme.error)
+                            IconButton(onClick = {}, modifier = with(this@ReorderableItem) { Modifier.draggableHandle() }) {
+                                Icon(Icons.Filled.DragIndicator, "Drag to reorder ${w.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
             }
-            val more = local.addable(features)
-            if (more.isNotEmpty()) {
-                item(key = "more-label") { KSectionLabel("More widgets you can add") }
-                items(more, key = { "off-" + it.name }) { w ->
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(w.title, style = MaterialTheme.typography.bodyLarge)
-                            Text(w.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        FilledTonalButton(onClick = { set(local.toggle(w)) }) {
-                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Text("Add")
-                        }
+            items(local.addable(features), key = { "off-" + it.name }) { w ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.6f))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Checkbox) { set(local.toggle(w)) }.heightIn(min = 60.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(false, { set(local.toggle(w)) })
+                    Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(w.title, style = MaterialTheme.typography.bodyLarge)
+                        Text(w.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-            item(key = "reset") {
-                TextButton(onClick = { set(HomeLayout.DEFAULT) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { Text("Reset to the default layout") }
+            if (local != HomeLayout.DEFAULT) item(key = "reset") {
+                TextButton(onClick = { set(HomeLayout.DEFAULT) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { Text("Back to the standard layout") }
             }
         }
     }
