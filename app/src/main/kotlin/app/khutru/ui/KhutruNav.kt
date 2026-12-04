@@ -41,6 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.imePadding
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
@@ -346,6 +349,22 @@ fun KhutruNav(
                 }
             }
         }
+        // "Saved", "Deleted · Undo" and other short notices, above the bar on tabs and at the bottom elsewhere.
+        val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+        val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        val appScope = remember { (appContext as app.khutru.KhutruApp).container.appScope }
+        LaunchedEffect(Unit) {
+            app.khutru.ui.components.Notices.events.collect { n ->
+                snackbar.currentSnackbarData?.dismiss()
+                launch {
+                    val r = snackbar.showSnackbar(n.text, n.actionLabel, withDismissAction = false,
+                        duration = androidx.compose.material3.SnackbarDuration.Short)
+                    if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) n.action?.let { a -> appScope.launch { a() } }
+                }
+            }
+        }
+        androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding()
+            .padding(bottom = inner.calculateBottomPadding() + (if (onTab) NavBarHeight + 80.dp else 8.dp), start = 8.dp, end = 8.dp))
         AnimatedVisibility(
             visible = route == Routes.HOME || route == Routes.ACTIVITY,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = inner.calculateBottomPadding() + NavBarHeight + 4.dp),

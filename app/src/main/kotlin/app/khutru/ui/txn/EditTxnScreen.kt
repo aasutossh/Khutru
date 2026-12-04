@@ -156,7 +156,6 @@ fun EditTxnScreen(
     var pickCategoryFor by remember { mutableStateOf<String?>(null) } // "main" or split line id
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
     val features = app.khutru.settings.LocalFeatures.current
     val quick by vm.quickEntries.collectAsStateWithLifecycle()
     val quickSaved by vm.quickSaved.collectAsStateWithLifecycle()
@@ -219,7 +218,8 @@ fun EditTxnScreen(
         onBack = onDone,
         actions = {
             if (!s.isNew) IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.History, "History") }
-            if (!s.isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
+            // Deletes at once; "Deleted · Undo" shows after (and the trash keeps it for 30 days).
+            if (!s.isNew) IconButton(onClick = { vm.delete() }) { Icon(Icons.Filled.Delete, "Delete") }
             if (s.loanMode == null && s.type != TxnType.ADJUSTMENT && features[app.khutru.settings.Feature.QUICK]) IconButton(onClick = { namingQuick = true }) {
                 Icon(Icons.Filled.BookmarkAdd, "Save as quick entry")
             }
@@ -575,8 +575,6 @@ fun EditTxnScreen(
             onDone()
         })
     }
-    if (confirmDelete) KConfirmSheet("Delete this entry?", "Delete", onConfirm = { confirmDelete = false; vm.delete() },
-        onDismiss = { confirmDelete = false }, body = "It moves to the trash; you can restore it for 30 days.")
 }
 
 @Composable

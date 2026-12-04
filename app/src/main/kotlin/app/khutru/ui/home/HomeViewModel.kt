@@ -265,8 +265,14 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     fun post(id: String) = viewModelScope.launch { c.txns.post(id) }
     fun skip(id: String) = viewModelScope.launch { c.txns.skip(id) }
-    fun addAgain(id: String) = viewModelScope.launch { c.txns.duplicate(id) }
-    fun delete(id: String) = viewModelScope.launch { c.txns.delete(id) }
+    fun addAgain(id: String) = viewModelScope.launch {
+        c.txns.duplicate(id)?.let { copy -> app.khutru.ui.components.Notices.undoable("Added again") { c.txns.delete(copy) } }
+    }
+    fun delete(id: String) = viewModelScope.launch {
+        val chargeId = c.txns.chargeFor(id)?.txn?.id
+        c.txns.delete(id); c.txns.saveCharge(id, null, "")
+        app.khutru.ui.components.Notices.undoable("Deleted") { c.txns.restore(id); chargeId?.let { c.txns.restore(it) } }
+    }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { HomeViewModel(container()) } }

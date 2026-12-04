@@ -497,6 +497,12 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             if (inboxId != null && s.isNew) c.capture.markPosted(inboxId, s.id)
             pendingReceipts.value.forEach { c.receipts.attach(s.id, it) }
             pendingReceipts.value = emptyList()
+            // A new hand-made entry can be taken back at once (not one from a bank SMS: that would leave the message
+            // marked as added).
+            if (s.isNew && inboxId == null) {
+                val id = s.id
+                app.khutru.ui.components.Notices.undoable("Saved") { c.txns.saveCharge(id, null, ""); c.txns.delete(id) }
+            }
             _ui.update { it.copy(saved = true) }
         } catch (e: TxnValidationException) {
             fail(e.message ?: "Cannot save")
@@ -535,8 +541,14 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         }
     }
 
+    /** Deletes the entry (and its bank charge) at once, with Undo; nothing is asked first. */
     fun delete() = viewModelScope.launch {
-        if (!_ui.value.isNew) { c.txns.delete(_ui.value.id); c.txns.saveCharge(_ui.value.id, null, "") }
+        if (!_ui.value.isNew) {
+            val id = _ui.value.id
+            val chargeId = c.txns.chargeFor(id)?.txn?.id
+            c.txns.delete(id); c.txns.saveCharge(id, null, "")
+            app.khutru.ui.components.Notices.undoable("Deleted") { c.txns.restore(id); chargeId?.let { c.txns.restore(it) } }
+        }
         _ui.update { it.copy(saved = true) }
     }
 

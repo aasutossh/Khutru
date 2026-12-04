@@ -650,8 +650,6 @@ private fun RecentWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String
             KCardTitle("Recent", if (state.recent.isEmpty()) "No entries yet" else null,
                 action = { TextButton(onClick = onSeeAll) { Text("See all") } })
         }
-        val context = androidx.compose.ui.platform.LocalContext.current
-        var deleting by remember { mutableStateOf<TxnWithLines?>(null) }
         state.recent.take(5).forEach { t ->
             // Long-press: add it again now (tea, bus fare, the same top-up), or delete it — as in Cashew and YNAB.
             var menu by remember { mutableStateOf(false) }
@@ -661,19 +659,12 @@ private fun RecentWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String
                 androidx.compose.material3.DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(72.dp, 0.dp)) {
                     androidx.compose.material3.DropdownMenuItem(text = { Text("Add again") },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
-                        onClick = {
-                            menu = false; vm.addAgain(t.txn.id)
-                            android.widget.Toast.makeText(context, "Added again", android.widget.Toast.LENGTH_SHORT).show()
-                        })
+                        onClick = { menu = false; vm.addAgain(t.txn.id) })
                     androidx.compose.material3.DropdownMenuItem(text = { Text("Delete") },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                        onClick = { menu = false; deleting = t })
+                        onClick = { menu = false; vm.delete(t.txn.id) })
                 }
             }
-        }
-        deleting?.let { t ->
-            app.khutru.ui.components.KConfirmSheet(title = "Delete \"${t.txn.title.ifBlank { "this entry" }}\"?", confirmLabel = "Delete",
-                onConfirm = { vm.delete(t.txn.id); deleting = null }, onDismiss = { deleting = null })
         }
     }
 }
