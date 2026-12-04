@@ -114,6 +114,8 @@ fun HomeScreen(
     onAddEntry: () -> Unit = {},
     onOpenTag: (String) -> Unit = {},
     onOpenBills: () -> Unit = {},
+    /** Opens the Entries list for a ready route (Routes.entries). */
+    onOpenEntries: (String) -> Unit = {},
     vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -167,11 +169,11 @@ fun HomeScreen(
                         HomeWidget.REVIEW -> ReviewWidget(vm, onOpenInbox, edit)
                         HomeWidget.PAYDAY -> PaydayWidget(vm, onOpenSalary, edit)
                         HomeWidget.FLOW -> FlowWidget(vm, state, onOpenReports, edit)
-                        HomeWidget.CATEGORIES -> CategoriesWidget(vm, onOpenFocus, edit)
+                        HomeWidget.CATEGORIES -> CategoriesWidget(vm, onOpenFocus, onOpenEntries, edit)
                         HomeWidget.ACCOUNTS -> AccountsWidget(state, onOpenAccount, onAddAccount, edit)
                         HomeWidget.BUDGETS -> BudgetsWidget(vm, onOpenBudgets, onOpenBudget, edit)
                         HomeWidget.UPCOMING -> UpcomingWidget(vm, state, onOpenTxn, onOpenBills, edit)
-                        HomeWidget.PEOPLE -> PeopleWidget(vm, onOpenFocus, edit)
+                        HomeWidget.PEOPLE -> PeopleWidget(vm, onOpenFocus, onOpenEntries, edit)
                         HomeWidget.RECENT -> RecentWidget(state, onOpenTxn, onSeeAllActivity, edit)
                         HomeWidget.TAG -> TagWidget(vm, onOpenTag, edit)
                         HomeWidget.TREND -> if (state.trend.isNotEmpty()) Box(Modifier.combinedClickable(onClick = onOpenReports, onLongClick = edit)) {
@@ -413,7 +415,7 @@ private fun MiniStat(label: String, value: String, color: Color, note: String?, 
 }
 
 @Composable
-private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Unit, edit: () -> Unit) {
+private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Unit, onOpenEntries: (String) -> Unit, edit: () -> Unit) {
     val s by vm.spend.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val rows = s?.byCategory?.filter { it.amount > 0 }.orEmpty()
@@ -425,7 +427,9 @@ private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) ->
         val total = rows.sumOf { it.amount }.coerceAtLeast(1)
         rows.take(4).forEachIndexed { i, r ->
             if (i > 0) KDivider()
-            Row(Modifier.fillMaxWidth().clickable(enabled = r.id != null) { r.id?.let { onOpenFocus("category", it) } }.heightIn(min = 44.dp),
+            // A category opens its report; "Uncategorised" opens this month's entries with no category, to sort them out.
+            Row(Modifier.fillMaxWidth().clickable { r.id?.let { onOpenFocus("category", it) } ?: s?.let { onOpenEntries(monthEntries(it, r.name, cat = "-")) } }
+                .heightIn(min = 44.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(slices[i].color))
                 Spacer(Modifier.width(10.dp))
@@ -542,8 +546,16 @@ private fun UpcomingWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (Stri
     }
 }
 
+/** Route to this month's expenses on Home's Entries drill-down (optionally for nobody set: person = NOT_SET, or no category: cat = "-"). */
+private fun monthEntries(s: SpendSummary, title: String, person: String? = null, cat: String? = null): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val from = s.monthStart.atStartOfDay(zone).toInstant().toEpochMilli()
+    val to = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+    return app.khutru.ui.Routes.entries(title, from = from, to = to, type = "EXPENSE", person = person, cat = cat)
+}
+
 @Composable
-private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Unit, edit: () -> Unit) {
+private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Unit, onOpenEntries: (String) -> Unit, edit: () -> Unit) {
     val s by vm.spend.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val rows = s?.byPerson?.filter { it.amount > 0 }.orEmpty()
@@ -561,7 +573,9 @@ private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Uni
             }
         }
         rows.forEachIndexed { i, r ->
-            Row(Modifier.fillMaxWidth().clickable(enabled = r.id != null) { r.id?.let { onOpenFocus("person", it) } }.heightIn(min = 40.dp),
+            // A person opens their report; "Not set" opens this month's expenses nobody is set for, to assign them.
+            Row(Modifier.fillMaxWidth().clickable { r.id?.let { onOpenFocus("person", it) } ?: s?.let { onOpenEntries(monthEntries(it, "Spent by: not set", person = app.khutru.ui.txn.NOT_SET)) } }
+                .heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(ChartPalette[i % ChartPalette.size]))
                 Spacer(Modifier.width(10.dp))

@@ -223,6 +223,7 @@ fun KhutruNav(
                     onAddEntry = { nav.navigate(Routes.editTxn()) },
                     onOpenTag = { nav.navigate(Routes.tag(it)) },
                     onOpenBills = { nav.navigate(Routes.RECURRING) },
+                    onOpenEntries = { nav.navigate(it) },
                 )
             }
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }
