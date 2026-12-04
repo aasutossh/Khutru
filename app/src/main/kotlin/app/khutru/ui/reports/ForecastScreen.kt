@@ -14,32 +14,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
@@ -64,6 +51,12 @@ import app.khutru.core.report.ForecastSource
 import app.khutru.data.db.AccountEntity
 import app.khutru.data.db.AccountKind
 import app.khutru.data.db.TxnType
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KChoiceChips
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KSectionLabel
+import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.container
@@ -177,90 +170,88 @@ class ForecastViewModel(c: AppContainer) : ViewModel() {
 /** Forecasts are estimates: whole rupees read better than paisa. */
 private fun Long.rupees(): Long = Math.round(this / 100.0) * 100
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: ForecastViewModel = viewModel(factory = ForecastViewModel.Factory)) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val ccy = d.currency(ui.currency)
     fun m(x: Long) = d.money(x.rupees(), ccy)
-    Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Cash-flow forecast") })
-    }) { inner ->
-        val r = ui.result ?: return@Scaffold
+    val r = ui.result
+    KPage(
+        title = "Cash-flow forecast",
+        subtitle = "How much cash, bank and wallet money you'll have",
+        onBack = onBack,
+    ) {
+        if (r == null) return@KPage
         val neg = r.firstNegative
-        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(30, 60, 90).forEach { h -> FilterChip(ui.horizon == h, { vm.horizon.value = h }, label = { Text("$h days") }) }
-                    FilterChip(ui.includeLoans, { vm.includeLoans.value = !ui.includeLoans }, label = { Text("Loan EMIs") })
+        item(key = "summary") {
+            KCard {
+                Text("Expected on ${d.date(r.days.last().date)}", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(m(r.end), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                    color = if (r.end < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                Row(Modifier.fillMaxWidth()) {
+                    Stat("Now", m(r.start), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                    Stat("Coming in", (if (r.totalIn > 0) "+" else "") + m(r.totalIn), MoneyColors.income(), Modifier.weight(1f))
+                    Stat("Going out", (if (r.totalOut > 0) "−" else "") + m(r.totalOut), MoneyColors.expense(), Modifier.weight(1f))
+                }
+                BalanceLine(r, Modifier.fillMaxWidth().height(120.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    Text(d.shortDate(r.days.first().date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    Text(d.shortDate(r.days.last().date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val (bg, fg) = if (neg != null) MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                    else MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+                Row(Modifier.fillMaxWidth().background(bg, RoundedCornerShape(12.dp)).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (neg != null) Icons.Filled.Warning else Icons.Filled.CheckCircle, null, tint = fg)
+                    Text(
+                        if (neg != null) "Runs short on ${d.date(neg.date)}. Lowest point ${m(r.lowest.balance)} on ${d.date(r.lowest.date)}."
+                        else "Never goes below ${m(r.lowest.balance)} (on ${d.date(r.lowest.date)}).",
+                        color = fg, style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
-            item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Column {
-                            Text("Expected on ${d.date(r.days.last().date)}", style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(m(r.end), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
-                                color = if (r.end < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                        }
-                        Row(Modifier.fillMaxWidth()) {
-                            Stat("Now", m(r.start), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                            Stat("Coming in", (if (r.totalIn > 0) "+" else "") + m(r.totalIn), MoneyColors.income(), Modifier.weight(1f))
-                            Stat("Going out", (if (r.totalOut > 0) "−" else "") + m(r.totalOut), MoneyColors.expense(), Modifier.weight(1f))
-                        }
-                        BalanceLine(r, Modifier.fillMaxWidth().height(120.dp))
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(d.shortDate(r.days.first().date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.weight(1f))
-                            Text(d.shortDate(r.days.last().date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        val (bg, fg) = if (neg != null) MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-                            else MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-                        Row(Modifier.fillMaxWidth().background(bg, RoundedCornerShape(12.dp)).padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Icon(if (neg != null) Icons.Filled.Warning else Icons.Filled.CheckCircle, null, tint = fg)
-                            Text(
-                                if (neg != null) "Runs short on ${d.date(neg.date)}. Lowest point ${m(r.lowest.balance)} on ${d.date(r.lowest.date)}."
-                                else "Never goes below ${m(r.lowest.balance)} (on ${d.date(r.lowest.date)}).",
-                                color = fg, style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                }
-            }
-            item {
-                Text("Counts ${ui.liquidCount} cash, bank and wallet accounts in ${ui.currency}. Locked savings are left out; " +
-                    "card bills count the full balance on the due day." + (if (!ui.salarySet) " Payday isn't counted: set up Salary with a bank account." else ""),
+        }
+        item(key = "options") {
+            KCard {
+                Text("Look ahead", style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(30 to "30 days", 60 to "60 days", 90 to "90 days"), ui.horizon, { h -> vm.horizon.value = h })
+                KToggleRow("Count loan EMIs", ui.includeLoans, { vm.includeLoans.value = it })
+                Text("Counts ${ui.liquidCount} cash, bank and wallet accounts in ${ui.currency}; locked savings are left out." +
+                    (if (!ui.salarySet) " Payday isn't counted: set up Salary with a bank account." else ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (r.timeline.isEmpty()) item {
-                Text("Nothing scheduled. Add recurring payments, loans, salary or card due days to see what is coming.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item(key = "coming-h") { KSectionLabel("Coming up") }
+        if (r.timeline.isEmpty()) item(key = "empty") {
+            KCard {
+                Text("Nothing scheduled", style = MaterialTheme.typography.titleMedium)
+                Text("Add bills & subscriptions, loans, salary or card due days, and they show here day by day.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            r.timeline.groupBy { it.first.date }.forEach { (date, evs) ->
-                item(key = date.toString()) {
+        }
+        r.timeline.groupBy { it.first.date }.forEach { (date, evs) ->
+            item(key = date.toString()) {
+                KCard {
                     val after = evs.last().second
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
-                        Text(if (date == r.days.first().date) "Today · " + d.date(date) else d.date(date), style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text("Balance " + m(after), style = MaterialTheme.typography.labelMedium,
+                    KCardTitle(if (date == r.days.first().date) "Today · " + d.date(date) else d.date(date), action = {
+                        Text("Then " + m(after), style = MaterialTheme.typography.labelMedium,
                             color = if (after < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                items(evs.size, key = { "$date-$it" }) { i ->
-                    val e = evs[i].first
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Icon(when (e.source) {
-                            ForecastSource.DUE -> Icons.Filled.Schedule; ForecastSource.RECURRING -> Icons.Filled.EventRepeat
-                            ForecastSource.LOAN -> Icons.Filled.Handshake; ForecastSource.CARD_BILL -> Icons.Filled.CreditCard
-                            ForecastSource.SALARY -> Icons.Filled.Work
-                        }, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(12.dp))
-                        Text(e.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text((if (e.amount < 0) "−" else "+") + m(kotlin.math.abs(e.amount)),
-                            color = if (e.amount < 0) MoneyColors.expense() else MoneyColors.income(), fontWeight = FontWeight.Medium)
+                    })
+                    evs.forEach { (e, _) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(when (e.source) {
+                                ForecastSource.DUE -> Icons.Filled.Schedule; ForecastSource.RECURRING -> Icons.Filled.EventRepeat
+                                ForecastSource.LOAN -> Icons.Filled.Handshake; ForecastSource.CARD_BILL -> Icons.Filled.CreditCard
+                                ForecastSource.SALARY -> Icons.Filled.Work
+                            }, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(12.dp))
+                            Text(e.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text((if (e.amount < 0) "−" else "+") + m(kotlin.math.abs(e.amount)),
+                                color = if (e.amount < 0) MoneyColors.expense() else MoneyColors.income(), fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }

@@ -3,40 +3,41 @@ package app.khutru.ui.accounts
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FactCheck
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -56,6 +57,10 @@ import app.khutru.data.db.AccountKind
 import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.TxnType
 import app.khutru.data.db.TxnWithLines
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.container
@@ -164,7 +169,6 @@ class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHand
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountDetailScreen(
     onBack: () -> Unit, onEdit: (String) -> Unit, onOpenTxn: (String) -> Unit,
@@ -177,74 +181,88 @@ fun AccountDetailScreen(
     val a = s.account ?: return
     val ccy = d.currency(a.currency)
     var correcting by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val isCard = a.kind == AccountKind.CREDIT_CARD
 
-    Scaffold(topBar = {
-        TopAppBar(
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            title = { Text(a.name) },
-            actions = {
-                IconButton(onClick = { onReconcile(a.id) }) { Icon(Icons.Filled.FactCheck, "Check against bank") }
-                IconButton(onClick = { correcting = true }) { Icon(Icons.Filled.Tune, "Correct balance") }
-                IconButton(onClick = { onEdit(a.id) }) { Icon(Icons.Filled.Edit, "Edit account") }
-            },
-        )
-    }) { inner ->
-        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(bottom = 96.dp)) {
-            item {
-                Card(Modifier.fillMaxWidth().padding(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (a.kind == AccountKind.CREDIT_CARD) "Owed" else "Balance", style = MaterialTheme.typography.labelLarge)
-                        val shown = if (a.kind == AccountKind.CREDIT_CARD) -s.balance else s.balance
-                        Text(d.money(shown, ccy), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                        if (a.kind == AccountKind.CREDIT_CARD && a.creditLimit != null) {
-                            Text("Available " + d.money(a.creditLimit + s.balance, ccy) + " of " + d.money(a.creditLimit, ccy),
-                                style = MaterialTheme.typography.bodyMedium)
-                        }
-                        a.institution?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                        Text(a.reconciledAt?.let { "Checked against bank " + d.date(it) } ?: "Not checked against the bank yet",
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
-                        androidx.compose.material3.AssistChip(onClick = { onReconcile(a.id) }, label = { Text("Check against bank") },
-                            leadingIcon = { Icon(Icons.Filled.FactCheck, null) })
-                    }
+    KPage(
+        title = a.name,
+        subtitle = a.institution,
+        onBack = onBack,
+        actions = {
+            IconButton(onClick = { onEdit(a.id) }) { Icon(Icons.Filled.Edit, "Edit account") }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text("Check against bank") }, leadingIcon = { Icon(Icons.Filled.FactCheck, null) },
+                        onClick = { menu = false; onReconcile(a.id) })
+                    DropdownMenuItem(text = { Text("Correct balance") }, leadingIcon = { Icon(Icons.Filled.Tune, null) },
+                        onClick = { menu = false; correcting = true })
                 }
             }
-            if (s.trend.isNotEmpty()) item {
-                app.khutru.ui.reports.CashFlowTrendCard(s.trend, ccy, Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp))
-            }
-            s.card?.let { cc ->
-                item {
-                    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val today = LocalDate.now()
-                            val days = java.time.temporal.ChronoUnit.DAYS.between(today, cc.dueDate)
-                            if (cc.leftToPay > 0) {
-                                Text("Bill due " + d.date(cc.dueDate) + (if (days >= 0) " · $days days left" else " · overdue"),
-                                    fontWeight = FontWeight.SemiBold, color = if (days < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
-                                Text("Statement of ${d.date(cc.lastStatement)}: ${d.money(cc.statementOwed, ccy)}" +
-                                    (if (cc.paidSince > 0) " · paid ${d.money(cc.paidSince, ccy)}" else ""))
-                                Text("Left to pay " + d.money(cc.leftToPay, ccy), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            } else Text("Last statement (${d.date(cc.lastStatement)}) is paid.", color = MaterialTheme.colorScheme.primary)
-                            Text("This cycle ${d.shortDate(cc.periodStart)} – ${d.shortDate(cc.periodEnd)}: spent ${d.money(cc.spentThisPeriod, ccy)}",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Button(onClick = { onPayBill(a.id, if (cc.leftToPay > 0) cc.leftToPay else (-s.balance).coerceAtLeast(0)) }) { Text("Pay bill") }
-                        }
-                    }
+        },
+    ) {
+        item(key = "balance") {
+            KCard {
+                Text(if (isCard) "Owed" else "Balance", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(d.money(if (isCard) -s.balance else s.balance, ccy), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                if (isCard && a.creditLimit != null) {
+                    Text("Available " + d.money(a.creditLimit + s.balance, ccy) + " of " + d.money(a.creditLimit, ccy),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(a.reconciledAt?.let { "Checked against the bank " + d.date(it) } ?: "Not checked against the bank yet",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { onReconcile(a.id) }) { Text("Check") }
                 }
             }
-            items(s.rows, key = { it.txn.txn.id }) { r ->
-                Column {
+        }
+        s.card?.let { cc ->
+            item(key = "card-bill") {
+                KCard {
+                    val days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), cc.dueDate)
+                    if (cc.leftToPay > 0) {
+                        KCardTitle("Bill due " + d.date(cc.dueDate) + (if (days >= 0) " · $days days left" else " · overdue"))
+                        Text("Left to pay " + d.money(cc.leftToPay, ccy), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                            color = if (days < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
+                        Text("Statement of ${d.date(cc.lastStatement)}: ${d.money(cc.statementOwed, ccy)}" +
+                            (if (cc.paidSince > 0) " · paid ${d.money(cc.paidSince, ccy)}" else ""), style = MaterialTheme.typography.bodyMedium)
+                    } else KCardTitle("Last statement is paid", "Statement of " + d.date(cc.lastStatement))
+                    Text("This cycle ${d.shortDate(cc.periodStart)} – ${d.shortDate(cc.periodEnd)}: spent ${d.money(cc.spentThisPeriod, ccy)}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { onPayBill(a.id, if (cc.leftToPay > 0) cc.leftToPay else (-s.balance).coerceAtLeast(0)) },
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Pay bill") }
+                }
+            }
+        }
+        if (s.trend.isNotEmpty()) item(key = "trend") {
+            app.khutru.ui.reports.CashFlowTrendCard(s.trend, ccy, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        }
+        item(key = "entries-h") { KSectionLabel("Entries") }
+        if (s.rows.isEmpty()) item(key = "entries-empty") {
+            KCard {
+                Text("No entries yet", style = MaterialTheme.typography.titleMedium)
+                Text("Money in and out of this account shows here, with the balance after each entry.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        val last = s.rows.lastIndex
+        itemsIndexed(s.rows, key = { _, r -> r.txn.txn.id }) { i, r ->
+            // Rows sit in one long white card: rounded at the first and last row only.
+            Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(
+                topStart = if (i == 0) 24.dp else 0.dp, topEnd = if (i == 0) 24.dp else 0.dp,
+                bottomStart = if (i == last) 24.dp else 0.dp, bottomEnd = if (i == last) 24.dp else 0.dp,
+            )).background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(top = if (i == 0) 8.dp else 0.dp, bottom = if (i == last) 8.dp else 0.dp)) {
+                MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = MaterialTheme.colorScheme.surfaceContainerLowest)) {
                     TxnRow(r.txn, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(r.txn.txn.id) },
                         perspectiveAccountId = a.id)
-                    Row(Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.End) {
-                        Text("Balance " + d.money(r.balanceAfter, ccy), style = MaterialTheme.typography.labelSmall,
-                            color = if (r.balanceAfter < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
+                Text("Balance " + d.money(r.balanceAfter, ccy), Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End,
+                    color = if (r.balanceAfter < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (s.hasOlder) item {
-                androidx.compose.material3.TextButton(onClick = vm::showOlder, modifier = Modifier.fillMaxWidth().padding(8.dp)) { Text("Show older entries") }
-            }
+        }
+        if (s.hasOlder) item(key = "older") {
+            TextButton(onClick = vm::showOlder, modifier = Modifier.fillMaxWidth().padding(8.dp)) { Text("Show older entries") }
         }
     }
 
