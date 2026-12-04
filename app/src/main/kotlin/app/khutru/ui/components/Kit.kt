@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -86,6 +89,8 @@ fun KPage(
     Scaffold(
         modifier = Modifier.padding(contentPadding),
         containerColor = MaterialTheme.colorScheme.background,
+        // System bars plus the keyboard, counted once: content ends where the keyboard (or the bottom bar above it) starts.
+        contentWindowInsets = androidx.compose.material3.ScaffoldDefaults.contentWindowInsets.union(WindowInsets.ime),
         topBar = {
             // Pages with a back arrow get a bar for it (and the actions); top-level tabs put their actions beside the title.
             if (onBack != null) Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 4.dp, start = 4.dp, end = 4.dp).heightIn(min = 48.dp),
@@ -98,7 +103,9 @@ fun KPage(
         floatingActionButton = floatingActionButton,
         bottomBar = bottomBar,
     ) { inner ->
-        LazyColumn(Modifier.fillMaxSize().padding(inner).imePadding(), contentPadding = PaddingValues(bottom = 96.dp)) {
+        // No imePadding here: the Scaffold already keeps content above the keyboard (contentWindowInsets below, or the
+        // bottom bar, which rises with the keyboard). Adding it again left an empty keyboard-sized block over the form.
+        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(bottom = 96.dp)) {
             item(key = "k-title") {
                 Row(Modifier.padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
