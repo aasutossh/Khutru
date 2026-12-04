@@ -45,6 +45,10 @@ object RemarkHints {
     private val INTEREST = Regex("""Interest\s+Recovery""", RE)
     private val QR = Regex("""^QR\s*PAYMENT[-\s]*[A-Za-z0-9]*\s*,\s*(.+)$""", RE)
     private val XFR_FROM = Regex("""\bXFR\s+(?:From|To)\s+([A-Za-z][A-Za-z ]*)""", RE)
+    /** "NPS/pappa": a Nepal Payment System transfer with the user's note. */
+    private val NPS = Regex("""^NPS/\s*(.*)$""", RE)
+    /** A Nepali bank's SWIFT code (e.g. ADBLNPKA, JBBLNPKA) in the remarks: an interbank transfer. */
+    private val BANK_CODE = Regex("""\b([A-Z]{4})NPKA\b""")
     private val TRANSFER = Regex("""^(?:FPY|IBFT|CIPS|LAW|XFR|FT)\b|:IBFT:|\bFonepay\b""", RE)
 
     /** User note after an account-number-like prefix: "23496881Gb4G,chamal" -> "chamal". */
@@ -68,6 +72,8 @@ object RemarkHints {
         QR.find(r)?.let { return TxnHint(HintKind.QR_PAYMENT, merchant = it.groupValues[1].trim()) }
         XFR_FROM.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, counterparty = it.groupValues[1].trim()) }
         if (TRANSFER.containsMatchIn(r)) return TxnHint(HintKind.BANK_TRANSFER)
+        NPS.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, note = it.groupValues[1].trim().ifEmpty { null }) }
+        BANK_CODE.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, counterparty = it.groupValues[1] + "NPKA") }
         TRAILING_NOTE.find(r)?.let { return TxnHint(HintKind.PAYMENT, note = it.groupValues[1].trim()) }
         return null
     }
