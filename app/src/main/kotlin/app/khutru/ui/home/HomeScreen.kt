@@ -262,7 +262,8 @@ private fun GettingStarted(vm: HomeViewModel, state: HomeState, onAddAccount: ()
             IconButton(onClick = vm::hideGettingStarted) { Icon(Icons.Filled.Close, "Close getting started") }
         }
         LinearProgressIndicator(progress = { done.toFloat() / steps.size }, Modifier.fillMaxWidth(), drawStopIndicator = {})
-        steps.forEach { s ->
+        // Only what is left: finished steps drop off, so the card shrinks as the user goes.
+        steps.filter { !it.done }.forEach { s ->
             Row(Modifier.fillMaxWidth().clickable(onClick = s.go).heightIn(min = 52.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(26.dp).clip(CircleShape)
                     .then(if (s.done) Modifier.background(MaterialTheme.colorScheme.primary) else Modifier.border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)),
@@ -447,6 +448,8 @@ private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBu
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val live = budgets.filter { it.progress.status != app.khutru.core.budget.BudgetStatus.ENDED }
+    // Nothing to show until a budget exists (Getting started and More → Budgets offer to make one).
+    if (live.isEmpty()) return
     KCard(onLongClick = edit) {
         KCardTitle("Budgets", if (live.isEmpty()) "Set a monthly limit and see how much is left" else "How much of each limit is used",
             action = { TextButton(onClick = onOpenBudgets) { Text(if (live.isEmpty()) "Add" else "See all") } })
@@ -471,6 +474,7 @@ private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBu
 @Composable
 private fun UpcomingWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String) -> Unit, onOpenBills: () -> Unit, edit: () -> Unit) {
     val d = LocalDisplay.current
+    if (state.due.isEmpty()) return // only when something is actually due
     KCard(onLongClick = edit) {
         KCardTitle("Coming up", if (state.due.isEmpty()) "Rent, bills and subscriptions show here before they're due" else "Bills and subscriptions due",
             action = { TextButton(onClick = onOpenBills) { Text(if (state.due.isEmpty()) "Add" else "See all") } })

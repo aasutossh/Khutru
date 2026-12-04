@@ -419,10 +419,9 @@ fun EditRecurringScreen(
                 Text("How often", style = MaterialTheme.typography.labelLarge)
                 KChoiceChips(listOf(Frequency.MONTHLY to "Monthly", Frequency.WEEKLY to "Weekly", Frequency.YEARLY to "Yearly", Frequency.DAILY to "Every few days"),
                     f.freq, { fr -> vm.update { it.copy(freq = fr) } })
-                KNavRow("First payment", subtitle = if (calendarBased) repeatHint(f) else "Sets the day it repeats on",
+                // One short line: the repeat day. (Past payments can be linked after saving, from the bill's page.)
+                KNavRow("First payment", subtitle = if (calendarBased) repeatHint(f).substringBefore(':') else null,
                     value = dateIn(f.start, f.calendar)) { pickDate = "start" }
-                if (f.isNew) Text("Already paying it? Pick the very first payment; you can link past entries after saving.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item(key = "more") {

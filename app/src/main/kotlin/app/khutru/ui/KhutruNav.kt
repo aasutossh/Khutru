@@ -160,7 +160,9 @@ fun KhutruNav(
     // Deep link from a notification. Only known top-level routes are accepted.
     androidx.compose.runtime.LaunchedEffect(openRoute) {
         if (openRoute != null) {
-            if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW)) nav.navigate(openRoute) { launchSingleTop = true }
+            // Debug builds accept any route, so screens can be opened directly when testing; release keeps the short list.
+            if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW) || app.khutru.BuildConfig.DEBUG)
+                runCatching { nav.navigate(openRoute) { launchSingleTop = true } }
             else if (openRoute == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
             onRouteOpened()
         }

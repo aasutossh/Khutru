@@ -368,56 +368,57 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
             }
         }
 
-        // Everything optional sits under "More details", which opens by itself when something there is set.
+        // Extras, shown only when wanted: "Spent by" stays in view (most family entries need it); note, tags, receipt, bank
+        // charge and the bill link each appear when their "+" button is tapped, or when they already hold something.
         if (loanMode == null && s.type != TxnType.ADJUSTMENT) item(key = "more") {
             val receiptCount = vm.receipts.collectAsStateWithLifecycle().value.size + vm.pendingReceipts.collectAsStateWithLifecycle().value.size
-            val tagNames = vm.allTags.collectAsStateWithLifecycle().value.filter { it.id in s.tagIds }.map { "#" + it.name }
-            val summary = listOfNotNull(
-                s.spentBy?.takeIf { s.type == TxnType.EXPENSE }?.let { id -> people.firstOrNull { it.id == id }?.name },
-                rules.firstOrNull { it.id == s.recurringId }?.name,
-                s.chargeExpr.takeIf { s.chargeOn && s.chargeFromTotal == null }?.let { "charge Rs $it" },
-                "note".takeIf { s.note.isNotBlank() },
-            ) + tagNames + listOfNotNull(receiptCount.takeIf { it > 0 }?.let { "receipt" })
-            // A tag added because it is switched on for new entries does not force the section open.
-            val mustOpen = s.note.isNotBlank() || (s.tagIds.isNotEmpty() && !s.isNew) || receiptCount > 0 || (s.chargeOn && s.chargeFromTotal == null) ||
-                s.recurringId != null
-            // Opens by itself once something inside is set (also when it loads a moment later, e.g. a receipt).
-            var autoOpened by rememberSaveable { mutableStateOf(false) }
-            if (mustOpen) autoOpened = true
-            androidx.compose.runtime.key(autoOpened) {
-                KMoreOptions(
-                    title = "More details",
-                    summary = if (summary.isEmpty()) "Who spent it, note, tags, receipt, bank charge, recurring" else summary.joinToString(" · "),
-                    initiallyOpen = autoOpened,
-                ) {
-                    if (s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]) {
-                        Label("Spent by")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            people.forEach { p ->
-                                FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
-                            }
-                            AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "+ Add person (e.g. Me, spouse)" else "+ Person") })
+            var showNote by rememberSaveable { mutableStateOf(false) }
+            var showTags by rememberSaveable { mutableStateOf(false) }
+            var showReceipt by rememberSaveable { mutableStateOf(false) }
+            val noteOn = showNote || s.note.isNotBlank()
+            val tagsAllowed = features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty()
+            val tagsOn = tagsAllowed && (showTags || s.tagIds.isNotEmpty())
+            val receiptAllowed = features[app.khutru.settings.Feature.RECEIPTS]
+            val receiptOn = receiptAllowed && (showReceipt || receiptCount > 0)
+            val chargeAllowed = vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn)
+            val billAllowed = (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)
+            val spentBy = s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]
+            KCard {
+                if (spentBy) {
+                    Label("Spent by")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        people.forEach { p ->
+                            FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
+                        }
+                        AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "+ Add person (e.g. Me, spouse)" else "+ Person") })
+                    }
+                }
+                if (billAllowed && s.recurringId != null) {
+                    val rule = rules.firstOrNull { it.id == s.recurringId }
+                    AssistChip(onClick = { pickRecurring = true; keypadFor = null }, leadingIcon = { Icon(Icons.Filled.EventRepeat, null) },
+                        label = { Text("Pays ${rule?.name ?: "a bill"}" + (s.occurrence?.let { " for " + LocalDisplay.current.shortDate(it) } ?: "")) })
+                }
+                if (s.chargeOn && chargeAllowed) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
+                if (noteOn) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
+                    modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2, shape = MaterialTheme.shapes.small)
+                if (tagsOn) TagsRow(s, vm, onFocus = { keypadFor = null })
+                if (receiptOn) ReceiptsRow(vm, onClose = { keypadFor = null })
+
+                // What can still be added, one tap each.
+                val adds = buildList<Pair<String, () -> Unit>> {
+                    if (!noteOn) add("Note" to { showNote = true; keypadFor = null })
+                    if (tagsAllowed && !tagsOn) add("Tag" to { showTags = true; keypadFor = null })
+                    if (receiptAllowed && !receiptOn) add("Receipt" to { showReceipt = true; keypadFor = null })
+                    if (chargeAllowed && !s.chargeOn) add("Bank charge" to { vm.setChargeOn(true); keypadFor = null })
+                    if (billAllowed && s.recurringId == null) add("Bill it pays" to { pickRecurring = true; keypadFor = null })
+                }
+                if (adds.isNotEmpty()) {
+                    if (spentBy || noteOn || tagsOn || receiptOn || s.chargeOn) Label("Add")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        adds.forEach { (label, act) ->
+                            AssistChip(onClick = act, label = { Text(label) }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
                         }
                     }
-
-                    if ((rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)) {
-                        val rule = rules.firstOrNull { it.id == s.recurringId }
-                        AssistChip(
-                            onClick = { pickRecurring = true; keypadFor = null },
-                            leadingIcon = { Icon(Icons.Filled.EventRepeat, null) },
-                            label = {
-                                Text(if (rule == null) "Recurring payment: none" else
-                                    "Pays ${rule.name}" + (s.occurrence?.let { " for " + LocalDisplay.current.shortDate(it) } ?: ""))
-                            },
-                        )
-                    }
-
-                    if (vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn))
-                        ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
-                    OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
-                        modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2, shape = MaterialTheme.shapes.small)
-                    if (features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty()) TagsRow(s, vm, onFocus = { keypadFor = null })
-                    if (features[app.khutru.settings.Feature.RECEIPTS]) ReceiptsRow(vm, onClose = { keypadFor = null })
                 }
             }
         }

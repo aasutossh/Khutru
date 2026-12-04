@@ -288,10 +288,14 @@ fun EditBudgetScreen(onDone: () -> Unit, vm: EditBudgetViewModel = viewModel(fac
         }
         item(key = "cats") {
             KCard {
-                KCardTitle("What it covers", if (f.categoryIds.isEmpty()) "All expenses. Pick categories to limit it." else
-                    "${f.categoryIds.size} selected, with their subcategories")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    categories.filter { it.type == CategoryType.EXPENSE && it.parentId == null && !it.archived }.sortedBy { it.sort }.forEach { cat ->
+                // Only the chosen categories are listed; the full list opens on request, so the form stays short.
+                var picking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                val all = categories.filter { it.type == CategoryType.EXPENSE && it.parentId == null && !it.archived }.sortedBy { it.sort }
+                KCardTitle("What it covers", if (f.categoryIds.isEmpty()) "All spending" else "${f.categoryIds.size} categories, with their subcategories",
+                    action = { androidx.compose.material3.TextButton(onClick = { picking = !picking }) { Text(if (picking) "Done" else "Choose") } })
+                val shown = if (picking) all else all.filter { it.id in f.categoryIds }
+                if (shown.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    shown.forEach { cat ->
                         FilterChip(cat.id in f.categoryIds, { vm.toggleCategory(cat.id) }, label = { Text(cat.name) },
                             leadingIcon = { Icon(KIcons.of(cat.icon), null, Modifier.size(18.dp)) })
                     }

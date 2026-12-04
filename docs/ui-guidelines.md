@@ -40,5 +40,10 @@ Build screens from these. Do not hand-roll look-alikes.
 6. **Empty states teach.** Say what the screen will show and offer the one action that fills it.
 7. **Accessible.** Touch targets ≥ 48 dp; every icon-only button has a description; switches are whole rows
    (`KToggleRow`); colours never carry meaning alone.
-8. **Consistent spacing.** Cards: 16 dp side margin, 12 dp apart, 16 dp padding. Page title: `headlineLarge`.
+8. **Add-ons, not empty fields.** Optional extras of a quick form (note, tag, receipt…) are a row of "+ Note",
+   "+ Tag" chips; each part appears when tapped or when it already holds something. Long pick-lists (e.g. a
+   budget's categories) show only what is chosen, with a "Choose" button for the full list.
+9. **Hide what does not apply.** A Home widget with nothing to show (no budgets, nothing due) draws nothing; a
+   checklist shows only the steps left.
+10. **Consistent spacing.** Cards: 16 dp side margin, 12 dp apart, 16 dp padding. Page title: `headlineLarge`.
    Card title: `titleMedium`. Help: `bodySmall` in `onSurfaceVariant`.
