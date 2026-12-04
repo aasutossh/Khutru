@@ -116,7 +116,7 @@ internal fun AddPromptSheet(
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(step.prompt, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = onChangeSteps) { Icon(Icons.Filled.Tune, "Change what new entries ask") }
+                IconButton(onClick = onChangeSteps) { Icon(Icons.Filled.Tune, "Change the questions") }
             }
             val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer")
             if (first) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

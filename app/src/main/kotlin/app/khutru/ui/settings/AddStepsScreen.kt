@@ -1,18 +1,21 @@
 package app.khutru.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.DragIndicator
-import androidx.compose.material.icons.filled.RemoveCircleOutline
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.QuestionAnswer
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -37,10 +41,10 @@ import app.khutru.KhutruApp
 import app.khutru.settings.Feature
 import app.khutru.settings.LocalFeatures
 import app.khutru.ui.components.KCard
-import app.khutru.ui.components.KDivider
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KSectionLabel
-import app.khutru.ui.components.KToggleRow
+import app.khutru.ui.components.KSheetOption
+import app.khutru.ui.components.KSheetOptions
 import app.khutru.ui.txn.AddStep
 import app.khutru.ui.txn.AddSteps
 import kotlinx.coroutines.flow.map
@@ -49,8 +53,8 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
- * Quick add steps: which questions a new entry asks, one at a time, before the full form. Drag ⠿ to reorder, remove
- * with the red button, add from the list below. Saved as it changes.
+ * Adding an entry: what tapping + does, in plain choices. One question at a time (which questions, in what order,
+ * and what happens after the last), or the full form. Saved as it changes.
  */
 @Composable
 fun AddStepsScreen(onBack: () -> Unit) {
@@ -73,35 +77,33 @@ fun AddStepsScreen(onBack: () -> Unit) {
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
     }
 
-    KPage(title = "Quick add steps", onBack = onBack, listState = listState,
-        subtitle = "A new entry asks one thing at a time") {
-        item(key = "switches") {
+    KPage(title = "Adding an entry", onBack = onBack, listState = listState) {
+        item(key = "mode-label") { KSectionLabel("When you tap +") }
+        item(key = "mode") {
             KCard {
-                KToggleRow("Ask step by step", cfg.enabled, { set(cfg.copy(enabled = it)) },
-                    subtitle = if (cfg.enabled) "New entries ask: " + cfg.summary().ifEmpty { "nothing (add a step below)" }
-                        else "Off: + opens the whole form")
-                if (cfg.enabled) {
-                    KDivider()
-                    KToggleRow("Add immediately", cfg.addImmediately, { set(cfg.copy(addImmediately = it)) },
-                        subtitle = if (cfg.addImmediately) "The entry is saved after the last step"
-                            else "After the last step, the whole form opens to check and Save")
+                KSheetOptions {
+                    KSheetOption("One question at a time", cfg.enabled, { set(cfg.copy(enabled = true)) }, Icons.Filled.QuestionAnswer,
+                        detail = null)
+                    KSheetOption("The full form", !cfg.enabled, { set(cfg.copy(enabled = false)) }, Icons.AutoMirrored.Filled.Article)
                 }
+                Text(if (cfg.enabled) "It asks " + cfg.steps.joinToString(", then ") { it.title.lowercase() }.ifEmpty { "nothing yet: tick a question below" } + "."
+                    else "Everything on one page, to fill in and Save.",
+                    Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (!cfg.enabled) return@KPage
-        item(key = "on-label") { KSectionLabel("Steps, in order") }
-        if (cfg.steps.isEmpty()) item(key = "none") {
-            Text("No steps: + opens the whole form.", Modifier.padding(horizontal = 24.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+
+        // One list of every question: ticked ones on top in the order they are asked (drag ⠿ to change it), the rest
+        // below to tick. "Spent by" is offered only while that feature is on.
+        item(key = "q-label") { KSectionLabel("Questions, in order") }
         items(cfg.steps, key = { "on-" + it.name }) { step ->
             ReorderableItem(reorder, key = "on-" + step.name) { dragging ->
                 val i = cfg.steps.indexOf(step)
-                Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp), shape = MaterialTheme.shapes.medium,
+                Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), shape = MaterialTheme.shapes.medium,
                     shadowElevation = if (dragging) 8.dp else 0.dp,
                     color = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest) {
                     Row(with(this@ReorderableItem) { Modifier.longPressDraggableHandle() }.fillMaxWidth().heightIn(min = 60.dp)
-                        .padding(start = 4.dp, end = 4.dp)
+                        .clickable(role = Role.Checkbox) { set(cfg.toggle(step)) }
                         .semantics {
                             // TalkBack cannot drag: offer the same moves as actions.
                             customActions = listOfNotNull(
@@ -110,43 +112,46 @@ fun AddStepsScreen(onBack: () -> Unit) {
                             )
                         },
                         verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(true, { set(cfg.toggle(step)) })
+                        StepText("${i + 1}. ${step.title}", step.description, Modifier.weight(1f))
                         IconButton(onClick = {}, modifier = with(this@ReorderableItem) { Modifier.draggableHandle() }) {
                             Icon(Icons.Filled.DragIndicator, "Drag to reorder ${step.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Column(Modifier.weight(1f)) {
-                            Text("${i + 1}. ${step.title}", style = MaterialTheme.typography.bodyLarge)
-                            Text(step.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = { set(cfg.toggle(step)) }) {
-                            Icon(Icons.Filled.RemoveCircleOutline, "Remove ${step.title}", tint = MaterialTheme.colorScheme.error)
-                        }
                     }
                 }
             }
         }
-        // "Spent by" is offered only while that feature is on.
         val more = cfg.available.filter { it != AddStep.SPENT_BY || features[Feature.SPENT_BY] }
-        if (more.isNotEmpty()) {
-            item(key = "more-label") { KSectionLabel("More steps you can add") }
-            item(key = "more") {
-                KCard {
-                    more.forEachIndexed { i, step ->
-                        if (i > 0) KDivider()
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(step.title, style = MaterialTheme.typography.bodyLarge)
-                                Text(step.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            FilledTonalButton(onClick = { set(cfg.toggle(step)) }) {
-                                Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Text("Add")
-                            }
-                        }
-                    }
+        items(more, key = { "off-" + it.name }) { step ->
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.6f)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Checkbox) { set(cfg.toggle(step)) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(false, { set(cfg.toggle(step)) })
+                    StepText(step.title, step.description, Modifier.weight(1f).padding(end = 16.dp))
                 }
             }
         }
-        item(key = "reset") {
-            TextButton(onClick = { set(AddSteps.DEFAULT) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { Text("Reset to Title › Category › Amount") }
+
+        item(key = "after-label") { KSectionLabel("After the last question") }
+        item(key = "after") {
+            KCard {
+                KSheetOptions {
+                    KSheetOption("Save it", cfg.addImmediately, { set(cfg.copy(addImmediately = true)) }, Icons.Filled.Save)
+                    KSheetOption("Show the form to check first", !cfg.addImmediately, { set(cfg.copy(addImmediately = false)) }, Icons.Filled.FactCheck)
+                }
+            }
+        }
+        if (cfg != AddSteps.DEFAULT) item(key = "reset") {
+            TextButton(onClick = { set(AddSteps.DEFAULT) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) {
+                Icon(Icons.Filled.EditNote, null); Text("  Back to title, category, amount")
+            }
         }
     }
+}
+
+@Composable
+private fun StepText(title: String, detail: String, modifier: Modifier) = Column(modifier) {
+    Text(title, style = MaterialTheme.typography.bodyLarge)
+    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

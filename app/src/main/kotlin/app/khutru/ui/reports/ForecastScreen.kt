@@ -178,7 +178,7 @@ fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: Foreca
     fun m(x: Long) = d.money(x.rupees(), ccy)
     val r = ui.result
     KPage(
-        title = "Cash-flow forecast",
+        title = "Forecast",
         onBack = onBack,
     ) {
         if (r == null) return@KPage

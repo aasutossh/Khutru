@@ -309,13 +309,13 @@ fun EditTxnScreen(
                     }
                 }
                 if (loanMode != null) {
-                    val modes = listOf(LoanMode.BORROW to "Borrow", LoanMode.LEND to "Lend", LoanMode.REPAY to "Pay / receive back")
+                    val modes = listOf(LoanMode.BORROW to "I borrowed", LoanMode.LEND to "I lent", LoanMode.REPAY to "Repayment")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         modes.forEach { (m, label) -> FilterChip(selected = loanMode == m, onClick = { vm.setLoanMode(m) }, label = { Text(label) }) }
                     }
                     if (loanMode == LoanMode.REPAY) {
                         Label("Loan")
-                        if (loans.isEmpty()) Text("No open loans. Choose Borrow or Lend to add one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (loans.isEmpty()) Text("No open loans yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             loans.forEach { l ->
                                 FilterChip(selected = l.loan.id == s.loanId, onClick = { vm.setLoan(l.loan.id) },
