@@ -147,8 +147,8 @@ class LoanRepository(
 
     private suspend fun interestCategory(lent: Boolean): String? {
         val all = db.categories().observeAll().first()
-        return if (lent) all.firstOrNull { it.type == CategoryType.INCOME && it.name.startsWith("Interest") }?.id
-        else all.firstOrNull { it.type == CategoryType.EXPENSE && it.name == "Loan interest" }?.id
+        return if (lent) all.firstOrNull { it.type == CategoryType.INCOME && it.name.startsWith(DefaultCategories.INTEREST_INCOME_PREFIX) }?.id
+        else all.firstOrNull { it.type == CategoryType.EXPENSE && it.name == DefaultCategories.LOAN_INTEREST }?.id
             ?: all.firstOrNull { it.type == CategoryType.EXPENSE && it.name.contains("interest", ignoreCase = true) }?.id
     }
 

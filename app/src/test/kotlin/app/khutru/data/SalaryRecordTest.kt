@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.khutru.data.db.AccountEntity
+import app.khutru.data.db.CategoryEntity
+import app.khutru.data.db.CategoryType
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.settings.SettingsRepository
 import kotlinx.coroutines.runBlocking
@@ -115,6 +117,35 @@ class SalaryRecordTest {
         // 1 Mangsir 2083 = 17 Nov 2026; one salary per Nepali month and per English month are told apart.
         assertEquals(LocalDate.of(2026, 11, 17), salary.payDate(SalaryProfile(payCalendar = "BS", payDay = 1), today))
         assertTrue(salary.refFor(today, "AD") != salary.refFor(today, "BS"))
+    }
+
+    private fun category(id: String, parent: String?, name: String, type: CategoryType) =
+        CategoryEntity(id, "u", parent, name, type, null, null, 0, false, 0, 0, "u", "u")
+
+    /** Category of each recorded entry, by title. */
+    private fun categoriesByTitle(): Map<String, String?> = db.openHelper.readableDatabase
+        .query("SELECT t.title, l.categoryId FROM txn t JOIN txn_line l ON l.txnId = t.id WHERE t.type IN ('EXPENSE', 'INCOME')").use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), if (c.isNull(1)) null else c.getString(1)) }
+        }
+
+    @Test fun salaryBonusAndTaxGoToTheirCategories() = runBlocking {
+        val inc = CategoryType.INCOME; val exp = CategoryType.EXPENSE
+        listOf(category("sal", null, "Salary", inc), category("bonus", "sal", "Bonus", inc),
+            category("taxes", null, "Taxes", exp), category("it", "taxes", "Income tax", exp)).forEach { db.categories().upsert(it) }
+        val bank = accounts.save(AccountEntity(id = "bank", ownerId = "", name = "Bank", createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")).id
+        val p = SalaryProfile(gross = 100_000_00, bankAccountId = bank, tds = 2_000_00, autoTax = false)
+        salary.record(p, LocalDate.of(2026, 11, 30), extra = 10_000_00)
+        assertEquals(mapOf("Salary" to "sal", "Bonus" to "bonus", "Income tax (TDS)" to "it"), categoriesByTitle())
+    }
+
+    @Test fun olderTreeWithoutBonusOrIncomeTaxStillWorks() = runBlocking {
+        val inc = CategoryType.INCOME; val exp = CategoryType.EXPENSE
+        listOf(category("sal", null, "Salary", inc), category("fees", null, "Fees & Charges", exp),
+            category("taxes", "fees", "Taxes", exp)).forEach { db.categories().upsert(it) }
+        val bank = accounts.save(AccountEntity(id = "bank", ownerId = "", name = "Bank", createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")).id
+        val p = SalaryProfile(gross = 100_000_00, bankAccountId = bank, tds = 2_000_00, autoTax = false)
+        salary.record(p, LocalDate.of(2026, 11, 30), extra = 10_000_00)
+        assertEquals(mapOf("Salary" to "sal", "Bonus" to "sal", "Income tax (TDS)" to "taxes"), categoriesByTitle())
     }
 
     @Test fun incompleteProfileIsRejected() {

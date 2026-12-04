@@ -216,14 +216,12 @@ class SalaryRepository(
         val tds = tax ?: if (p.autoTax) estimate(p, date, amount)?.bonusTax ?: 0 else 0
         if (tds > amount) throw SalaryException("Tax is larger than the bonus")
         val ms = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
-        val cats = db.categories().all()
-        val salaryCat = cats.firstOrNull { it.type == CategoryType.INCOME && it.parentId == null && it.name.equals("Salary", true) }?.id
-        val taxCat = cats.firstOrNull { it.type == CategoryType.EXPENSE && it.name.equals("Taxes", true) }?.id
+        val (_, bonusCat, taxCat) = salaryCategories()
         // "salary:bonus:…" so the year's tax counts it as income and its TDS as withheld, but not as a month of salary.
         val ref = "salary:bonus:${newId()}"
         db.withTransaction {
             txns.save(TxnDraft(type = TxnType.INCOME, accountId = accountId, amount = amount, date = ms, title = title.ifBlank { "Bonus" },
-                lines = listOf(LineDraft(salaryCat, amount)), source = TxnSource.RECURRING, sourceRef = ref))
+                lines = listOf(LineDraft(bonusCat, amount)), source = TxnSource.RECURRING, sourceRef = ref))
             if (tds > 0) txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = accountId, amount = tds, date = ms, title = "Income tax on bonus (TDS)",
                 lines = listOf(LineDraft(taxCat, tds)), source = TxnSource.RECURRING, sourceRef = "$ref:tds"))
         }
@@ -275,9 +273,7 @@ class SalaryRepository(
         val tds = pv.tds
         val bank = p.bankAccountId ?: throw SalaryException("Choose the account the salary comes into")
         val ms = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
-        val cats = db.categories().all()
-        val salaryCat = cats.firstOrNull { it.type == CategoryType.INCOME && it.parentId == null && it.name.equals("Salary", true) }?.id
-        val taxCat = cats.firstOrNull { it.type == CategoryType.EXPENSE && it.name.equals("Taxes", true) }?.id
+        val (salaryCat, bonusCat, taxCat) = salaryCategories()
         val ref = refFor(date, p.payCalendar)
         db.withTransaction {
             txns.save(TxnDraft(type = TxnType.INCOME, accountId = bank, amount = pv.income, date = ms, title = "Salary",
@@ -287,12 +283,25 @@ class SalaryRepository(
                     title = l.name, source = TxnSource.RECURRING, sourceRef = "$ref:${l.name}"))
             }
             if (extra > 0) txns.save(TxnDraft(type = TxnType.INCOME, accountId = bank, amount = extra, date = ms, title = "Bonus",
-                lines = listOf(LineDraft(salaryCat, extra)), source = TxnSource.RECURRING, sourceRef = "$ref:bonus"))
+                lines = listOf(LineDraft(bonusCat, extra)), source = TxnSource.RECURRING, sourceRef = "$ref:bonus"))
             if (tds > 0) txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = bank, amount = tds, date = ms, title = "Income tax (TDS)",
                 lines = listOf(LineDraft(taxCat, tds)), source = TxnSource.RECURRING, sourceRef = "$ref:tds"))
         }
         if (p.expectedBonus > 0 && extra > 0) save(p.copy(expectedBonus = (p.expectedBonus - extra).coerceAtLeast(0)))
         return tds
+    }
+
+    /**
+     * Categories salary is posted to: Salary (top-level income), its Bonus child (else Salary) and Income tax (else
+     * Taxes, where trees from before Income tax keep it).
+     */
+    private suspend fun salaryCategories(): Triple<String?, String?, String?> {
+        val cats = db.categories().all()
+        fun named(type: CategoryType, name: String) = cats.firstOrNull { it.type == type && it.name.equals(name, true) }
+        val salary = cats.firstOrNull { it.type == CategoryType.INCOME && it.parentId == null && it.name.equals(DefaultCategories.SALARY, true) }?.id
+        val bonus = salary?.let { s -> cats.firstOrNull { it.parentId == s && it.name.equals(DefaultCategories.BONUS, true) }?.id } ?: salary
+        val tax = (named(CategoryType.EXPENSE, DefaultCategories.INCOME_TAX) ?: named(CategoryType.EXPENSE, DefaultCategories.TAXES))?.id
+        return Triple(salary, bonus, tax)
     }
 
     private fun Double.fmt() = if (this % 1.0 == 0.0) toInt().toString() else toString()
