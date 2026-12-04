@@ -548,7 +548,7 @@ private fun SummaryCard(s: ReportsState) {
     val d = LocalDisplay.current
     KCard {
         KCardTitle("Summary", "Money in, money out, and what was left")
-        Row {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Metric("Income", d.money(s.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f))
             Metric("Spent", d.money(s.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
             Metric("Left", d.money(s.totals.net, compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
