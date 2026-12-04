@@ -92,6 +92,8 @@ data class AccountForm(
     val statementDay: String = "",
     val dueDay: String = "",
     val archived: Boolean = false,
+    /** Money looked after for someone else (a family member's account): kept out of your spending and reports. */
+    val notMine: Boolean = false,
     val error: String? = null,
     val saved: Boolean = false,
 )
@@ -111,7 +113,7 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
                 fun fmt(v: Long?) = v?.toMajorUnits(ccy)?.stripTrailingZeros()?.toPlainString() ?: ""
                 AccountForm(true, false, a.id, a.name, a.kind, a.subtype, a.currency, fmt(a.openingBalance), a.locked,
                     a.institution ?: "", a.accountHint ?: "", fmt(a.creditLimit), a.statementDay?.toString() ?: "",
-                    a.dueDay?.toString() ?: "", a.archived)
+                    a.dueDay?.toString() ?: "", a.archived, notMine = a.excludeFromReports)
             }
         }
     }
@@ -135,6 +137,7 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
             locked = f.locked, institution = f.institution.trim().ifEmpty { null },
             accountHint = f.accountHint.filter { it.isDigit() }.takeLast(4).ifEmpty { null },
             creditLimit = limit, statementDay = day(f.statementDay), dueDay = day(f.dueDay), archived = f.archived,
+            excludeFromReports = f.notMine,
         ))
         _form.update { it.copy(saved = true) }
     }
@@ -215,10 +218,15 @@ fun EditAccountScreen(onDone: () -> Unit, vm: EditAccountViewModel = viewModel(f
             if (f.kind == AccountKind.NORMAL) {
                 ListItem(
                     headlineContent = { Text("Locked savings") },
-                    supportingContent = { Text("Counts in net worth but not in money available to spend (share capital, FD, SSF, CIT).") },
+                    supportingContent = { Text("Savings you don't spend from (share capital, FD, SSF, CIT).") },
                     trailingContent = { Switch(f.locked, { v -> vm.update { it.copy(locked = v) } }) },
                 )
             }
+            ListItem(
+                headlineContent = { Text("Someone else's money") },
+                supportingContent = { Text("An account you look after for a family member. Its entries stay out of your spending, Home, Reports and the forecast; it is listed under \"Held for others\".") },
+                trailingContent = { Switch(f.notMine, { v -> vm.update { it.copy(notMine = v) } }) },
+            )
             if (!f.isNew) ListItem(
                 headlineContent = { Text("Archived") },
                 supportingContent = { Text("Hide from lists; history stays in reports.") },

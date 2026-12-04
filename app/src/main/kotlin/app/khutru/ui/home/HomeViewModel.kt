@@ -150,13 +150,13 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             app.khutru.core.calendar.BsDate.fromLocalDate(today).firstDayOfMonth().toLocalDate() else today.withDayOfMonth(1)
         val monthStart = firstOfMonth.atStartOfDay(zone).toInstant().toEpochMilli()
         val month = i.headers.filter { it.date >= monthStart }
-        val homeIds = homeRows.map { it.account.id }.toSet()
+        val homeIds = homeRows.filter { !it.account.excludeFromReports }.map { it.account.id }.toSet()
         HomeState(
             accounts = rows,
             available = available,
             netWorth = netWorth,
             trend = app.khutru.data.CashFlowTrend.monthly(i.headers,
-                homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL }.map { it.account.id }.toSet(),
+                homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL && !it.account.excludeFromReports }.map { it.account.id }.toSet(),
                 app.khutru.core.calendar.PeriodCalculator(display.calendar), today, zone),
             monthIncome = month.filter { it.type == TxnType.INCOME && it.accountId in homeIds }.sumOf { it.amount },
             monthExpense = month.filter { it.type == TxnType.EXPENSE && it.accountId in homeIds }.sumOf { it.amount },

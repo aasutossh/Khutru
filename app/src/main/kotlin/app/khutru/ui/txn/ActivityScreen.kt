@@ -149,8 +149,9 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
             monthAnchor = a, range = r, query = q,
             days = filtered.groupBy { java.time.Instant.ofEpochMilli(it.txn.date).atZone(zone).toLocalDate() }
                 .toSortedMap(compareByDescending { it }).map { it.key to it.value },
-            income = filtered.filter { it.txn.type == TxnType.INCOME }.sumOf { it.txn.amount },
-            expense = filtered.filter { it.txn.type == TxnType.EXPENSE }.sumOf { it.txn.amount },
+            // Totals leave out accounts held for others; their entries are still listed.
+            income = filtered.filter { it.txn.type == TxnType.INCOME && it.txn.accountId !in othersIds(accs) }.sumOf { it.txn.amount },
+            expense = filtered.filter { it.txn.type == TxnType.EXPENSE && it.txn.accountId !in othersIds(accs) }.sumOf { it.txn.amount },
             categories = catMap, accountNames = names, accountCurrency = accs.associate { it.id to it.currency },
             people = people, personFilter = pf,
         )
@@ -349,3 +350,5 @@ fun CompactSearchField(query: String, onChange: (String) -> Unit, placeholder: S
         },
     )
 }
+
+private fun othersIds(accs: List<app.khutru.data.db.AccountEntity>): Set<String> = accs.filter { it.excludeFromReports }.mapTo(HashSet()) { it.id }

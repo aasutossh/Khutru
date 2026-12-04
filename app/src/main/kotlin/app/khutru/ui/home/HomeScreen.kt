@@ -89,6 +89,34 @@ fun HomeScreen(
                 }
             },
         )
+        val AccountItem: @Composable (AccountRow) -> Unit = { row ->
+                val a = row.account
+                val tint = colorOf(a.color, MaterialTheme.colorScheme.primary)
+                ListItem(
+                    modifier = Modifier.clickable { onOpenAccount(a.id) },
+                    leadingContent = { IconBadge(KIcons.forAccount(a.kind, a.subtype), tint) },
+                    headlineContent = { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = {
+                        val parts = buildList {
+                            if (row.shared) add("Shared with you")
+                            a.institution?.let { add(it) }
+                            if (a.locked) add("Locked")
+                            if (a.kind == AccountKind.CREDIT_CARD && a.creditLimit != null)
+                                add("Available " + d.money(a.creditLimit + row.balance, d.currency(a.currency), compact = true))
+                        }
+                        if (parts.isNotEmpty()) Text(parts.joinToString(" · "), maxLines = 1)
+                    },
+                    trailingContent = {
+                        Text(d.money(row.balance, d.currency(a.currency)), style = MaterialTheme.typography.titleMedium,
+                            color = if (row.balance < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
+                    },
+                )
+                if (a.kind == AccountKind.CREDIT_CARD && a.creditLimit != null && a.creditLimit > 0) {
+                    val used = (-row.balance).coerceAtLeast(0).toFloat() / a.creditLimit
+                    LinearProgressIndicator(progress = { used.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().padding(start = 72.dp, end = 16.dp, bottom = 8.dp))
+                }
+            }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
             item { SpendCard(vm.spend.collectAsStateWithLifecycle().value, state, onOpenFocus, onOpenReports) }
 
@@ -158,33 +186,16 @@ fun HomeScreen(
                         action = { FilledTonalButton(onClick = onAddAccount) { Text("Add account") } })
                 }
             }
-            items(state.accounts.filter { features[app.khutru.settings.Feature.LOANS] || it.account.kind != AccountKind.LOAN }, key = { it.account.id }) { row ->
-                val a = row.account
-                val tint = colorOf(a.color, MaterialTheme.colorScheme.primary)
-                ListItem(
-                    modifier = Modifier.clickable { onOpenAccount(a.id) },
-                    leadingContent = { IconBadge(KIcons.forAccount(a.kind, a.subtype), tint) },
-                    headlineContent = { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = {
-                        val parts = buildList {
-                            if (row.shared) add("Shared with you")
-                            a.institution?.let { add(it) }
-                            if (a.locked) add("Locked")
-                            if (a.kind == AccountKind.CREDIT_CARD && a.creditLimit != null)
-                                add("Available " + d.money(a.creditLimit + row.balance, d.currency(a.currency), compact = true))
-                        }
-                        if (parts.isNotEmpty()) Text(parts.joinToString(" · "), maxLines = 1)
-                    },
-                    trailingContent = {
-                        Text(d.money(row.balance, d.currency(a.currency)), style = MaterialTheme.typography.titleMedium,
-                            color = if (row.balance < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
-                    },
-                )
-                if (a.kind == AccountKind.CREDIT_CARD && a.creditLimit != null && a.creditLimit > 0) {
-                    val used = (-row.balance).coerceAtLeast(0).toFloat() / a.creditLimit
-                    LinearProgressIndicator(progress = { used.coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().padding(start = 72.dp, end = 16.dp, bottom = 8.dp))
+            val visible = state.accounts.filter { features[app.khutru.settings.Feature.LOANS] || it.account.kind != AccountKind.LOAN }
+            val (theirs, mine) = visible.partition { it.account.excludeFromReports }
+            items(mine, key = { it.account.id }) { row -> AccountItem(row) }
+            if (theirs.isNotEmpty()) {
+                item {
+                    SectionHeader("Held for others")
+                    Text("Family members' money you look after: not counted in your spending.", Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                items(theirs, key = { it.account.id }) { row -> AccountItem(row) }
             }
 
             if (state.trend.isNotEmpty()) item {
