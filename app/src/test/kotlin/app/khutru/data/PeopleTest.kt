@@ -37,6 +37,19 @@ class PeopleTest {
         txns.save(TxnDraft(type = type, accountId = "a", amount = 100, date = 1, lines = listOf(LineDraft(cat, 100)), spentBy = by))
     private suspend fun by(id: String) = db.txns().get(id)!!.txn.spentBy
 
+    @Test fun meIsCreatedOnceAndReusesAnUnlinkedMe() = runBlocking {
+        val id = people.ensureMe()
+        assertEquals(id, people.ensureMe())
+        assertEquals(id, people.me()?.id)
+        assertEquals("Me", people.me()?.name)
+    }
+
+    @Test fun anExistingUnlinkedMeIsLinkedInsteadOfDuplicated() = runBlocking {
+        val mine = people.add("me")
+        assertEquals(mine, people.ensureMe())
+        assertEquals(1, db.people().observeAll().first().size)
+    }
+
     @Test fun assignByCategoryIncludesSubcategoriesAndRespectsOnlyUnset() = runBlocking {
         val school = cats.create("School", CategoryType.EXPENSE, null, null, null)
         val fees = cats.create("Fees", CategoryType.EXPENSE, school, null, null)

@@ -48,6 +48,7 @@ class KhutruApp : Application() {
         container = AppContainer(this)
         container.appScope.launch {
             container.categories.seedDefaultsIfNeeded()
+            container.people.ensureMe()
             container.recurring.generateDue()
         }
         // The widget hides the amount when privacy mode or the app lock is on: redraw when they change.

@@ -223,7 +223,8 @@ fun HomeScreen(
 private fun SpendCard(s: SpendSummary?, state: HomeState, onOpenFocus: (String, String) -> Unit, onOpenReports: () -> Unit) {
     val d = LocalDisplay.current
     val features = app.khutru.settings.LocalFeatures.current
-    val showPeople = features[app.khutru.settings.Feature.SPENT_BY] && (s?.byPerson?.any { it.id != null } == true)
+    // Worth a switch only when spending is split between at least two (people, or "not set").
+    val showPeople = features[app.khutru.settings.Feature.SPENT_BY] && (s?.byPerson?.count { it.amount > 0 } ?: 0) >= 2
     var byPerson by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val onCard = MaterialTheme.colorScheme.onPrimaryContainer
     Card(

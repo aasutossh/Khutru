@@ -1,5 +1,6 @@
 package app.khutru.data
 
+import kotlinx.coroutines.flow.first
 import androidx.room.withTransaction
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.data.db.PersonEntity
@@ -21,6 +22,18 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
     }
 
     suspend fun rename(id: String, name: String) = touch(id) { it.copy(name = name.trim().ifEmpty { it.name }) }
+
+    /**
+     * Whoever uses the app is a person: makes sure "Me" exists and is linked to this phone's user (an unlinked person
+     * already named "Me" is reused). New expenses then default to Me unless a category says otherwise.
+     */
+    suspend fun ensureMe(): String {
+        me()?.let { return it.id }
+        val existing = db.people().observeAll().first().firstOrNull { it.userId == null && it.name.equals("Me", ignoreCase = true) }
+        val user = session.userId()
+        if (existing != null) { touch(existing.id) { it.copy(userId = user) }; return existing.id }
+        return add("Me", user)
+    }
 
     /** The person linked to the signed-in user (or to this phone before sync), if any. */
     suspend fun me(): PersonEntity? = db.people().forUser(session.userId())
