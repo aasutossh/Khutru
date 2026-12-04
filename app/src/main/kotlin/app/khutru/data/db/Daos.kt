@@ -150,6 +150,8 @@ interface TxnDao {
 
     @Transaction
     @Query("SELECT * FROM txn WHERE id = :id") suspend fun get(id: String): TxnWithLines?
+    @Transaction
+    @Query("SELECT * FROM txn WHERE sourceRef = :ref AND deleted = 0 LIMIT 1") suspend fun bySourceRef(ref: String): TxnWithLines?
 
     @Upsert suspend fun upsertTxn(txn: TxnEntity)
 

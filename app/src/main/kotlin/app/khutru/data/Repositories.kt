@@ -14,6 +14,7 @@ import app.khutru.data.db.TxnLineEntity
 import app.khutru.data.db.TxnStatus
 import app.khutru.data.db.TxnTagEntity
 import app.khutru.data.db.TxnType
+import app.khutru.data.db.TxnWithLines
 import app.khutru.settings.SettingsRepository
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -77,6 +78,22 @@ class CategoryRepository(private val db: KhutruDatabase, private val session: Se
     }
 
     /** Soft-deletes a category with no entries (and its subcategories, which must be unused too). */
+    /**
+     * The category for each kind of bank charge, under "Fees & Charges" (created if missing, e.g. on phones set up
+     * before charges were tracked). Matched by name, so renamed ones are recreated rather than guessed.
+     */
+    suspend fun chargeCategories(): Map<app.khutru.core.sms.ChargeKind, String> {
+        val all = db.categories().all().filter { it.type == CategoryType.EXPENSE }
+        val parent = all.firstOrNull { it.parentId == null && it.name.equals(FEES, ignoreCase = true) }?.id
+            ?: create(FEES, CategoryType.EXPENSE, null, "receipt", 0xFF9E9E9E.toInt())
+        val children = db.categories().all().filter { it.parentId == parent }
+        return app.khutru.core.sms.ChargeKind.entries.associateWith { kind ->
+            val name = CHARGE_NAMES.getValue(kind)
+            children.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
+                ?: create(name, CategoryType.EXPENSE, parent, "receipt", 0xFF9E9E9E.toInt())
+        }
+    }
+
     suspend fun deleteUnused(id: String) {
         val all = db.categories().all()
         val victims = all.filter { it.id == id || it.parentId == id }
@@ -205,6 +222,25 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
     }
 
     suspend fun delete(id: String) = changed(id) { db.txns().softDelete(id, now(), session.userId()) }
+
+    /** The bank-charge entry saved with entry [txnId], if any. */
+    suspend fun chargeFor(txnId: String): TxnWithLines? = db.txns().bySourceRef(CHARGE_REF + txnId)
+
+    /**
+     * Keeps entry [txnId]'s bank charge in step: [charge] is (amount, category) or null to remove it. The charge is
+     * an expense of its own on the same account and date, so a year's transfer or ATM charges add up by category.
+     */
+    suspend fun saveCharge(txnId: String, charge: Pair<Long, String>?, title: String) {
+        val existing = chargeFor(txnId)
+        if (charge == null) { existing?.let { delete(it.txn.id) }; return }
+        val main = db.txns().get(txnId)?.txn ?: return
+        val (amount, category) = charge
+        save(TxnDraft(
+            id = existing?.txn?.id ?: newId(), type = TxnType.EXPENSE, accountId = main.accountId, amount = amount,
+            date = main.date, title = title, lines = listOf(LineDraft(category, amount, id = existing?.lines?.firstOrNull { !it.deleted }?.id ?: newId())),
+            source = main.source, sourceRef = CHARGE_REF + txnId,
+        ))
+    }
     suspend fun restore(id: String) = changed(id) { db.txns().restore(id, now(), session.userId()) }
 
     suspend fun post(id: String) = changed(id) {
@@ -309,3 +345,15 @@ data class EntrySnapshot(
         )
     }
 }
+
+private const val FEES = "Fees & Charges"
+/** Category names for each kind of bank charge (see DefaultCategories). */
+val CHARGE_NAMES: Map<app.khutru.core.sms.ChargeKind, String> = mapOf(
+    app.khutru.core.sms.ChargeKind.TRANSFER to "Transfer charges",
+    app.khutru.core.sms.ChargeKind.ATM to "ATM charges",
+    app.khutru.core.sms.ChargeKind.CARD to "Card fees",
+    app.khutru.core.sms.ChargeKind.OTHER to "Bank charges",
+)
+
+/** sourceRef of a bank-charge entry: this prefix and the id of the entry it was charged on. */
+const val CHARGE_REF = "charge:"

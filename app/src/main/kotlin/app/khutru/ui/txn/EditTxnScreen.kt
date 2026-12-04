@@ -1,5 +1,6 @@
 package app.khutru.ui.txn
 
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.filled.Receipt
@@ -227,6 +228,8 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                         onClick = { openKeypad(RECEIVED) },
                     )
                 }
+
+                if (vm.chargeAllowed(s)) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
 
                 if (loanMode == LoanMode.REPAY && s.loanId != null) {
                     AmountDisplay(
@@ -719,4 +722,46 @@ private fun android.content.Context.findActivity(): android.app.Activity? {
     var c: android.content.Context? = this
     while (c is android.content.ContextWrapper) { if (c is android.app.Activity) return c; c = c.baseContext }
     return null
+}
+
+/**
+ * A bank charge taken with this payment (the Rs 8 on a connectIPS transfer, an ATM fee). Saved as its own expense
+ * under Fees & Charges so a year's charges can be seen by kind.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChargeRow(s: EditTxnUi, vm: EditTxnViewModel, ccy: app.khutru.core.money.Currency, onFocus: () -> Unit) {
+    val d = LocalDisplay.current
+    if (!s.chargeOn) {
+        TextButton(onClick = { vm.setChargeOn(true) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
+            Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Bank charge")
+        }
+        return
+    }
+    androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Bank charge", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = { vm.setChargeOn(false) }) { Icon(Icons.Filled.Close, "Remove bank charge") }
+            }
+            s.chargeFromTotal?.let { total ->
+                Text("The SMS showed ${d.money(total, ccy)}; the extra ${d.money(total - (vm.amountMinor(s) ?: total), ccy)} looks like a charge. " +
+                    "Remove it if it is not.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                app.khutru.core.sms.ChargeKind.entries.forEach { k ->
+                    FilterChip(selected = s.chargeKind == k, onClick = { vm.setChargeKind(k) }, label = { Text(k.label) })
+                }
+            }
+            OutlinedTextField(value = s.chargeExpr, onValueChange = vm::setChargeExpr, singleLine = true,
+                label = { Text("Charge (${ccy.code})") }, prefix = { Text(ccy.symbol + " ") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onFocus() })
+            val charge = vm.evalMinor(s.chargeExpr, ccy) ?: 0
+            vm.amountMinor(s)?.let { amt ->
+                if (charge > 0) Text("Total taken from the account: ${d.money(amt + charge, ccy)}", style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }

@@ -100,6 +100,9 @@ data class ReportsState(
     /** Top categories month by month over the last 6 months (or the chosen range when longer). */
     val trend: app.khutru.core.report.Trend? = null,
     val largest: List<app.khutru.core.report.Entry> = emptyList(),
+    /** Bank charges by kind (transfer, ATM, card, other) in the range, and in the fiscal year so far. */
+    val charges: List<Slice> = emptyList(),
+    val chargesYear: List<Slice> = emptyList(),
     /** For ranges of about three months or more. */
     val year: app.khutru.core.report.YearSummary? = null,
     val flow: List<FlowBucket> = emptyList(),
@@ -180,6 +183,9 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         var trendStart = monthNow; repeat(5) { trendStart = periods.previous(trendStart) }
         val trendRange = if (range.days >= 150) range else DateRange(trendStart.start, minOf(range.endInclusive, today))
         val summary = r.yearSummary(range)
+        val feesParent = cats.firstOrNull { it.parentId == null && it.name.equals("Fees & Charges", true) && !it.deleted }?.id
+        val chargeNames = app.khutru.data.CHARGE_NAMES.values.map { it.lowercase() }.toSet()
+        fun chargesIn(rg: DateRange) = feesParent?.let { id -> r.categoryBreakdown(rg, income = false, parentId = id).filter { it.name.lowercase() in chargeNames && it.amount > 0 } }.orEmpty()
         val worthRange = if (range.days < 90) DateRange(periods.resolve(RangePreset.THIS_MONTH, today).start.minusMonths(11), range.endInclusive) else range
         ReportsState(
             ready = true, range = range, bucket = bucket,
@@ -187,6 +193,8 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             toDateDays = elapsed, movers = movers,
             trend = r.categoryTrend(trendRange, PeriodType.MONTH, topN = 5).takeIf { it.periods.size >= 2 && it.series.isNotEmpty() },
             largest = summary.largestExpenses, year = summary.takeIf { range.days >= 85 },
+            charges = chargesIn(range),
+            chargesYear = if (inp.choice == RangeChoice.THIS_FY) emptyList() else chargesIn(periods.resolve(RangePreset.THIS_FISCAL_YEAR, today)),
             flow = r.incomeExpense(range, bucket),
             expenseSlices = r.categoryBreakdown(range, income = false, parentId = inp.drill?.first),
             incomeSlices = r.categoryBreakdown(range, income = true),
@@ -321,6 +329,18 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             } }
+            if (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty()) item {
+                Section("Bank charges") {
+                    if (s.charges.isEmpty()) Text("None in this range.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    s.charges.forEach { sl -> Row { Text(sl.name, Modifier.weight(1f)); Text(d.money(sl.amount)) } }
+                    if (s.charges.size > 1) Row { Text("Total", Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(d.money(s.charges.sumOf { it.amount }), fontWeight = FontWeight.SemiBold) }
+                    if (s.chargesYear.isNotEmpty()) {
+                        Text("This fiscal year: " + s.chargesYear.joinToString(" · ") { it.name.removeSuffix("s").removeSuffix(" charge") + " " + d.money(it.amount) } +
+                            " · total " + d.money(s.chargesYear.sumOf { it.amount }),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             if (s.largest.isNotEmpty()) item {
                 Section("Largest expenses") {
                     s.largest.forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { onOpenTxn(e.id) } }

@@ -19,7 +19,7 @@ object DefaultCategories {
         CategorySeed("Social", "people", 0xFF26A69A, listOf("Wedding & Bratabandha", "Donations", "Guests")),
         CategorySeed("Personal", "person", 0xFF78909C, listOf("Haircut & Care", "Subscriptions", "Hobbies")),
         CategorySeed("Travel", "flight", 0xFF29B6F6, listOf("Tickets", "Hotel", "Trek")),
-        CategorySeed("Fees & Charges", "receipt", 0xFF9E9E9E, listOf("Bank charges", "Loan interest", "Taxes", "Card fees")),
+        CategorySeed("Fees & Charges", "receipt", 0xFF9E9E9E, listOf("Transfer charges", "ATM charges", "Bank charges", "Card fees", "Loan interest", "Taxes")),
     )
 
     val income: List<CategorySeed> = listOf(

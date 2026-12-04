@@ -74,6 +74,12 @@ data class EditTxnUi(
     /** The recurring rule and scheduled payment this entry pays (e.g. rent for 1 Poush). */
     val recurringId: String? = null,
     val occurrence: LocalDate? = null,
+    /** A bank charge recorded with this entry as its own expense (e.g. the Rs 8 on a connectIPS transfer). */
+    val chargeOn: Boolean = false,
+    val chargeExpr: String = "",
+    val chargeKind: app.khutru.core.sms.ChargeKind = app.khutru.core.sms.ChargeKind.TRANSFER,
+    /** The SMS total when the charge was split off it automatically, to explain the suggestion. */
+    val chargeFromTotal: Long? = null,
     val error: String? = null,
     val saved: Boolean = false,
 )
@@ -277,6 +283,11 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                     lines = if (live.size > 1) live.map { SplitLineUi(it.id, it.categoryId, fmt(it.amount), it.note ?: "") } else emptyList(),
                 )
                 linkedAtOpen = t.recurringId to t.occurrence?.let(LocalDate::ofEpochDay)
+                c.txns.chargeFor(t.id)?.let { fee ->
+                    val kinds = c.categories.chargeCategories().entries.associate { (k, v) -> v to k }
+                    _ui.update { it.copy(chargeOn = true, chargeExpr = fmt(fee.txn.amount),
+                        chargeKind = kinds[fee.lines.firstOrNull { l -> !l.deleted }?.categoryId] ?: app.khutru.core.sms.ChargeKind.OTHER) }
+                }
             }
         }
     }
@@ -297,7 +308,10 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         val ccy = account?.currency?.let { Currencies.find(it) } ?: Currencies.NPR
         val (from, to) = when {
             type == TxnType.TRANSFER && isCardPaymentIn -> null to account?.id // card is the destination; pick the bank
-            else -> (account?.id ?: accs.firstOrNull()?.id) to counter?.id
+            // No single match (e.g. two accounts with the same last digits): an account with those digits is a better
+            // guess than the first account, which is often Cash.
+            else -> (account?.id ?: p.accountHint?.let { h -> accs.firstOrNull { a -> a.accountHint?.let { it.endsWith(h) || h.endsWith(it) } == true }?.id }
+                ?: accs.firstOrNull()?.id) to counter?.id
         }
         val title = p.merchant ?: p.hint?.note ?: when (p.hint?.kind) {
             HintKind.LOAN_INSTALLMENT -> "Loan EMI"
@@ -311,12 +325,19 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         val r = c.rules.apply(app.khutru.core.rules.Candidate(p.amountMinor, p.direction, merchant = p.merchant, rawText = item.raw,
             sender = item.sender, institution = p.institution, accountId = from))
         val ruleTransfer = r.transferToAccountId?.takeIf { it != (r.accountId ?: from) && accs.any { a -> a.id == it } }
+        // A message that is itself a bank charge goes to that charge's category; a transfer that carries one
+        // (7,108 = 7,100 sent + Rs 8) is split, and the charge saved as its own expense.
+        val chargeMsg = app.khutru.core.sms.BankCharges.chargeOf(p.remarks).takeIf { p.direction == Direction.DEBIT && ruleTransfer == null }
+        val split = if (chargeMsg == null && r.categoryId == null) app.khutru.core.sms.BankCharges.suggestSplit(p.amountMinor, p.direction, p.hint) else null
         val ruleCategory = r.categoryId?.takeIf { ruleTransfer == null }
+            ?: chargeMsg?.let { c.categories.chargeCategories()[it] }
+        fun fmt(minor: Long) = minor.toMajorUnits(ccy).stripTrailingZeros().toPlainString()
         return EditTxnUi(
-            loaded = true, isNew = true, type = if (ruleTransfer != null) TxnType.TRANSFER else type,
-            expr = p.amountMinor.toMajorUnits(ccy).stripTrailingZeros().toPlainString(),
+            loaded = true, isNew = true, type = if (ruleTransfer != null) TxnType.TRANSFER else if (chargeMsg != null) TxnType.EXPENSE else type,
+            expr = fmt(split?.principal ?: p.amountMinor),
+            chargeOn = split != null, chargeExpr = split?.let { fmt(it.charge) } ?: "", chargeFromTotal = split?.let { p.amountMinor },
             accountId = r.accountId?.takeIf { id -> accs.any { it.id == id } } ?: from, toAccountId = ruleTransfer ?: to,
-            title = r.title ?: title, categoryId = ruleCategory,
+            title = r.title ?: chargeMsg?.label ?: title, categoryId = ruleCategory,
             note = listOfNotNull(p.remarks, p.ref?.let { "Ref $it" }).joinToString(" · "),
             date = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalDate(),
         )
@@ -348,6 +369,11 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         }
     }
     fun setInterestExpr(e: String) = _ui.update { it.copy(interestExpr = e, error = null) }
+    fun setChargeOn(on: Boolean) = _ui.update { it.copy(chargeOn = on, chargeFromTotal = if (on) it.chargeFromTotal else null, error = null) }
+    fun setChargeExpr(e: String) = _ui.update { it.copy(chargeExpr = e.filter { ch -> ch.isDigit() || ch == '.' }.take(9), error = null) }
+    fun setChargeKind(k: app.khutru.core.sms.ChargeKind) = _ui.update { it.copy(chargeKind = k) }
+    /** Whether this kind of entry can carry a bank charge. */
+    fun chargeAllowed(s: EditTxnUi = _ui.value) = s.loanMode == null && (s.type == TxnType.EXPENSE || s.type == TxnType.TRANSFER)
 
     fun setType(t: TxnType) = _ui.update {
         it.copy(type = t, loanMode = null, categoryId = if (t != it.type) null else it.categoryId, split = it.split && t != TxnType.TRANSFER, error = null)
@@ -427,6 +453,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             else -> listOf(LineDraft(s.categoryId, amount))
         }
         val time = if (s.date == LocalDate.now(zone)) LocalTime.now(zone) else LocalTime.NOON
+        val charge = if (s.chargeOn && chargeAllowed(s)) evalMinor(s.chargeExpr, fromCcy)?.takeIf { it > 0 } ?: return@launch fail("Enter the bank charge, or remove it") else null
         try {
             c.txns.save(TxnDraft(
                 id = s.id, type = s.type, accountId = account, toAccountId = s.toAccountId.takeIf { s.type == TxnType.TRANSFER },
@@ -438,6 +465,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             ))
             if (s.recurringId to s.occurrence != linkedAtOpen)
                 c.txns.linkRecurring(s.id, s.recurringId, s.occurrence?.toEpochDay())
+            c.txns.saveCharge(s.id, charge?.let { it to c.categories.chargeCategories().getValue(s.chargeKind) }, s.chargeKind.label)
             if (inboxId != null && s.isNew) c.capture.markPosted(inboxId, s.id)
             pendingReceipts.value.forEach { c.receipts.attach(s.id, it) }
             pendingReceipts.value = emptyList()
@@ -480,7 +508,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     }
 
     fun delete() = viewModelScope.launch {
-        if (!_ui.value.isNew) c.txns.delete(_ui.value.id)
+        if (!_ui.value.isNew) { c.txns.delete(_ui.value.id); c.txns.saveCharge(_ui.value.id, null, "") }
         _ui.update { it.copy(saved = true) }
     }
 
