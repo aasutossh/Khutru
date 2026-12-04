@@ -144,7 +144,25 @@ fun HomeScreen(
         item(key = "start") { GettingStarted(vm, state, onAddAccount, onOpenInbox, onAddEntry, onOpenBudgets, onOpenSalary) }
         shown.forEach { w ->
             item(key = w.name) {
+                // Long-press a widget: its own quick actions (Edit home opens only from the top-right button).
+                var menu by remember { mutableStateOf(false) }
+                val edit = { menu = true }
                 Box(Modifier.animateItem()) {
+                    androidx.compose.material3.DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(24.dp, 0.dp)) {
+                        @Composable fun act(label: String, go: () -> Unit) = androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; go() })
+                        when (w) {
+                            HomeWidget.REVIEW -> act("Review bank SMS", onOpenInbox)
+                            HomeWidget.PAYDAY -> act("Salary & bonus", onOpenSalary)
+                            HomeWidget.FLOW -> { act("See this month's entries", onSeeAllActivity); act("Open Reports", onOpenReports) }
+                            HomeWidget.CATEGORIES, HomeWidget.PEOPLE, HomeWidget.TREND, HomeWidget.HEATMAP, HomeWidget.NET_WORTH -> act("Open Reports", onOpenReports)
+                            HomeWidget.ACCOUNTS -> act("Add account", onAddAccount)
+                            HomeWidget.BUDGETS -> act("Budgets", onOpenBudgets)
+                            HomeWidget.UPCOMING -> act("See all bills", onOpenBills)
+                            HomeWidget.RECENT -> { act("Add entry", onAddEntry); act("See all", onSeeAllActivity) }
+                            HomeWidget.TAG -> vm.activeTag.value?.let { t -> act("Open #${t.name}") { onOpenTag(t.tagId) } }
+                        }
+                        act("Hide from Home") { vm.setLayout(layout.toggle(w)) }
+                    }
                     when (w) {
                         HomeWidget.REVIEW -> ReviewWidget(vm, onOpenInbox, edit)
                         HomeWidget.PAYDAY -> PaydayWidget(vm, onOpenSalary, edit)
@@ -162,13 +180,6 @@ fun HomeScreen(
                         HomeWidget.HEATMAP -> HeatmapWidget(state, edit)
                         HomeWidget.NET_WORTH -> NetWorthWidget(state, onOpenReports, edit)
                     }
-                }
-            }
-        }
-        item(key = "edit") {
-            Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
-                OutlinedButton(onClick = edit, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Filled.Tune, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Add or arrange widgets")
                 }
             }
         }
