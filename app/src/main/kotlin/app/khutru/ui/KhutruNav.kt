@@ -347,13 +347,18 @@ fun KhutruNav(
         }
         AnimatedVisibility(
             visible = route == Routes.HOME || route == Routes.ACTIVITY,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = inner.calculateBottomPadding() + NavBarHeight + 16.dp),
-            enter = scaleIn(tween(200)) + fadeIn(tween(200)), exit = scaleOut(tween(150)) + fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = inner.calculateBottomPadding() + NavBarHeight + 4.dp),
+            // Scale only: fading a button with a shadow draws the shadow wrongly while it fades.
+            enter = scaleIn(tween(200)), exit = scaleOut(tween(150)),
         ) {
             ExtendedFloatingActionButton(
                 onClick = { nav.navigate(Routes.editTxn()) },
+                // One steady shadow: it does not grow or shift when pressed.
+                elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(4.dp, 4.dp, 4.dp, 4.dp),
+                // The padding sits inside the animation's layer, so the shadow has room there: with the layer the
+                // button's own size, the shadow was clipped to hard edges and jumped when pressed.
                 // Its text is not read out reliably on its own, so name it for TalkBack.
-                modifier = Modifier.semantics { contentDescription = "Add entry" },
+                modifier = Modifier.padding(12.dp).semantics { contentDescription = "Add entry" },
                 icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") },
             )
         }
