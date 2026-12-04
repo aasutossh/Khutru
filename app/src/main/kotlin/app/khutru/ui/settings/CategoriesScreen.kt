@@ -1,8 +1,5 @@
 package app.khutru.ui.settings
 
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,33 +10,28 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +42,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -62,7 +60,14 @@ import app.khutru.AppContainer
 import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.CategoryType
 import app.khutru.ui.components.IconBadge
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KChoiceChips
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KField
 import app.khutru.ui.components.KIcons
+import app.khutru.ui.components.KMoreOptions
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.components.colorOf
 import app.khutru.ui.container
 import kotlinx.coroutines.flow.SharingStarted
@@ -95,13 +100,12 @@ class CategoriesViewModel(private val c: AppContainer) : ViewModel() {
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { CategoriesViewModel(container()) } } }
 }
 
-/** Dialog target: edit an existing category, or create one (optionally under a parent). */
+/** Editor target: edit an existing category, or create one (optionally under a parent). */
 private sealed interface Editing {
     data class Existing(val cat: CategoryEntity, val uses: Int, val hasChildren: Boolean) : Editing
     data class New(val type: CategoryType, val parent: CategoryEntity?) : Editing
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(factory = CategoriesViewModel.Factory)) {
     val tree by vm.tree.collectAsStateWithLifecycle()
@@ -110,42 +114,34 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
     var merging by remember { mutableStateOf<CategoryEntity?>(null) }
     val type = if (tab == 0) CategoryType.EXPENSE else CategoryType.INCOME
     val shown = tree.filter { it.cat.type == type }
+    val (active, archived) = shown.partition { !it.cat.archived }
 
-    Scaffold(
-        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Categories") }) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { editing = Editing.New(type, null) }, modifier = Modifier.semantics { contentDescription = "New category" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Category") }) },
-    ) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner)) {
-            PrimaryTabRow(selectedTabIndex = tab) {
-                Tab(tab == 0, { tab = 0 }, text = { Text("Expense") })
-                Tab(tab == 1, { tab = 1 }, text = { Text("Income") })
+    KPage(
+        title = "Categories",
+        onBack = onBack,
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = { editing = Editing.New(type, null) }, icon = { Icon(Icons.Filled.Add, null) },
+                text = { Text("New category") })
+        },
+    ) {
+        item(key = "type") {
+            KChoiceChips(listOf(0 to "Spending", 1 to "Income"), tab, { tab = it }, Modifier.padding(horizontal = 20.dp))
+        }
+        if (shown.isEmpty()) item(key = "empty") {
+            KCard {
+                Text("No ${if (tab == 0) "spending" else "income"} categories yet. Add one with New category.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                items(shown.sortedBy { it.cat.archived }, key = { it.cat.id }) { node ->
-                    val color = colorOf(node.cat.color, MaterialTheme.colorScheme.primary)
-                    Column {
-                        ListItem(
-                            modifier = Modifier.clickable { editing = Editing.Existing(node.cat, node.uses, node.children.isNotEmpty()) },
-                            leadingContent = { IconBadge(KIcons.of(node.cat.icon), color) },
-                            headlineContent = { Text(node.cat.name + if (node.cat.archived) " (archived)" else "") },
-                            supportingContent = { Text("${node.uses + node.children.sumOf { it.second }} entries · ${node.children.size} sub") },
-                            trailingContent = { IconButton(onClick = { editing = Editing.New(type, node.cat) }) { Icon(Icons.Filled.Add, "Add subcategory") } },
-                        )
-                        node.children.forEach { (ch, uses) ->
-                            ListItem(
-                                modifier = Modifier.clickable { editing = Editing.Existing(ch, uses, false) }.padding(start = 40.dp),
-                                headlineContent = { Text(ch.name + if (ch.archived) " (archived)" else "", style = MaterialTheme.typography.bodyLarge) },
-                                supportingContent = { Text("$uses entries") },
-                            )
-                        }
-                    }
-                }
-            }
+        }
+        active.forEach { node -> item(key = node.cat.id) { CategoryCard(node, onEdit = { editing = it }, onAddSub = { editing = Editing.New(type, node.cat) }) } }
+        if (archived.isNotEmpty()) {
+            item(key = "archived-label") { KSectionLabel("Archived") }
+            archived.forEach { node -> item(key = node.cat.id) { CategoryCard(node, onEdit = { editing = it }, onAddSub = { editing = Editing.New(type, node.cat) }) } }
         }
     }
 
     editing?.let { e ->
-        CategoryDialog(e, onDismiss = { editing = null },
+        CategorySheet(e, onDismiss = { editing = null },
             onSave = { name, icon, color ->
                 when (e) {
                     is Editing.Existing -> vm.save(e.cat.copy(name = name, icon = icon, color = color))
@@ -167,10 +163,11 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
             title = { Text("Merge \"${from.name}\" into…") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text("All its entries move to the category you pick, then \"${from.name}\" is removed.", style = MaterialTheme.typography.bodySmall)
+                    Text("Its entries move to the category you pick, then \"${from.name}\" is removed.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     targets.forEach { t ->
                         Text((t.parentId?.let { names[it] + " › " } ?: "") + t.name,
-                            Modifier.fillMaxWidth().clickable { vm.merge(from.id, t.id); merging = null }.padding(vertical = 12.dp))
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { vm.merge(from.id, t.id); merging = null }.padding(vertical = 12.dp))
                     }
                 }
             },
@@ -179,55 +176,104 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun entries(n: Int) = if (n == 1) "1 entry" else "$n entries"
+
+/** One top-level category and its subcategories, in one card. */
 @Composable
-private fun CategoryDialog(
+private fun CategoryCard(node: CategoryNode, onEdit: (Editing) -> Unit, onAddSub: () -> Unit) {
+    val color = colorOf(node.cat.color, MaterialTheme.colorScheme.primary)
+    KCard(padding = PaddingValues(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onEdit(Editing.Existing(node.cat, node.uses, node.children.isNotEmpty())) },
+            verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(KIcons.of(node.cat.icon), color, size = 36.dp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(node.cat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(entries(node.uses + node.children.sumOf { it.second }), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onAddSub) { Icon(Icons.Filled.Add, "Add subcategory to ${node.cat.name}") }
+        }
+        node.children.forEach { (ch, uses) ->
+            KDivider()
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onEdit(Editing.Existing(ch, uses, false)) }.padding(start = 48.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(ch.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (ch.archived) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                Text(if (ch.archived) "Archived" else entries(uses), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun CategorySheet(
     e: Editing, onDismiss: () -> Unit, onSave: (String, String?, Int?) -> Unit,
     onArchive: () -> Unit, onDelete: () -> Unit, onMerge: () -> Unit,
 ) {
     val existing = (e as? Editing.Existing)?.cat
-    val isSub = existing?.parentId != null || (e is Editing.New && e.parent != null)
+    val parent = (e as? Editing.New)?.parent
+    val isSub = existing?.parentId != null || parent != null
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var icon by remember { mutableStateOf(existing?.icon) }
     var color by remember { mutableStateOf(existing?.color) }
     var confirmDelete by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(when { existing != null -> "Edit category"; isSub -> "New subcategory of ${(e as Editing.New).parent!!.name}"; else -> "New category" }) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(when { existing != null -> "Edit category"; parent != null -> "New subcategory of ${parent.name}"; else -> "New category" },
+                Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!isSub) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KIcons.categoryKeys.forEach { k ->
-                            val sel = icon == k
-                            Box(Modifier.size(40.dp).clip(CircleShape).background(if (sel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                                .clickable { icon = k }, contentAlignment = Alignment.Center) { Icon(KIcons.of(k), k) }
-                        }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Swatches.forEach { sw ->
-                            val sel = color == sw.toArgb()
-                            Box(Modifier.size(32.dp).clip(CircleShape).background(sw)
-                                .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                .clickable { color = sw.toArgb() })
-                        }
+                    IconBadge(KIcons.of(icon), colorOf(color, MaterialTheme.colorScheme.primary), size = 44.dp)
+                    Spacer(Modifier.width(12.dp))
+                }
+                KField(name, { name = it.take(40) }, "Name", Modifier.weight(1f))
+            }
+            if (!isSub) KMoreOptions(
+                title = "Icon and colour",
+                summary = listOfNotNull("Icon chosen".takeIf { icon != null }, "colour chosen".takeIf { color != null })
+                    .joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { "Default look" },
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    KIcons.categoryKeys.forEach { k ->
+                        val sel = icon == k
+                        Box(Modifier.size(48.dp).clip(CircleShape)
+                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                            .semantics { selected = sel; role = Role.RadioButton }
+                            .clickable { icon = k }, contentAlignment = Alignment.Center) { Icon(KIcons.of(k), k) }
                     }
                 }
-                if (e is Editing.Existing) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = onArchive) { Text(if (e.cat.archived) "Restore" else "Archive") }
-                        if (e.uses > 0 || e.hasChildren) TextButton(onClick = onMerge) { Text("Merge…") }
-                        if (e.uses == 0 && !e.hasChildren) TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Swatches.forEachIndexed { i, sw ->
+                        val sel = color == sw.toArgb()
+                        Box(Modifier.size(48.dp).clip(CircleShape).clickable { color = sw.toArgb() }
+                            .semantics { contentDescription = "Colour ${i + 1}"; selected = sel; role = Role.RadioButton },
+                            contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(sw)
+                                .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape))
+                        }
                     }
-                    if (e.uses > 0) Text("Used by ${e.uses} entries: archive hides it from pickers, merge moves its entries.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), icon, color) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            Button(onClick = { onSave(name.trim(), icon, color) }, enabled = name.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 52.dp)) {
+                Text(if (existing != null) "Save" else "Add category", style = MaterialTheme.typography.titleMedium)
+            }
+            if (e is Editing.Existing) {
+                if (e.uses > 0) Text("Used by ${entries(e.uses)}. Archive hides it from pickers; merge moves its entries.",
+                    Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onArchive, Modifier.heightIn(min = 48.dp)) { Text(if (e.cat.archived) "Restore" else "Archive") }
+                    if (e.uses > 0 || e.hasChildren) TextButton(onClick = onMerge, Modifier.heightIn(min = 48.dp)) { Text("Merge into…") }
+                    if (e.uses == 0 && !e.hasChildren) TextButton(onClick = { confirmDelete = true }, Modifier.heightIn(min = 48.dp)) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+    }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete \"${existing?.name}\"?") },

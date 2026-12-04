@@ -1,45 +1,32 @@
 package app.khutru.ui.tags
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,9 +44,21 @@ import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.TagSummary
 import app.khutru.data.db.TxnType
 import app.khutru.data.db.TxnWithLines
+import app.khutru.ui.components.Display
+import app.khutru.ui.components.DonutSlice
 import app.khutru.ui.components.EmptyState
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KField
+import app.khutru.ui.components.KNavRow
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KSectionLabel
+import app.khutru.ui.components.KToggleRow
+import app.khutru.ui.components.LabeledDonut
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
+import app.khutru.ui.reports.ChartPalette
 import app.khutru.ui.txn.TxnRow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -79,61 +78,72 @@ class TagsViewModel(private val c: AppContainer) : ViewModel() {
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { TagsViewModel(container()) } } }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TagsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, vm: TagsViewModel = viewModel(factory = TagsViewModel.Factory)) {
     val list by vm.summaries.collectAsStateWithLifecycle()
     val active by vm.active.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     var creating by remember { mutableStateOf(false) }
-    Scaffold(
-        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Tags") }) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { creating = true }, modifier = Modifier.semantics { contentDescription = "New tag" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New tag") }) },
-    ) { inner ->
-        val tags = list ?: return@Scaffold
+    val tags = list
+    KPage(
+        title = "Tags",
+        onBack = onBack,
+        subtitle = "Group entries for a trip, a wedding or a project.",
+        floatingActionButton = {
+            if (!tags.isNullOrEmpty()) ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New tag") })
+        },
+    ) {
+        if (tags == null) return@KPage
         if (tags.isEmpty()) {
-            EmptyState(Icons.Filled.Tag, "No tags yet",
-                "Tags group entries across categories, like a trip, a wedding or a house project, so you can see what it all cost. " +
-                    "Add them on any entry, or make one here and switch it on while the trip lasts.", Modifier.padding(inner))
-            return@Scaffold
+            item(key = "empty") {
+                KCard {
+                    EmptyState(Icons.Filled.Tag, "No tags yet",
+                        "A tag shows what a trip or event cost across all categories. Add one here or on any entry.") {
+                        Button(onClick = { creating = true }, Modifier.heightIn(min = 48.dp)) { Text("New tag") }
+                    }
+                }
+            }
+            return@KPage
         }
-        LazyColumn(Modifier.fillMaxSize().padding(inner)) {
-            items(tags, key = { it.tagId }) { t ->
-                ListItem(
-                    modifier = Modifier.clickable { onOpen(t.tagId) },
-                    leadingContent = { Icon(Icons.Filled.Tag, null, tint = if (t.tagId == active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
-                    headlineContent = { Text(t.name + if (t.tagId == active) "  · on for new entries" else "") },
-                    supportingContent = { Text(span(t, d) ?: "No entries yet") },
-                    trailingContent = { if (t.spent > 0) Text(d.money(t.spent), fontWeight = FontWeight.SemiBold) },
-                )
+        val on = tags.firstOrNull { it.tagId == active }
+        if (on != null) {
+            item(key = "on-label") { KSectionLabel("On for new entries") }
+            item(key = "on") {
+                KCard { KNavRow("#" + on.name, span(on, d) ?: "No entries yet", Icons.Filled.Tag, on.spent.takeIf { it > 0 }?.let { d.money(it) }) { onOpen(on.tagId) } }
+            }
+        }
+        val rest = tags.filter { it.tagId != active }
+        if (rest.isNotEmpty()) {
+            if (on != null) item(key = "rest-label") { KSectionLabel("All tags") }
+            item(key = "rest") {
+                KCard {
+                    rest.forEachIndexed { i, t ->
+                        if (i > 0) KDivider()
+                        KNavRow("#" + t.name, span(t, d) ?: "No entries yet", Icons.Filled.Tag, t.spent.takeIf { it > 0 }?.let { d.money(it) }) { onOpen(t.tagId) }
+                    }
+                }
             }
         }
     }
     if (creating) {
         var name by remember { mutableStateOf("") }
-        var on by remember { mutableStateOf(true) }
+        var addToNew by remember { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = { creating = false },
             title = { Text("New tag") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("Pokhara trip") })
-                    Row(Modifier.toggleable(value = on, role = Role.Switch, onValueChange = { on = it }), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Add to new entries")
-                            Text("Until you switch it off", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(on, null)
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KField(name, { name = it }, "Name", placeholder = "Pokhara trip")
+                    KToggleRow("Add to new entries", addToNew, { addToNew = it }, subtitle = "Until you switch it off")
                 }
             },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.create(name, on); creating = false }) { Text("Create") } },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.create(name, addToNew); creating = false }) { Text("Add tag") } },
             dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } },
         )
     }
 }
 
-private fun span(t: TagSummary, d: app.khutru.ui.components.Display): String? {
+private fun span(t: TagSummary, d: Display): String? {
     if (t.count == 0 || t.firstDate == null || t.lastDate == null) return null
     val zone = ZoneId.systemDefault()
     val a = Instant.ofEpochMilli(t.firstDate).atZone(zone).toLocalDate(); val b = Instant.ofEpochMilli(t.lastDate).atZone(zone).toLocalDate()
@@ -176,71 +186,79 @@ class TagDetailViewModel(private val c: AppContainer, handle: SavedStateHandle) 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TagDetailScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: TagDetailViewModel = viewModel(factory = TagDetailViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     val sum = s.summary
-    Scaffold(topBar = {
-        TopAppBar(
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            title = { Text(sum?.name?.let { "#$it" } ?: "Tag") },
-            actions = {
-                IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, "Rename") }
-                IconButton(onClick = { deleting = true }) { Icon(Icons.Filled.Delete, "Delete") }
-            },
-        )
-    }) { inner ->
-        if (!s.loaded) return@Scaffold
-        if (sum == null) { onBack(); return@Scaffold }
-        LazyColumn(Modifier.fillMaxSize().padding(inner), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Spent", style = MaterialTheme.typography.labelLarge)
-                        Text(d.money(sum.spent), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        if (sum.received > 0) Text("Received " + d.money(sum.received) + " · net " + d.money(sum.spent - sum.received))
-                        span(sum, d)?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    var left by remember { mutableStateOf(false) }
+    // The tag was deleted elsewhere: leave once (not again after "Delete" already went back).
+    if (s.loaded && sum == null) { if (!left) androidx.compose.runtime.LaunchedEffect(Unit) { left = true; onBack() }; return }
+    KPage(
+        title = sum?.name?.let { "#$it" } ?: "Tag",
+        onBack = onBack,
+        actions = {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Rename tag") }, onClick = { menu = false; renaming = true })
+                    DropdownMenuItem(text = { Text("Delete tag", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; deleting = true })
+                }
+            }
+        },
+    ) {
+        if (!s.loaded || sum == null) return@KPage
+        item(key = "total") {
+            KCard {
+                Text("Spent", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(d.money(sum.spent), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                if (sum.received > 0) Text("Received " + d.money(sum.received) + " · net " + d.money(sum.spent - sum.received))
+                span(sum, d)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                KDivider()
+                KToggleRow("Add to new entries", s.active, vm::setActive, subtitle = "While the trip or event lasts")
+            }
+        }
+        if (s.byCategory.isNotEmpty()) item(key = "by-category") {
+            val tops = s.categories.values.filter { it.parentId == null }.associateBy { it.name }
+            KCard {
+                KCardTitle("By category")
+                if (s.byCategory.size > 1) LabeledDonut(
+                    s.byCategory.mapIndexed { i, (name, amount) ->
+                        DonutSlice(name, amount, tops[name]?.color?.let { androidx.compose.ui.graphics.Color(it) } ?: ChartPalette[i % ChartPalette.size])
+                    },
+                    center = "Spent" to d.money(sum.spent, compact = true),
+                )
+                s.byCategory.forEach { (name, amount) ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(d.money(amount), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
-            item {
-                Row(Modifier.fillMaxWidth().toggleable(value = s.active, role = Role.Switch, onValueChange = vm::setActive).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Add to new entries")
-                        Text("While a trip or event lasts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(s.active, null)
+        }
+        item(key = "entries") {
+            KCard(padding = PaddingValues(vertical = 8.dp)) {
+                Box(Modifier.padding(horizontal = 16.dp)) { KCardTitle("Entries") }
+                if (s.entries.isEmpty()) Text("Entries with this tag show here.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                s.entries.forEach { t ->
+                    TxnRow(t, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(t.txn.id) })
                 }
-            }
-            if (s.byCategory.isNotEmpty()) item {
-                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("By category", style = MaterialTheme.typography.titleMedium)
-                    val max = s.byCategory.first().second.coerceAtLeast(1)
-                    s.byCategory.forEach { (name, amount) ->
-                        Row { Text(name, Modifier.weight(1f)); Text(d.money(amount)) }
-                        LinearProgressIndicator(progress = { amount.toFloat() / max }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
-                    }
-                }
-            }
-            item { Text("Entries", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.titleMedium) }
-            items(s.entries, key = { it.txn.id }) { t ->
-                TxnRow(t, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(t.txn.id) })
             }
         }
     }
     if (renaming) {
         var name by remember { mutableStateOf(sum?.name.orEmpty()) }
         AlertDialog(onDismissRequest = { renaming = false }, title = { Text("Rename tag") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+            text = { KField(name, { name = it }, "Name") },
             confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.rename(name); renaming = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } })
     }
     if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete #${sum?.name}?") },
         text = { Text("Its entries stay; only the tag is removed from them.") },
-        confirmButton = { TextButton(onClick = { vm.delete(); deleting = false; onBack() }) { Text("Delete") } },
+        confirmButton = { TextButton(onClick = { vm.delete(); deleting = false; left = true; onBack() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
 }

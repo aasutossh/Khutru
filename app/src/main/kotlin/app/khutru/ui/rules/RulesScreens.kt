@@ -2,53 +2,40 @@ package app.khutru.ui.rules
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -75,6 +62,15 @@ import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.CategoryType
 import app.khutru.data.db.RuleEntity
 import app.khutru.ui.components.EmptyState
+import app.khutru.ui.components.KBottomAction
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KChoiceChips
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KField
+import app.khutru.ui.components.KMoreOptions
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.container
 import app.khutru.ui.txn.AccountChips
 import app.khutru.ui.txn.CategoryField
@@ -125,29 +121,42 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
     val accs by vm.accounts.collectAsStateWithLifecycle()
     val catMap = remember(cats) { cats.associateBy { it.id } }
     val accMap = remember(accs) { accs.associateBy { it.id } }
-    Scaffold(
-        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Auto-categorise rules") }) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { onEdit(null) }, modifier = Modifier.semantics { contentDescription = "New rule" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New rule") }) },
-    ) { inner ->
+    KPage(
+        title = "Auto-categorise",
+        onBack = onBack,
+        subtitle = "Khutru files matching SMS and entries for you.",
+        floatingActionButton = {
+            if (rules.isNotEmpty()) ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New rule") })
+        },
+    ) {
         if (rules.isEmpty()) {
-            EmptyState(Icons.Filled.AutoFixHigh, "No rules yet",
-                "Teach Khutru once: \"SMS or title contains Bhatbhateni → Groceries\", \"contains NEA → Electricity\", " +
-                    "or \"contains offer → ignore\". Rules fill in reviewed SMS and suggest a category while you type.",
-                Modifier.padding(inner))
-            return@Scaffold
-        }
-        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(bottom = 96.dp)) {
-            item {
-                Text("Checked from top to bottom; the first rule that sets something wins.", Modifier.padding(16.dp, 4.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            item(key = "empty") {
+                KCard {
+                    EmptyState(Icons.Filled.AutoFixHigh, "No rules yet",
+                        "Teach Khutru once, for example: when the SMS says \"Bhatbhateni\", put it in Groceries.") {
+                        Button(onClick = { onEdit(null) }, Modifier.heightIn(min = 48.dp)) { Text("Add a rule") }
+                    }
+                }
             }
-            items(rules, key = { it.first.id }) { (e, r) ->
-                ListItem(
-                    modifier = Modifier.clickable { onEdit(e.id) },
-                    headlineContent = { Text(e.name) },
-                    supportingContent = { Text(describe(r, catMap, accMap)) },
-                    trailingContent = { Switch(e.enabled, { vm.setEnabled(e.id, it) }, modifier = Modifier.semantics { contentDescription = e.name }) },
-                )
+            return@KPage
+        }
+        item(key = "rules") {
+            KCard {
+                KCardTitle("Your rules", "Checked from the top; the first one that matches wins.")
+                rules.forEachIndexed { i, (e, r) ->
+                    if (i > 0) KDivider()
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onEdit(e.id) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = if (e.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (e.enabled) describe(r, catMap, accMap) else "Off · " + describe(r, catMap, accMap),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                        }
+                        Switch(e.enabled, { vm.setEnabled(e.id, it) },
+                            Modifier.padding(start = 12.dp).semantics { contentDescription = "Use rule ${e.name}" })
+                    }
+                }
             }
         }
     }
@@ -245,67 +254,78 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
     var confirmDelete by remember { mutableStateOf(false) }
     if (f.done) { androidx.compose.runtime.LaunchedEffect(Unit) { onDone() }; return }
     val catMap = remember(cats) { cats.associateBy { it.id } }
+    val accMap = remember(accs) { accs.associateBy { it.id } }
     val everyday = accs.filter { !it.archived && it.kind != AccountKind.LOAN }
-    Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            title = { Text(if (f.id == null) "New rule" else "Edit rule") },
-            actions = { TextButton(onClick = vm::save) { Text("Save") } })
-    }) { inner ->
-        if (!f.loaded) return@Scaffold
-        Column(Modifier.fillMaxSize().padding(inner).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("When", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            OutlinedTextField(f.contains, { v -> vm.update { it.copy(contains = v) } }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("SMS or title contains") }, placeholder = { Text("e.g. Bhatbhateni, NEA, Daraz") })
-            val dirs = listOf(null to "Any", Direction.DEBIT to "Money out", Direction.CREDIT to "Money in")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                dirs.forEachIndexed { i, (d, label) ->
-                    SegmentedButton(f.direction == d, { vm.update { it.copy(direction = d) } }, SegmentedButtonDefaults.itemShape(i, dirs.size)) { Text(label) }
+    var menu by remember { mutableStateOf(false) }
+    KPage(
+        title = if (f.id == null) "New rule" else "Edit rule",
+        onBack = onDone,
+        actions = {
+            if (f.id != null) Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Delete rule", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menu = false; confirmDelete = true })
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(f.min, { v -> vm.update { it.copy(min = v) } }, Modifier.weight(1f), singleLine = true, label = { Text("From Rs (optional)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(f.max, { v -> vm.update { it.copy(max = v) } }, Modifier.weight(1f), singleLine = true, label = { Text("Up to Rs") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        },
+        bottomBar = { if (f.loaded) KBottomAction("Save rule", vm::save) },
+    ) {
+        if (!f.loaded) return@KPage
+        item(key = "main") {
+            KCard {
+                KField(f.contains, { v -> vm.update { it.copy(contains = v) } }, "When the SMS or title contains",
+                    placeholder = "e.g. Bhatbhateni, NEA, Daraz",
+                    hint = matches?.let { n ->
+                        if (n == 0) "No message from the last year matches yet" else "Matches $n ${if (n == 1) "message" else "messages"} from the last year"
+                    })
+                when {
+                    f.ignore -> RuleNote("These messages will be ignored.")
+                    f.transferTo != null -> RuleNote("Recorded as a transfer to ${accMap[f.transferTo]?.name ?: "an account"}.")
+                    else -> {
+                        Text("Put it in", style = MaterialTheme.typography.labelLarge)
+                        CategoryField(f.categoryId?.let { catMap[it] }, catMap) { pickCategory = true }
+                        KField(f.title, { v -> vm.update { it.copy(title = v) } }, "Also set the title (optional)",
+                            placeholder = "e.g. Groceries at Bhatbhateni")
+                    }
+                }
+                f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
-            Text("Only in account", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        }
+        item(key = "more") {
+            val summary = listOfNotNull(
+                f.direction?.let { if (it == Direction.DEBIT) "Money out only" else "Money in only" },
+                amountRange(f.min, f.max),
+                f.accountId?.let { "Only ${accMap[it]?.name ?: "one account"}" },
+                f.transferTo?.let { "Transfer to ${accMap[it]?.name ?: "an account"}" },
+                "Ignored".takeIf { f.ignore },
+                f.name.trim().takeIf { it.isNotEmpty() }?.let { "Named \"$it\"" },
+            )
+            KMoreOptions(
+                summary = summary.joinToString(" · ").ifEmpty { "Money in or out, amount, account, transfer, ignore" },
+                initiallyOpen = f.id != null && summary.isNotEmpty(),
+            ) {
+                Text("Money in or out", style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(null to "Either", Direction.DEBIT to "Money out", Direction.CREDIT to "Money in"), f.direction,
+                    { d -> vm.update { it.copy(direction = d) } })
+                Text("Amount", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KField(f.min, { v -> vm.update { it.copy(min = v) } }, "From Rs", Modifier.weight(1f), number = true)
+                    KField(f.max, { v -> vm.update { it.copy(max = v) } }, "Up to Rs", Modifier.weight(1f), number = true)
+                }
+                Text("Only from this account", style = MaterialTheme.typography.labelLarge)
                 FilterChip(f.accountId == null, { vm.update { it.copy(accountId = null) } }, label = { Text("Any account") })
-            }
-            AccountChips(everyday, f.accountId) { id -> vm.update { it.copy(accountId = if (it.accountId == id) null else id) } }
-            matches?.let { n ->
-                Text(if (n == 0) "Matches none of the last year's captured messages." else "Matches $n of the last year's captured messages.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            }
-
-            Spacer(Modifier.height(4.dp))
-            Text("Then", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth().toggleable(value = f.ignore, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(ignore = v) } }), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Ignore these messages")
-                    Text("Filed as dismissed (search still finds them): offers, OTPs, failed payments.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(f.ignore, null)
-            }
-            if (!f.ignore) {
-                if (f.transferTo == null) {
-                    Text("Category", style = MaterialTheme.typography.labelLarge)
-                    CategoryField(f.categoryId?.let { catMap[it] }, catMap) { pickCategory = true }
-                }
-                OutlinedTextField(f.title, { v -> vm.update { it.copy(title = v) } }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Title (optional)") }, placeholder = { Text("e.g. Groceries at Bhatbhateni") })
-                Text("Or treat as a transfer to", style = MaterialTheme.typography.labelLarge)
+                AccountChips(everyday, f.accountId) { id -> vm.update { it.copy(accountId = if (it.accountId == id) null else id) } }
+                KDivider()
+                Text("Treat as a transfer to", style = MaterialTheme.typography.labelLarge)
                 AccountChips(everyday, f.transferTo) { id -> vm.update { it.copy(transferTo = if (it.transferTo == id) null else id) } }
-                Text("For money moving between your own accounts, e.g. \"contains eSewa load\" → transfer to eSewa.",
+                Text("For money moving between your own accounts, like an eSewa load.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                KDivider()
+                KToggleRow("Ignore these messages", f.ignore, { v -> vm.update { it.copy(ignore = v) } },
+                    subtitle = "For offers, OTPs and failed payments. Search still finds them.")
+                KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Rule name", hint = "Shown in your list of rules")
             }
-            OutlinedTextField(f.name, { v -> vm.update { it.copy(name = v) } }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Rule name (optional)") })
-            f.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (f.id != null) TextButton(onClick = { confirmDelete = true }) { Text("Delete rule", color = MaterialTheme.colorScheme.error) }
-            Spacer(Modifier.height(24.dp))
         }
     }
     if (pickCategory) CategoryPickerSheet(
@@ -317,7 +337,23 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this rule?") },
         text = { Text("Entries it already filled in stay as they are.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete() }) { Text("Delete") } },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
+}
+
+/** Replaces the category field when a More option (transfer, ignore) decides what the rule does. */
+@Composable
+private fun RuleNote(text: String) {
+    Text("$text Change it under More options.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private fun amountRange(min: String, max: String): String? {
+    val a = min.trim(); val b = max.trim()
+    return when {
+        a.isNotEmpty() && b.isNotEmpty() -> "Rs $a – $b"
+        a.isNotEmpty() -> "From Rs $a"
+        b.isNotEmpty() -> "Up to Rs $b"
+        else -> null
+    }
 }
