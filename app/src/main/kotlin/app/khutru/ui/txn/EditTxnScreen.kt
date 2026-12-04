@@ -1,5 +1,7 @@
 package app.khutru.ui.txn
 
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.Box
@@ -231,7 +233,8 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     )
                 }
 
-                if (vm.chargeAllowed(s) && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn)) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
+                // A charge split off a bank SMS stays in view, since the amount above depends on it; otherwise it is a detail.
+                if (vm.chargeAllowed(s) && s.chargeFromTotal != null) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
 
                 if (loanMode == LoanMode.REPAY && s.loanId != null) {
                     AmountDisplay(
@@ -279,28 +282,6 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     }
                 }
 
-                if (loanMode == null && s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]) {
-                    Label("Spent by")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        people.forEach { p ->
-                            FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
-                        }
-                        AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "+ Add person (e.g. Me, spouse)" else "+ Person") })
-                    }
-                }
-
-                if (loanMode == null && s.type != TxnType.ADJUSTMENT && (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)) {
-                    val rule = rules.firstOrNull { it.id == s.recurringId }
-                    AssistChip(
-                        onClick = { pickRecurring = true; keypadFor = null },
-                        leadingIcon = { Icon(Icons.Filled.EventRepeat, null) },
-                        label = {
-                            Text(if (rule == null) "Recurring payment: none" else
-                                "Pays ${rule.name}" + (s.occurrence?.let { " for " + LocalDisplay.current.shortDate(it) } ?: ""))
-                        },
-                    )
-                }
-
                 if (loanMode != LoanMode.REPAY) OutlinedTextField(
                     value = s.title, onValueChange = vm::setTitle,
                     label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title (e.g. Momo, Groceries, Rent)" }) },
@@ -324,15 +305,69 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     }
                 }
 
+                // Everything optional sits under "More details", which opens by itself when something there is set.
+                if (loanMode == null && s.type != TxnType.ADJUSTMENT) {
+                    val receiptCount = vm.receipts.collectAsStateWithLifecycle().value.size + vm.pendingReceipts.collectAsStateWithLifecycle().value.size
+                    val tagNames = vm.allTags.collectAsStateWithLifecycle().value.filter { it.id in s.tagIds }.map { "#" + it.name }
+                    val summary = listOfNotNull(
+                        s.spentBy?.takeIf { s.type == TxnType.EXPENSE }?.let { id -> people.firstOrNull { it.id == id }?.name },
+                        rules.firstOrNull { it.id == s.recurringId }?.name,
+                        s.chargeExpr.takeIf { s.chargeOn && s.chargeFromTotal == null }?.let { "charge Rs $it" },
+                        "note".takeIf { s.note.isNotBlank() },
+                    ) + tagNames + listOfNotNull(receiptCount.takeIf { it > 0 }?.let { "receipt" })
+                    // A tag added because it is switched on for new entries does not force the section open.
+                    val mustOpen = s.note.isNotBlank() || (s.tagIds.isNotEmpty() && !s.isNew) || receiptCount > 0 || (s.chargeOn && s.chargeFromTotal == null) ||
+                        s.recurringId != null
+                    var showMore by rememberSaveable { mutableStateOf(false) }
+                    val open = showMore || mustOpen
+                    Row(Modifier.fillMaxWidth().clickable(enabled = !mustOpen) { showMore = !showMore; keypadFor = null }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("More details", style = MaterialTheme.typography.titleSmall)
+                            Text(if (summary.isEmpty()) "Who spent it, note, tags, receipt, bank charge, recurring" else summary.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        if (!mustOpen) Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Fewer details" else "More details")
+                    }
+                    AnimatedVisibility(visible = open) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (loanMode == null && s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]) {
+                            Label("Spent by")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                people.forEach { p ->
+                                    FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
+                                }
+                                AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "+ Add person (e.g. Me, spouse)" else "+ Person") })
+                            }
+                        }
+
+                        if (loanMode == null && s.type != TxnType.ADJUSTMENT && (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)) {
+                            val rule = rules.firstOrNull { it.id == s.recurringId }
+                            AssistChip(
+                                onClick = { pickRecurring = true; keypadFor = null },
+                                leadingIcon = { Icon(Icons.Filled.EventRepeat, null) },
+                                label = {
+                                    Text(if (rule == null) "Recurring payment: none" else
+                                        "Pays ${rule.name}" + (s.occurrence?.let { " for " + LocalDisplay.current.shortDate(it) } ?: ""))
+                                },
+                            )
+                        }
+
+                            if (vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn))
+                                ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
+                        if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
+                            modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2)
+                        if (loanMode == null && (features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty())) TagsRow(s, vm, onFocus = { keypadFor = null })
+                        if (loanMode == null && features[app.khutru.settings.Feature.RECEIPTS]) ReceiptsRow(vm, onClose = { keypadFor = null })
+
+                        }
+                    }
+                }
                 if (loanMode == LoanMode.BORROW || loanMode == LoanMode.LEND) {
                     Text("Interest, EMI and tenure can be added later: More → Loans → this loan → Edit.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
-                    modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2)
-                if (loanMode == null && (features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty())) TagsRow(s, vm, onFocus = { keypadFor = null })
-                if (loanMode == null && features[app.khutru.settings.Feature.RECEIPTS]) ReceiptsRow(vm, onClose = { keypadFor = null })
-
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.height(8.dp))
             }
@@ -443,14 +478,20 @@ private fun AmountDisplay(label: String, expr: String, preview: String?, color: 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AccountChips(accounts: List<AccountEntity>, selected: String?, onPick: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        accounts.forEach { a ->
+    if (accounts.isEmpty()) { Text("Add an account first", color = MaterialTheme.colorScheme.error); return }
+    // One scrolling row (your own accounts first, family members' last) instead of rows of chips; it opens scrolled to
+    // the chosen account.
+    val ordered = accounts.sortedBy { it.excludeFromReports }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(Unit) { ordered.indexOfFirst { it.id == selected }.takeIf { it > 0 }?.let { state.scrollToItem(it) } }
+    androidx.compose.foundation.lazy.LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(ordered.size, key = { ordered[it].id }) { i ->
+            val a = ordered[i]
             FilterChip(
-                selected = a.id == selected, onClick = { onPick(a.id) }, label = { Text(a.name) },
+                selected = a.id == selected, onClick = { onPick(a.id) }, label = { Text(a.name, maxLines = 1) },
                 leadingIcon = { Icon(KIcons.forAccount(a.kind, a.subtype), null, Modifier.size(18.dp)) },
             )
         }
-        if (accounts.isEmpty()) Text("Add an account first", color = MaterialTheme.colorScheme.error)
     }
 }
 
