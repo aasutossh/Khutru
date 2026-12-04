@@ -1,5 +1,6 @@
 package app.khutru
 
+import kotlinx.coroutines.flow.first
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -76,6 +77,28 @@ class MainActivity : FragmentActivity() {
                 val nav = androidx.navigation.compose.rememberNavController()
                 // With the lock off the app counts as unlocked, so turning the lock on does not lock the user out at once.
                 androidx.compose.runtime.SideEffect { if (!sec.appLock) lock.unlocked = true }
+                // First run: setup, unless this phone already has accounts (an update, a restore or a sync).
+                val onboarded by remember { container.settings.onboarded.map<Boolean, Boolean?> { it } }.collectAsStateWithLifecycle(null)
+                var needsSetup by remember { mutableStateOf<Boolean?>(null) }
+                LaunchedEffect(onboarded) {
+                    val done = onboarded ?: return@LaunchedEffect
+                    needsSetup = if (done) false else {
+                        val hasAccounts = container.db.accounts().observeAll().first().any { !it.deleted }
+                        if (hasAccounts) container.settings.setOnboarded()
+                        !hasAccounts
+                    }
+                }
+                if (needsSetup == null) return@KhutruTheme
+                if (needsSetup == true) {
+                    CompositionLocalProvider(LocalDisplay provides display,
+                        app.khutru.settings.LocalFeatures provides container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features()).value) {
+                        app.khutru.ui.OnboardingScreen { end ->
+                            needsSetup = false
+                            if (end == app.khutru.ui.SetupEnd.CASHEW) openRoute = app.khutru.ui.Routes.CASHEW
+                        }
+                    }
+                    return@KhutruTheme
+                }
                 if (sec.appLock && !lock.unlocked) {
                     LockScreen(this@MainActivity, sec) { lock.unlocked = true }
                     return@KhutruTheme

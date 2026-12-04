@@ -69,6 +69,7 @@ class SettingsRepository(private val context: Context) {
         val secure = booleanPreferencesKey("hide_in_recents")
         val activeTag = stringPreferencesKey("active_tag")
         val pendingInvite = stringPreferencesKey("pending_invite")
+        val onboarded = booleanPreferencesKey("onboarded")
         val featuresOff = androidx.datastore.preferences.core.stringSetPreferencesKey("features_off")
         val pinHash = stringPreferencesKey("pin_hash")
         val pinSalt = stringPreferencesKey("pin_salt")
@@ -173,6 +174,10 @@ class SettingsRepository(private val context: Context) {
     /** Tag added to every new entry while set (e.g. during a trip). */
     val activeTagId: Flow<String?> = context.dataStore.data.map { it[Keys.activeTag] }
     suspend fun setActiveTagId(id: String?) = context.dataStore.edit { if (id == null) it.remove(Keys.activeTag) else it[Keys.activeTag] = id }
+
+    /** First-run setup done (or skipped because the phone already had accounts). */
+    val onboarded: Flow<Boolean> = context.dataStore.data.map { it[Keys.onboarded] ?: false }
+    suspend fun setOnboarded() = context.dataStore.edit { it[Keys.onboarded] = true }
 
     val features: Flow<Features> = context.dataStore.data.map { p ->
         Features(p[Keys.featuresOff].orEmpty().mapNotNull { n -> Feature.entries.firstOrNull { it.name == n } }.toSet())
