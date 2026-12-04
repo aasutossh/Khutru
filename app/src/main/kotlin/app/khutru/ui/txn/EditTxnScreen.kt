@@ -1,6 +1,9 @@
 package app.khutru.ui.txn
 
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Add
@@ -328,6 +331,21 @@ fun EditTxnScreen(
         val plain = loanMode == null && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)
         val transfer = loanMode == null && s.type == TxnType.TRANSFER
 
+        // Optional details, each shown in the card it belongs to: split and bank charge with the amount, who spent it with
+        // the account, the bill it pays with the date, tags and receipts with the title. Each starts as one small
+        // button with an icon, and opens in place when tapped (or when it already holds something).
+        val extras = loanMode == null && s.type != TxnType.ADJUSTMENT
+        val receiptCount = vm.receipts.collectAsStateWithLifecycle().value.size + vm.pendingReceipts.collectAsStateWithLifecycle().value.size
+        var showTags by rememberSaveable { mutableStateOf(false) }
+        var showReceipt by rememberSaveable { mutableStateOf(false) }
+        val tagsAllowed = extras && (features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty())
+        val tagsOn = tagsAllowed && (showTags || s.tagIds.isNotEmpty())
+        val receiptAllowed = extras && features[app.khutru.settings.Feature.RECEIPTS]
+        val receiptOn = receiptAllowed && (showReceipt || receiptCount > 0)
+        val chargeAllowed = extras && vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn)
+        val billAllowed = extras && (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)
+        val spentByOn = extras && s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]
+
         // 2. How much: the category sits on the amount's left (as in Cashew), then the account it left or came into.
         Column {
             KCard {
@@ -403,6 +421,26 @@ fun EditTxnScreen(
                     val everyday = if (plain) active.filter { (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == s.accountId } else active
                     AccountChips(everyday, s.accountId, onPick = vm::setAccount)
                 }
+
+                // Who spent it: with the account it was paid from.
+                if (spentByOn) {
+                    IconLabel(Icons.Filled.Person, "Spent by")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        people.forEach { p ->
+                            FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
+                        }
+                        AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "Add person" else "Person") },
+                            leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
+                    }
+                }
+                if (s.chargeOn && chargeAllowed) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
+                // Split and bank charge belong to the amount.
+                val splitAdd = extras && plain && !s.split
+                val chargeAdd = chargeAllowed && !s.chargeOn
+                if (splitAdd || chargeAdd) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (splitAdd) DetailChip(Icons.AutoMirrored.Filled.CallSplit, "Split") { vm.toggleSplit() }
+                    if (chargeAdd) DetailChip(Icons.Filled.AccountBalance, "Bank charge") { vm.setChargeOn(true); keypadFor = null }
+                }
             }
         }
 
@@ -422,6 +460,13 @@ fun EditTxnScreen(
                         leadingIcon = { Icon(Icons.Filled.Schedule, null, Modifier.size(18.dp)) },
                         modifier = Modifier.semantics { contentDescription = "Time, " + d.time(s.time) })
                 }
+                // The bill it pays: with the date, since it names which month's payment.
+                if (billAllowed) {
+                    val rule = s.recurringId?.let { id -> rules.firstOrNull { it.id == id } }
+                    if (s.recurringId != null) AssistChip(onClick = { pickRecurring = true; keypadFor = null }, leadingIcon = { Icon(Icons.Filled.EventRepeat, null, Modifier.size(18.dp)) },
+                        label = { Text("Pays ${rule?.name ?: "a bill"}" + (s.occurrence?.let { " for " + d.shortDate(it) } ?: "")) })
+                    else DetailChip(Icons.Filled.EventRepeat, "Bill it pays") { pickRecurring = true; keypadFor = null }
+                }
             }
         }
 
@@ -437,61 +482,17 @@ fun EditTxnScreen(
                 if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note (optional)") },
                     modifier = Modifier.fillMaxWidth().then(closesKeypad), shape = MaterialTheme.shapes.small,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-            }
-        }
-
-        // 5. Extras, shown only when wanted: "Spent by" stays in view (most family entries need it); tags, receipt, bank
-        // charge and the bill link each appear when their "+" button is tapped, or when they already hold something.
-        if (loanMode == null && s.type != TxnType.ADJUSTMENT) Column {
-            val receiptCount = vm.receipts.collectAsStateWithLifecycle().value.size + vm.pendingReceipts.collectAsStateWithLifecycle().value.size
-            var showTags by rememberSaveable { mutableStateOf(false) }
-            var showReceipt by rememberSaveable { mutableStateOf(false) }
-            val tagsAllowed = features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty()
-            val tagsOn = tagsAllowed && (showTags || s.tagIds.isNotEmpty())
-            val receiptAllowed = features[app.khutru.settings.Feature.RECEIPTS]
-            val receiptOn = receiptAllowed && (showReceipt || receiptCount > 0)
-            val chargeAllowed = vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn)
-            val billAllowed = (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)
-            val spentBy = s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]
-            // What can still be added, one tap each.
-            val adds = buildList<Pair<String, () -> Unit>> {
-                if (tagsAllowed && !tagsOn) add("Tag" to { showTags = true; keypadFor = null })
-                if (receiptAllowed && !receiptOn) add("Receipt" to { showReceipt = true; keypadFor = null })
-                if (chargeAllowed && !s.chargeOn) add("Bank charge" to { vm.setChargeOn(true); keypadFor = null })
-                if (billAllowed && s.recurringId == null) add("Bill it pays" to { pickRecurring = true; keypadFor = null })
-                if (plain && !s.split) add("Split" to { vm.toggleSplit() })
-            }
-            val anyShown = tagsOn || receiptOn || (s.chargeOn && chargeAllowed) || (billAllowed && s.recurringId != null)
-            if (spentBy || anyShown || adds.isNotEmpty()) KCard {
-                if (spentBy) {
-                    Label("Spent by")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        people.forEach { p ->
-                            FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
-                        }
-                        AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "+ Add person (e.g. Me, spouse)" else "+ Person") })
-                    }
-                }
-                if (billAllowed && s.recurringId != null) {
-                    val rule = rules.firstOrNull { it.id == s.recurringId }
-                    AssistChip(onClick = { pickRecurring = true; keypadFor = null }, leadingIcon = { Icon(Icons.Filled.EventRepeat, null) },
-                        label = { Text("Pays ${rule?.name ?: "a bill"}" + (s.occurrence?.let { " for " + LocalDisplay.current.shortDate(it) } ?: "")) })
-                }
-                if (s.chargeOn && chargeAllowed) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
-                // Tapping "+ Tag" opens the tag picker straight away; the row stays once the entry has a tag.
+                // Tags and receipts describe the entry, like the title and note.
+                // Tapping "Tag" opens the tag picker straight away; the row stays once the entry has a tag.
                 if (tagsOn) TagsRow(s, vm, openPicker = showTags && s.tagIds.isEmpty(), onFocus = { keypadFor = null })
                 if (receiptOn) ReceiptsRow(vm, onClose = { keypadFor = null })
-
-                if (adds.isNotEmpty()) {
-                    if (spentBy || anyShown) Label("Add")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        adds.forEach { (label, act) ->
-                            AssistChip(onClick = act, label = { Text(label) }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
-                        }
-                    }
+                if ((tagsAllowed && !tagsOn) || (receiptAllowed && !receiptOn)) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (tagsAllowed && !tagsOn) DetailChip(Icons.Filled.Tag, "Tag") { showTags = true; keypadFor = null }
+                    if (receiptAllowed && !receiptOn) DetailChip(Icons.AutoMirrored.Filled.ReceiptLong, "Receipt") { showReceipt = true; keypadFor = null }
                 }
             }
         }
+
         if (loanMode == LoanMode.BORROW || loanMode == LoanMode.LEND) Column {
             Text("Interest and EMIs can be added later in Loans.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -581,6 +582,19 @@ fun EditTxnScreen(
 @Composable
 private fun Label(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** A [Label] with a small icon before it. */
+@Composable
+private fun IconLabel(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) =
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Label(text)
+    }
+
+/** One optional detail not added yet (Split, Bank charge, Tag…): a small button with its icon. */
+@Composable
+private fun DetailChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) =
+    AssistChip(onClick = onClick, label = { Text(label) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) })
 
 /** Clock-face time picker (switchable to typing), 12-hour like the times shown in lists. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
