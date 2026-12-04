@@ -526,7 +526,8 @@ fun EditTxnScreen(
                 }
             }
         },
-        onClose = { promptStep = null; focusManager.clearFocus(); startOnTitle(vm.ui.value) },
+        // Closing the questions shows the whole page as it is: no keyboard or keypad opens over it.
+        onClose = { promptStep = null; focusManager.clearFocus(); keypadFor = null },
         onChangeSteps = { promptStep = null; onEditSteps() },
     )
 
