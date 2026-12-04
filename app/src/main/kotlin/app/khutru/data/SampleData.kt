@@ -37,7 +37,10 @@ class SampleData(private val c: AppContainer) {
         fun ms(d: LocalDate, h: Int = 12, m: Int = 0) = d.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
         // Entries never sit later than now, so today's sample dinner does not sort above what the user adds this morning.
         val latest = System.currentTimeMillis() - 60_000
-        fun past(d: LocalDate, h: Int = 12, m: Int = 0) = ms(d, h, m).coerceAtMost(latest)
+        // A time later today moves back before now, keeping the day's order (later stays later) and spread out.
+        fun past(d: LocalDate, h: Int = 12, m: Int = 0) = ms(d, h, m).let { t ->
+            if (t <= latest) t else latest - (24 * 60 - (h * 60 + m)) * 20_000L
+        }
         fun rs(x: Int) = x * 100L
         fun acc(id: String, name: String, subtype: AccountSubtype, opening: Long, kind: AccountKind = AccountKind.NORMAL, inst: String? = null,
                 hint: String? = null, locked: Boolean = false, limit: Long? = null, statementDay: Int? = null, dueDay: Int? = null) =
