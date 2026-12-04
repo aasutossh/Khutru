@@ -525,14 +525,16 @@ private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBu
             action = { TextButton(onClick = onOpenBudgets) { Text(if (live.isEmpty()) "Add" else "See all") } })
         live.take(3).forEach { b ->
             val used = b.progress.usedFraction
-            val over = used >= 0.9
+            // Same colours as the Budgets page: orange when the pace runs ahead of the limit, red once it is over.
+            val color = app.khutru.ui.budgets.statusColor(b.progress.status)
+            val over = b.progress.status == app.khutru.core.budget.BudgetStatus.OVER || b.progress.status == app.khutru.core.budget.BudgetStatus.AT_RISK
             Column(Modifier.fillMaxWidth().cardRow().clickable { onOpenBudget(b.budget.id) }.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row {
                     Text(b.budget.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(d.percent(used) + " used", fontWeight = FontWeight.SemiBold, color = if (over) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
+                    Text(d.percent(used) + " used", fontWeight = FontWeight.SemiBold, color = if (over) color else MaterialTheme.colorScheme.onSurface)
                 }
                 LinearProgressIndicator(progress = { used.toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 6.dp).height(8.dp),
-                    color = if (over) MoneyColors.expense() else MaterialTheme.colorScheme.primary, drawStopIndicator = {}, gapSize = 0.dp)
+                    color = color, drawStopIndicator = {}, gapSize = 0.dp)
                 val left = b.progress.remaining
                 Text(if (left >= 0) d.money(left.rupees()) + " left of " + d.money(b.progress.amount.rupees()) else d.money((-left).rupees()) + " over the limit",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
