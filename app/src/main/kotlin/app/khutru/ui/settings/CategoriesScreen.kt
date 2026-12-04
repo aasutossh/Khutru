@@ -60,6 +60,10 @@ import app.khutru.AppContainer
 import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.CategoryType
 import app.khutru.ui.components.IconBadge
+import app.khutru.ui.components.KConfirmSheet
+import app.khutru.ui.components.KSheet
+import app.khutru.ui.components.KSheetOption
+import app.khutru.ui.components.KSheetOptions
 import app.khutru.ui.components.KCard
 import app.khutru.ui.components.KChoiceChips
 import app.khutru.ui.components.KDivider
@@ -158,21 +162,16 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
         val targets = tree.filter { it.cat.type == from.type }.flatMap { n -> listOf(n.cat) + n.children.map { it.first } }
             .filter { it.id != from.id && it.parentId != from.id && !it.archived }
         val names = tree.flatMap { n -> listOf(n.cat) + n.children.map { it.first } }.associate { it.id to it.name }
-        AlertDialog(
-            onDismissRequest = { merging = null },
-            title = { Text("Merge \"${from.name}\" into…") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text("Its entries move to the category you pick, then \"${from.name}\" is removed.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    targets.forEach { t ->
-                        Text((t.parentId?.let { names[it] + " › " } ?: "") + t.name,
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { vm.merge(from.id, t.id); merging = null }.padding(vertical = 12.dp))
-                    }
+        KSheet("Merge \"${from.name}\" into…", onDismiss = { merging = null }) {
+            Text("Its entries move to the category you pick, then \"${from.name}\" is removed.", Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            KSheetOptions {
+                targets.forEach { t ->
+                    KSheetOption((t.parentId?.let { names[it] + " › " } ?: "") + t.name, selected = false,
+                        onClick = { vm.merge(from.id, t.id); merging = null }, icon = KIcons.of(t.icon))
                 }
-            },
-            confirmButton = { TextButton(onClick = { merging = null }) { Text("Cancel") } },
-        )
+            }
+        }
     }
 }
 
@@ -219,12 +218,14 @@ private fun CategorySheet(
     var icon by remember { mutableStateOf(existing?.icon) }
     var color by remember { mutableStateOf(existing?.color) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(when { existing != null -> "Edit category"; parent != null -> "New subcategory of ${parent.name}"; else -> "New category" },
-                Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    KSheet(
+        title = when { existing != null -> "Edit category"; parent != null -> "New subcategory of ${parent.name}"; else -> "New category" },
+        onDismiss = onDismiss,
+        primaryLabel = if (existing != null) "Save" else "Add category",
+        primaryEnabled = name.isNotBlank(),
+        onPrimary = { onSave(name.trim(), icon, color) },
+    ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!isSub) {
                     IconBadge(KIcons.of(icon), colorOf(color, MaterialTheme.colorScheme.primary), size = 44.dp)
                     Spacer(Modifier.width(12.dp))
@@ -257,14 +258,10 @@ private fun CategorySheet(
                     }
                 }
             }
-            Button(onClick = { onSave(name.trim(), icon, color) }, enabled = name.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 52.dp)) {
-                Text(if (existing != null) "Save" else "Add category", style = MaterialTheme.typography.titleMedium)
-            }
             if (e is Editing.Existing) {
                 if (e.uses > 0) Text("Used by ${entries(e.uses)}. Archive hides it from pickers; merge moves its entries.",
-                    Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = onArchive, Modifier.heightIn(min = 48.dp)) { Text(if (e.cat.archived) "Restore" else "Archive") }
                     if (e.uses > 0 || e.hasChildren) TextButton(onClick = onMerge, Modifier.heightIn(min = 48.dp)) { Text("Merge into…") }
                     if (e.uses == 0 && !e.hasChildren) TextButton(onClick = { confirmDelete = true }, Modifier.heightIn(min = 48.dp)) {
@@ -272,13 +269,7 @@ private fun CategorySheet(
                     }
                 }
             }
-        }
     }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete \"${existing?.name}\"?") },
-        text = { Text("It has no entries.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-    )
+    if (confirmDelete) KConfirmSheet("Delete \"${existing?.name}\"?", "Delete", onConfirm = { confirmDelete = false; onDelete() },
+        onDismiss = { confirmDelete = false }, body = "It has no entries.")
 }

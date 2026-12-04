@@ -313,27 +313,18 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
         val (a, b) = s.range ?: d.monthBounds(s.monthAnchor)
         app.khutru.ui.components.KDateRangePickerDialog(a, b, onDismiss = { pickRange = false }) { from, to -> pickRange = false; vm.setRange(from, to) }
     }
-    if (pickPerson) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { pickPerson = false },
-        title = { Text("Spent by") },
-        text = {
-            Column {
-                Text("For the ${selected.size} selected entries (expenses only).", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (s.people.isEmpty()) Text("Add people first: More → People.")
-                s.people.forEach { p ->
-                    TextButton(onClick = { vm.assignSelected(p.id); pickPerson = false }, modifier = Modifier.fillMaxWidth()) {
-                        Text(p.name, Modifier.fillMaxWidth())
-                    }
-                }
-                TextButton(onClick = { vm.assignSelected(null); pickPerson = false }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Nobody (clear)", Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.error)
-                }
+    if (pickPerson) app.khutru.ui.components.KSheet("Spent by", onDismiss = { pickPerson = false },
+        secondaryLabel = "Nobody (clear)", onSecondary = { vm.assignSelected(null); pickPerson = false }) {
+        Text("For the ${selected.size} selected entries (expenses only).", Modifier.padding(start = 4.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (s.people.isEmpty()) Text("Add people first: More → People.", Modifier.padding(start = 4.dp))
+        app.khutru.ui.components.KSheetOptions {
+            s.people.forEach { p ->
+                app.khutru.ui.components.KSheetOption(p.name, false, onClick = { vm.assignSelected(p.id); pickPerson = false },
+                    icon = Icons.Filled.Person)
             }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = { pickPerson = false }) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 private fun periodLabel(s: ActivityState, d: app.khutru.ui.components.Display): String {

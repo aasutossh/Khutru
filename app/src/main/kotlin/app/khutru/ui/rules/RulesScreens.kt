@@ -330,13 +330,9 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
         onDismiss = { pickCategory = false },
         onPick = { id -> vm.update { it.copy(categoryId = id) }; pickCategory = false },
     )
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete this rule?") },
-        text = { Text("Entries it already filled in stay as they are.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-    )
+    if (confirmDelete) app.khutru.ui.components.KConfirmSheet("Delete this rule?", "Delete",
+        onConfirm = { confirmDelete = false; vm.delete() }, onDismiss = { confirmDelete = false },
+        body = "Entries it already filled in stay as they are.")
 }
 
 /** Replaces the category field when a More option (transfer, ignore) decides what the rule does. */

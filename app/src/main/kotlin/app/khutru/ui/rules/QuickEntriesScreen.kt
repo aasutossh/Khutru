@@ -39,6 +39,8 @@ import app.khutru.AppContainer
 import app.khutru.data.QuickEntry
 import app.khutru.data.db.TxnType
 import app.khutru.ui.components.EmptyState
+import app.khutru.ui.components.KConfirmSheet
+import app.khutru.ui.components.KSheet
 import app.khutru.ui.components.IconBadge
 import app.khutru.ui.components.KCard
 import app.khutru.ui.components.KCardTitle
@@ -111,15 +113,13 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
     }
     renaming?.let { q ->
         var name by remember(q.id) { mutableStateOf(q.name) }
-        AlertDialog(onDismissRequest = { renaming = null }, title = { Text("Rename") },
-            text = { KField(name, { name = it }, "Name") },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.rename(q.id, name); renaming = null }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
+        KSheet("Rename", onDismiss = { renaming = null }, primaryLabel = "Rename", primaryEnabled = name.isNotBlank(),
+            onPrimary = { vm.rename(q.id, name); renaming = null }) {
+            KField(name, { name = it }, "Name")
+        }
     }
     deleting?.let { q ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete \"${q.name}\"?") },
-            text = { Text("Entries made with it stay.") },
-            confirmButton = { TextButton(onClick = { vm.delete(q.id); deleting = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+        KConfirmSheet("Delete \"${q.name}\"?", "Delete", onConfirm = { vm.delete(q.id); deleting = null },
+            onDismiss = { deleting = null }, body = "Entries made with it stay.")
     }
 }

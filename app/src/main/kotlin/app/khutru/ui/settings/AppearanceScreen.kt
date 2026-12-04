@@ -160,18 +160,12 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
     var s by remember { mutableFloatStateOf(hsl[1]) }
     var l by remember { mutableFloatStateOf(hsl[2].coerceIn(0.25f, 0.65f)) }
     val color = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(h, s, l)))
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Custom colour") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium).background(color))
-                Text("Hue"); Slider(h, { h = it }, valueRange = 0f..360f)
-                Text("Saturation"); Slider(s, { s = it }, valueRange = 0.2f..1f)
-                Text("Lightness"); Slider(l, { l = it }, valueRange = 0.25f..0.65f)
-            }
-        },
-        confirmButton = { TextButton(onClick = { onPick(color) }) { Text("Use") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    app.khutru.ui.components.KSheet("Custom colour", onDismiss = onDismiss, primaryLabel = "Use colour", onPrimary = { onPick(color) }) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.large).background(color))
+            Text("Hue"); Slider(h, { h = it }, valueRange = 0f..360f)
+            Text("Saturation"); Slider(s, { s = it }, valueRange = 0.2f..1f)
+            Text("Lightness"); Slider(l, { l = it }, valueRange = 0.25f..0.65f)
+        }
+    }
 }
