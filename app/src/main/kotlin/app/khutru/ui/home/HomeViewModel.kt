@@ -250,6 +250,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     fun post(id: String) = viewModelScope.launch { c.txns.post(id) }
     fun skip(id: String) = viewModelScope.launch { c.txns.skip(id) }
+    fun addAgain(id: String) = viewModelScope.launch { c.txns.duplicate(id) }
+    fun delete(id: String) = viewModelScope.launch { c.txns.delete(id) }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { HomeViewModel(container()) } }

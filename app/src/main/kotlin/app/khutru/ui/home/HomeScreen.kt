@@ -2,6 +2,9 @@ package app.khutru.ui.home
 
 import app.khutru.ui.components.cardRow
 import app.khutru.ui.components.KToggleRow
+import app.khutru.data.db.TxnWithLines
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -157,25 +160,11 @@ fun HomeScreen(
         item(key = "start") { GettingStarted(vm, state, onAddAccount, onOpenInbox, onAddEntry, onOpenBudgets, onOpenSalary) }
         shown.forEach { w ->
             item(key = w.name) {
-                // Long-press a widget: its own quick actions (Edit home opens only from the top-right button).
-                var menu by remember { mutableStateOf(false) }
-                val edit = { menu = true }
+                // No long-press menu on the cards themselves (other money apps don't have one either: a card's tap
+                // already goes where it leads, and layout changes live in Edit home). Long-press is kept for items
+                // where it saves steps, e.g. a recent entry (Add again, Delete).
+                val edit: (() -> Unit)? = null
                 Box(Modifier.animateItem()) {
-                    androidx.compose.material3.DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(24.dp, 0.dp)) {
-                        @Composable fun act(label: String, go: () -> Unit) = androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; go() })
-                        when (w) {
-                            HomeWidget.REVIEW -> act("Review bank SMS", onOpenInbox)
-                            HomeWidget.PAYDAY -> act("Salary & bonus", onOpenSalary)
-                            HomeWidget.FLOW -> { act("See this month's entries", onSeeAllActivity); act("Open Reports", onOpenReports) }
-                            HomeWidget.CATEGORIES, HomeWidget.PEOPLE, HomeWidget.TREND, HomeWidget.HEATMAP, HomeWidget.NET_WORTH -> act("Open Reports", onOpenReports)
-                            HomeWidget.ACCOUNTS -> act("Add account", onAddAccount)
-                            HomeWidget.BUDGETS -> act("Budgets", onOpenBudgets)
-                            HomeWidget.UPCOMING -> act("See all bills", onOpenBills)
-                            HomeWidget.RECENT -> { act("Add entry", onAddEntry); act("See all", onSeeAllActivity) }
-                            HomeWidget.TAG -> vm.activeTag.value?.let { t -> act("Open #${t.name}") { onOpenTag(t.tagId) } }
-                        }
-                        act("Hide from Home") { vm.setLayout(layout.toggle(w)) }
-                    }
                     when (w) {
                         HomeWidget.REVIEW -> ReviewWidget(vm, onOpenInbox, edit)
                         HomeWidget.PAYDAY -> PaydayWidget(vm, onOpenSalary, edit)
@@ -185,7 +174,7 @@ fun HomeScreen(
                         HomeWidget.BUDGETS -> BudgetsWidget(vm, onOpenBudgets, onOpenBudget, edit)
                         HomeWidget.UPCOMING -> UpcomingWidget(vm, state, onOpenTxn, onOpenBills, edit)
                         HomeWidget.PEOPLE -> PeopleWidget(vm, onOpenFocus, onOpenEntries, edit)
-                        HomeWidget.RECENT -> RecentWidget(state, onOpenTxn, onSeeAllActivity, edit)
+                        HomeWidget.RECENT -> RecentWidget(vm, state, onOpenTxn, onSeeAllActivity, edit)
                         HomeWidget.TAG -> TagWidget(vm, onOpenTag, edit)
                         HomeWidget.TREND -> if (state.trend.isNotEmpty()) Box(Modifier.combinedClickable(onClick = onOpenReports, onLongClick = edit)) {
                             app.khutru.ui.reports.CashFlowTrendCard(state.trend, d.home, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { b, income ->
@@ -346,7 +335,7 @@ private fun GettingStarted(vm: HomeViewModel, state: HomeState, onAddAccount: ()
 }
 
 @Composable
-private fun ReviewWidget(vm: HomeViewModel, onOpenInbox: () -> Unit, edit: () -> Unit) {
+private fun ReviewWidget(vm: HomeViewModel, onOpenInbox: () -> Unit, edit: (() -> Unit)?) {
     val n by vm.inboxCount.collectAsStateWithLifecycle()
     if (n == 0) return
     Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primary) {
@@ -363,7 +352,7 @@ private fun ReviewWidget(vm: HomeViewModel, onOpenInbox: () -> Unit, edit: () ->
 }
 
 @Composable
-private fun PaydayWidget(vm: HomeViewModel, onOpenSalary: () -> Unit, edit: () -> Unit) {
+private fun PaydayWidget(vm: HomeViewModel, onOpenSalary: () -> Unit, edit: (() -> Unit)?) {
     val prompt by vm.salaryPrompt.collectAsStateWithLifecycle()
     val pay by vm.payday.collectAsStateWithLifecycle()
     val msg by vm.salaryMessage.collectAsStateWithLifecycle()
@@ -398,7 +387,7 @@ private fun PaydayWidget(vm: HomeViewModel, onOpenSalary: () -> Unit, edit: () -
 }
 
 @Composable
-private fun FlowWidget(vm: HomeViewModel, state: HomeState, onOpenReports: () -> Unit, edit: () -> Unit) {
+private fun FlowWidget(vm: HomeViewModel, state: HomeState, onOpenReports: () -> Unit, edit: (() -> Unit)?) {
     val s by vm.spend.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val spent = s?.spent ?: 0
@@ -415,7 +404,7 @@ private fun FlowWidget(vm: HomeViewModel, state: HomeState, onOpenReports: () ->
 }
 
 @Composable
-private fun MiniStat(label: String, value: String, color: Color, note: String?, modifier: Modifier, onClick: () -> Unit, edit: () -> Unit) {
+private fun MiniStat(label: String, value: String, color: Color, note: String?, modifier: Modifier, onClick: () -> Unit, edit: (() -> Unit)?) {
     Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.clickableWithLong(onClick, edit).padding(14.dp)) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -426,7 +415,7 @@ private fun MiniStat(label: String, value: String, color: Color, note: String?, 
 }
 
 @Composable
-private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Unit, onOpenEntries: (String) -> Unit, edit: () -> Unit) {
+private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Unit, onOpenEntries: (String) -> Unit, edit: (() -> Unit)?) {
     val s by vm.spend.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val rows = s?.byCategory?.filter { it.amount > 0 }.orEmpty()
@@ -455,7 +444,7 @@ private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) ->
 }
 
 @Composable
-private fun AccountsWidget(state: HomeState, onOpenAccount: (String) -> Unit, onAddAccount: () -> Unit, edit: () -> Unit) {
+private fun AccountsWidget(state: HomeState, onOpenAccount: (String) -> Unit, onAddAccount: () -> Unit, edit: (() -> Unit)?) {
     val d = LocalDisplay.current
     val features = app.khutru.settings.LocalFeatures.current
     val rows = state.accounts.filter { features[Feature.LOANS] || it.account.kind != AccountKind.LOAN }
@@ -494,7 +483,7 @@ private fun AccountsWidget(state: HomeState, onOpenAccount: (String) -> Unit, on
 }
 
 @Composable
-private fun AccountTile(name: String, amount: String, sub: String, dark: Boolean, onClick: () -> Unit, onLong: () -> Unit, negative: Boolean = false) {
+private fun AccountTile(name: String, amount: String, sub: String, dark: Boolean, onClick: () -> Unit, onLong: (() -> Unit)?, negative: Boolean = false) {
     val bg = if (dark) MaterialTheme.colorScheme.inverseSurface else MaterialTheme.colorScheme.surfaceContainerLowest
     val fg = if (dark) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface
     Surface(Modifier.width(150.dp), shape = MaterialTheme.shapes.large, color = bg) {
@@ -511,7 +500,7 @@ private fun AccountTile(name: String, amount: String, sub: String, dark: Boolean
 }
 
 @Composable
-private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBudget: (String) -> Unit, edit: () -> Unit) {
+private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBudget: (String) -> Unit, edit: (() -> Unit)?) {
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val live = budgets.filter { it.progress.status != app.khutru.core.budget.BudgetStatus.ENDED }
@@ -539,7 +528,7 @@ private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBu
 }
 
 @Composable
-private fun UpcomingWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String) -> Unit, onOpenBills: () -> Unit, edit: () -> Unit) {
+private fun UpcomingWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String) -> Unit, onOpenBills: () -> Unit, edit: (() -> Unit)?) {
     val d = LocalDisplay.current
     if (state.due.isEmpty()) return // only when something is actually due
     KCard(onLongClick = edit) {
@@ -569,7 +558,7 @@ private fun monthEntries(s: SpendSummary, title: String, person: String? = null,
 }
 
 @Composable
-private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Unit, onOpenEntries: (String) -> Unit, edit: () -> Unit) {
+private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Unit, onOpenEntries: (String) -> Unit, edit: (() -> Unit)?) {
     val s by vm.spend.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val rows = s?.byPerson?.filter { it.amount > 0 }.orEmpty()
@@ -603,20 +592,42 @@ private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Uni
 }
 
 @Composable
-private fun RecentWidget(state: HomeState, onOpenTxn: (String) -> Unit, onSeeAll: () -> Unit, edit: () -> Unit) {
+private fun RecentWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String) -> Unit, onSeeAll: () -> Unit, edit: (() -> Unit)?) {
     KCard(onLongClick = edit, padding = PaddingValues(start = 0.dp, end = 0.dp, top = 14.dp, bottom = 6.dp)) {
         Box(Modifier.padding(horizontal = 16.dp)) {
             KCardTitle("Recent", if (state.recent.isEmpty()) "No entries yet" else null,
                 action = { TextButton(onClick = onSeeAll) { Text("See all") } })
         }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        var deleting by remember { mutableStateOf<TxnWithLines?>(null) }
         state.recent.take(5).forEach { t ->
-            TxnRow(t, state.categories, state.accountNames, state.accountCurrency, onClick = { onOpenTxn(t.txn.id) })
+            // Long-press: add it again now (tea, bus fare, the same top-up), or delete it — as in Cashew and YNAB.
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                TxnRow(t, state.categories, state.accountNames, state.accountCurrency, onClick = { onOpenTxn(t.txn.id) },
+                    onLongClick = { menu = true })
+                androidx.compose.material3.DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(72.dp, 0.dp)) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Add again") },
+                        leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                        onClick = {
+                            menu = false; vm.addAgain(t.txn.id)
+                            android.widget.Toast.makeText(context, "Added again", android.widget.Toast.LENGTH_SHORT).show()
+                        })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Delete") },
+                        leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                        onClick = { menu = false; deleting = t })
+                }
+            }
+        }
+        deleting?.let { t ->
+            app.khutru.ui.components.KConfirmSheet(title = "Delete \"${t.txn.title.ifBlank { "this entry" }}\"?", confirmLabel = "Delete",
+                onConfirm = { vm.delete(t.txn.id); deleting = null }, onDismiss = { deleting = null })
         }
     }
 }
 
 @Composable
-private fun TagWidget(vm: HomeViewModel, onOpenTag: (String) -> Unit, edit: () -> Unit) {
+private fun TagWidget(vm: HomeViewModel, onOpenTag: (String) -> Unit, edit: (() -> Unit)?) {
     val t by vm.activeTag.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val tag = t ?: return
@@ -635,7 +646,7 @@ private fun TagWidget(vm: HomeViewModel, onOpenTag: (String) -> Unit, edit: () -
 }
 
 @Composable
-private fun HeatmapWidget(state: HomeState, onOpenEntries: (String) -> Unit, edit: () -> Unit) {
+private fun HeatmapWidget(state: HomeState, onOpenEntries: (String) -> Unit, edit: (() -> Unit)?) {
     val d = LocalDisplay.current
     if (state.daily.isEmpty()) return
     val max = state.daily.maxOrNull()?.coerceAtLeast(1) ?: 1
@@ -674,7 +685,7 @@ private fun HeatmapWidget(state: HomeState, onOpenEntries: (String) -> Unit, edi
 private fun suffix(n: Int) = if (n in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
 
 @Composable
-private fun NetWorthWidget(state: HomeState, onOpenReports: () -> Unit, edit: () -> Unit) {
+private fun NetWorthWidget(state: HomeState, onOpenReports: () -> Unit, edit: (() -> Unit)?) {
     val d = LocalDisplay.current
     // The big figure leaves loans out (a home loan whose house is not recorded would sink it); the figure after loans
     // shows smaller under it.
@@ -701,7 +712,7 @@ private fun NetWorthWidget(state: HomeState, onOpenReports: () -> Unit, edit: ()
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.clickableWithLong(onClick: () -> Unit, onLong: () -> Unit) = this.combinedClickable(onClick = onClick, onLongClick = onLong)
+private fun Modifier.clickableWithLong(onClick: () -> Unit, onLong: (() -> Unit)?) = this.combinedClickable(onClick = onClick, onLongClick = onLong)
 
 /** Whole rupees for headline figures (paisa only add noise there). */
 private fun Long.rupees(): Long = (this + 50) / 100 * 100

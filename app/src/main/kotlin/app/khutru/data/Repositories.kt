@@ -224,6 +224,18 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
 
     suspend fun delete(id: String) = changed(id) { db.txns().softDelete(id, now(), session.userId()) }
 
+    /**
+     * Adds entry [id] again, dated [at]: same kind, accounts, amounts, title, note, person and category split, as a
+     * new hand-made entry (not linked to its bill, loan or SMS). Returns the new id, or null if [id] is gone.
+     */
+    suspend fun duplicate(id: String, at: Long = now()): String? {
+        val src = db.txns().get(id) ?: return null
+        val x = src.txn
+        return save(TxnDraft(type = x.type, accountId = x.accountId, toAccountId = x.toAccountId, amount = x.amount, toAmount = x.toAmount,
+            date = at, title = x.title, note = x.note, spentBy = x.spentBy,
+            lines = src.lines.filter { !it.deleted }.map { LineDraft(it.categoryId, it.amount, it.note) }))
+    }
+
     /** The bank-charge entry saved with entry [txnId], if any. */
     suspend fun chargeFor(txnId: String): TxnWithLines? = db.txns().bySourceRef(CHARGE_REF + txnId)
 
