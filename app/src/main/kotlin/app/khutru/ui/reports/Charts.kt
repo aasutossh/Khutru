@@ -1,21 +1,35 @@
 package app.khutru.ui.reports
 
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -23,40 +37,106 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.khutru.core.calendar.Devanagari
+import app.khutru.core.money.Currency
+import app.khutru.core.money.Grouping
 import app.khutru.core.report.FlowBucket
 import app.khutru.core.report.WorthPoint
+import app.khutru.ui.components.Display
+import app.khutru.ui.components.KCardTitle
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/** Fixed categorical palette, distinguishable in light and dark themes. */
+/** Fixed categorical palette (indigo first), distinguishable in light and dark themes. The last colour is "Other". */
 val ChartPalette = listOf(
-    Color(0xFFC8642D), Color(0xFF2E7D9A), Color(0xFF7B5EA7), Color(0xFF3F8F4F),
-    Color(0xFFD4A017), Color(0xFFB03A5B), Color(0xFF5C6B73),
+    Color(0xFF4B57C8), Color(0xFF2E8F6A), Color(0xFFE07A3F), Color(0xFFC2417A),
+    Color(0xFFD4A017), Color(0xFF2E7D9A), Color(0xFF7B5EA7), Color(0xFF9A97A3),
 )
 
-/** Income (green) and expense (red) bars per period. */
+/** Colour for the [i]th item of a ranked list: the palette in order, then grey ("Other") for the long tail. */
+fun chartColor(i: Int): Color = if (i < ChartPalette.size - 1) ChartPalette[i] else ChartPalette.last()
+
+/**
+ * A short amount for a bar label: "850", "70K", "1.2L", "3Cr" (no symbol). Respects privacy mode and Nepali digits.
+ */
+fun barLabel(d: Display, minor: Long, currency: Currency = d.home): String {
+    if (d.settings.privacyMode) return d.money(minor, currency, compact = true, showSymbol = false)
+    val major = minor / Math.pow(10.0, currency.decimals.toDouble())
+    val abs = kotlin.math.abs(major)
+    // Lakh-grouped currencies only shorten from 1 lakh up; "70K" reads better on a bar than "70,000".
+    if (currency.grouping == Grouping.LAKH && abs >= 1000 && abs < 100_000) {
+        val k = abs / 1000
+        val s = (if (major < 0) "-" else "") + (if (k >= 10) Math.round(k).toString() else "%.1f".format(java.util.Locale.US, k).removeSuffix(".0")) + "K"
+        return if (d.settings.devanagariDigits) Devanagari.toDevanagariDigits(s) else s
+    }
+    return d.money(minor, currency, compact = true, showSymbol = false)
+}
+
+/**
+ * Money in (green) and spending (red) per period, with each bar's amount written above it and the period under it.
+ * When no period has income, only spending bars are drawn. With many periods only spending is labelled, and the
+ * caption says so. [caption] replaces the default key line.
+ */
 @Composable
-fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>) {
+fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, caption: String? = null, currency: Currency? = null) {
+    val d = LocalDisplay.current
+    val ccy = currency ?: d.home
     val inc = MoneyColors.income(); val exp = MoneyColors.expense()
     val grid = MaterialTheme.colorScheme.outlineVariant
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val font = MaterialTheme.typography.labelSmall.fontFamily
+    val measurer = rememberTextMeasurer()
+    val single = buckets.all { it.income == 0L }
+    val labelBoth = !single && buckets.size <= 6
     val max = buckets.maxOfOrNull { maxOf(it.income, it.expense) }?.takeIf { it > 0 } ?: 1L
-    Column {
-        Canvas(Modifier.fillMaxWidth().height(160.dp)) {
+    val described = buckets.zip(labels).joinToString("; ") { (b, l) ->
+        if (single) "$l ${barLabel(d, b.expense, ccy)}" else "$l in ${barLabel(d, b.income, ccy)}, out ${barLabel(d, b.expense, ccy)}"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = "Bar chart: $described" }) {
+            val top = 16.dp.toPx()
+            val h = size.height - top
             val n = buckets.size.coerceAtLeast(1)
             val slot = size.width / n
-            val barW = (slot * 0.32f).coerceAtMost(28.dp.toPx())
+            val barW = (slot * (if (single) 0.5f else 0.34f)).coerceAtMost(28.dp.toPx())
+            val style = TextStyle(fontSize = 10.sp, color = ink, fontFamily = font, fontWeight = FontWeight.Medium)
+            fun label(v: Long, cx: Float, barTop: Float, room: Float) {
+                if (v <= 0) return
+                val t = measurer.measure(barLabel(d, v, ccy), style, maxLines = 1)
+                if (t.size.width > room) return
+                drawText(t, topLeft = Offset(cx - t.size.width / 2, barTop - t.size.height - 2.dp.toPx()))
+            }
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
             buckets.forEachIndexed { i, b ->
                 val cx = slot * i + slot / 2
-                val hi = size.height * b.income / max
-                val he = size.height * b.expense / max
-                drawRoundRect(inc, Offset(cx - barW - 1.dp.toPx(), size.height - hi), Size(barW, hi), CornerRadius(4.dp.toPx()))
-                drawRoundRect(exp, Offset(cx + 1.dp.toPx(), size.height - he), Size(barW, he), CornerRadius(4.dp.toPx()))
+                val he = h * b.expense / max
+                if (single) {
+                    drawRoundRect(exp, Offset(cx - barW / 2, size.height - he), Size(barW, he), CornerRadius(4.dp.toPx()))
+                    label(b.expense, cx, size.height - he, slot - 2.dp.toPx())
+                } else {
+                    val hi = h * b.income / max
+                    drawRoundRect(inc, Offset(cx - barW - 1.dp.toPx(), size.height - hi), Size(barW, hi), CornerRadius(4.dp.toPx()))
+                    drawRoundRect(exp, Offset(cx + 1.dp.toPx(), size.height - he), Size(barW, he), CornerRadius(4.dp.toPx()))
+                    if (labelBoth) {
+                        label(b.income, cx - barW / 2 - 1.dp.toPx(), size.height - hi, slot / 2 - 1.dp.toPx())
+                        label(b.expense, cx + barW / 2 + 1.dp.toPx(), size.height - he, slot / 2 - 1.dp.toPx())
+                    } else label(b.expense, cx, size.height - maxOf(he, hi), slot - 2.dp.toPx())
+                }
             }
         }
         Row(Modifier.fillMaxWidth()) {
@@ -65,57 +145,146 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-    }
-}
-
-/** Donut of shares; colours follow [ChartPalette] in order. */
-@Composable
-fun Donut(values: List<Long>, modifier: Modifier = Modifier.size(150.dp)) {
-    val total = values.filter { it > 0 }.sum().takeIf { it > 0 } ?: 1L
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    Canvas(modifier) {
-        val stroke = size.minDimension * 0.18f
-        val inset = stroke / 2
-        val arcSize = Size(size.minDimension - stroke, size.minDimension - stroke)
-        drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-        var start = -90f
-        values.forEachIndexed { i, v ->
-            if (v <= 0) return@forEachIndexed
-            val sweep = 360f * v / total
-            drawArc(ChartPalette[i % ChartPalette.size], start, (sweep - 1f).coerceAtLeast(0.5f), false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-            start += sweep
+        if (caption != null) ChartCaption(caption)
+        else if (!single) Row(verticalAlignment = Alignment.CenterVertically) {
+            LegendDot(inc); Spacer(Modifier.width(4.dp)); ChartCaption("Money in")
+            Spacer(Modifier.width(12.dp))
+            LegendDot(exp); Spacer(Modifier.width(4.dp)); ChartCaption("Spending" + if (labelBoth) "" else " (numbers show spending)")
         }
     }
 }
 
+/**
+ * Plain bars with each value written above and a label under each bar. [highlight] is drawn in full colour, the others
+ * lighter. [scaleMax] puts several charts on one shared scale.
+ */
+@Composable
+fun ValueBars(values: List<Long>, labels: List<String>?, color: Color, description: String, highlight: Int? = null, height: Dp = 130.dp,
+              scaleMax: Long? = null) {
+    val d = LocalDisplay.current
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val font = MaterialTheme.typography.labelSmall.fontFamily
+    val measurer = rememberTextMeasurer()
+    val max = (scaleMax ?: values.maxOrNull())?.takeIf { it > 0 } ?: 1L
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = description }) {
+            val top = 16.dp.toPx()
+            val h = size.height - top
+            val n = values.size.coerceAtLeast(1)
+            val slot = size.width / n
+            val barW = (slot * 0.6f).coerceAtMost(36.dp.toPx())
+            val style = TextStyle(fontSize = 10.sp, color = ink, fontFamily = font, fontWeight = FontWeight.Medium)
+            drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            values.forEachIndexed { i, v ->
+                val cx = slot * i + slot / 2
+                val bh = (h * v / max).coerceAtLeast(if (v > 0) 2.dp.toPx() else 0f)
+                drawRoundRect(if (highlight == null || highlight == i) color else color.copy(alpha = 0.5f),
+                    Offset(cx - barW / 2, size.height - bh), Size(barW, bh), CornerRadius(4.dp.toPx()))
+                if (v > 0) {
+                    val t = measurer.measure(barLabel(d, v), style, maxLines = 1)
+                    if (t.size.width <= slot - 2.dp.toPx()) drawText(t, topLeft = Offset(cx - t.size.width / 2, size.height - bh - t.size.height - 2.dp.toPx()))
+                }
+            }
+        }
+        labels?.let {
+            Row(Modifier.fillMaxWidth()) {
+                it.forEach { l ->
+                    Text(l, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** One row of a labelled share list. [share] is 0..1 of the whole the list is a part of. */
+data class ShareRow(
+    val name: String,
+    val amount: Long,
+    val share: Double,
+    val color: Color,
+    val note: String? = null,
+    val onClick: (() -> Unit)? = null,
+    /** Colour of [note] when it should stand out (e.g. spending went up); default is the quiet help colour. */
+    val noteColor: Color? = null,
+)
+
+/**
+ * A labelled bar list: each row shows its name, % of the whole and amount, with a bar for the share. Shows the first
+ * [maxRows] rows and a "Show all" button for the rest.
+ */
+@Composable
+fun ShareList(rows: List<ShareRow>, maxRows: Int = 6, currency: Currency? = null) {
+    val d = LocalDisplay.current
+    var all by rememberSaveable { mutableStateOf(false) }
+    val shown = if (all) rows else rows.take(maxRows)
+    Column {
+        shown.forEach { r ->
+            val click = r.onClick
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
+                .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(d.percent(r.share), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(10.dp))
+                        Text(d.money(r.amount, currency ?: d.home), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ShareBar(r.share.toFloat(), r.color)
+                    r.note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = r.noteColor ?: MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                if (click != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.padding(start = 4.dp), tint = MaterialTheme.colorScheme.outline)
+            }
+        }
+        if (rows.size > maxRows) TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "Show all ${rows.size}") }
+    }
+}
+
+/** A one-line explanation under a chart. */
+@Composable
+fun ChartCaption(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
 @Composable
 fun LegendDot(color: Color) = Box(Modifier.size(10.dp).clip(CircleShape).background(color))
 
-/** Net-worth line with a shaded area; liquid (excluding locked savings) as a dashed second line. */
+/** Net-worth line with a shaded area; liquid (excluding locked savings) as a dashed second line. First and last month marked. */
 @Composable
 fun WorthLine(points: List<WorthPoint>) {
+    val d = LocalDisplay.current
     val line = MaterialTheme.colorScheme.primary
     val liquid = MaterialTheme.colorScheme.tertiary
     val zero = MaterialTheme.colorScheme.outlineVariant
     if (points.isEmpty()) return
     val values = points.flatMap { listOf(it.net, it.liquid) } + 0L
     val min = values.min(); val max = values.max().takeIf { it != min } ?: (min + 1)
-    Canvas(Modifier.fillMaxWidth().height(160.dp)) {
-        fun x(i: Int) = if (points.size == 1) size.width / 2 else size.width * i / (points.size - 1)
-        fun y(v: Long) = size.height - size.height * (v - min).toFloat() / (max - min)
-        drawLine(zero, Offset(0f, y(0)), Offset(size.width, y(0)), 1.dp.toPx())
-        val path = Path(); val area = Path()
-        points.forEachIndexed { i, p ->
-            if (i == 0) { path.moveTo(x(i), y(p.net)); area.moveTo(x(i), size.height); area.lineTo(x(i), y(p.net)) }
-            else { path.lineTo(x(i), y(p.net)); area.lineTo(x(i), y(p.net)) }
+    val described = "Net worth from ${d.money(points.first().net, compact = true)} in ${d.month(points.first().date)} " +
+        "to ${d.money(points.last().net, compact = true)} in ${d.month(points.last().date)}"
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = described }) {
+            fun x(i: Int) = if (points.size == 1) size.width / 2 else size.width * i / (points.size - 1)
+            fun y(v: Long) = size.height - size.height * (v - min).toFloat() / (max - min)
+            drawLine(zero, Offset(0f, y(0)), Offset(size.width, y(0)), 1.dp.toPx())
+            val path = Path(); val area = Path()
+            points.forEachIndexed { i, p ->
+                if (i == 0) { path.moveTo(x(i), y(p.net)); area.moveTo(x(i), size.height); area.lineTo(x(i), y(p.net)) }
+                else { path.lineTo(x(i), y(p.net)); area.lineTo(x(i), y(p.net)) }
+            }
+            area.lineTo(x(points.lastIndex), size.height); area.close()
+            drawPath(area, line.copy(alpha = 0.12f))
+            drawPath(path, line, style = Stroke(3.dp.toPx()))
+            val lp = Path()
+            points.forEachIndexed { i, p -> if (i == 0) lp.moveTo(x(i), y(p.liquid)) else lp.lineTo(x(i), y(p.liquid)) }
+            drawPath(lp, liquid, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
+            points.forEachIndexed { i, p -> drawCircle(line, 3.dp.toPx(), Offset(x(i), y(p.net))) }
         }
-        area.lineTo(x(points.lastIndex), size.height); area.close()
-        drawPath(area, line.copy(alpha = 0.12f))
-        drawPath(path, line, style = Stroke(3.dp.toPx()))
-        val lp = Path()
-        points.forEachIndexed { i, p -> if (i == 0) lp.moveTo(x(i), y(p.liquid)) else lp.lineTo(x(i), y(p.liquid)) }
-        drawPath(lp, liquid, style = Stroke(2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
-        points.forEachIndexed { i, p -> drawCircle(line, 3.dp.toPx(), Offset(x(i), y(p.net))) }
+        Row(Modifier.fillMaxWidth()) {
+            Text(d.month(points.first().date) + "\n" + barLabel(d, points.first().net), Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (points.size > 1) Text(d.month(points.last().date) + "\n" + barLabel(d, points.last().net), Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+        }
     }
 }
 
@@ -132,6 +301,11 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>) 
     val cuts = listOf(q(0.25), q(0.5), q(0.75))
     val firstSunday = start.minusDays((start.dayOfWeek.value % 7).toLong())
     val weeks = (ChronoUnit.DAYS.between(firstSunday, end).toInt() / 7) + 1
+    val top = daily.maxByOrNull { it.value }
+    val byDow = daily.entries.groupBy { it.key.dayOfWeek }.mapValues { (_, v) -> v.sumOf { it.value } }
+    val topDow = byDow.maxByOrNull { it.value }?.key?.name?.lowercase()?.replaceFirstChar { it.uppercase() }
+    val described = "Calendar of daily spending, ${daily.count { it.value > 0 }} days with spending" +
+        (top?.let { ". Biggest day ${d.date(it.key)}, ${d.money(it.value)}" } ?: "")
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // Up to ~2 months: a calendar (weeks as rows, Sunday to Saturday across), big enough to read.
         // Longer ranges: weeks as columns, like a contribution graph.
@@ -139,10 +313,11 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>) 
         if (calendar) Row(Modifier.fillMaxWidth()) {
             listOf("S", "M", "T", "W", "T", "F", "S").forEach {
                 Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    textAlign = TextAlign.Center)
             }
         }
-        Canvas(if (calendar) Modifier.fillMaxWidth().aspectRatio(7f / weeks) else Modifier.fillMaxWidth().height((7 * 16).dp)) {
+        Canvas((if (calendar) Modifier.fillMaxWidth().aspectRatio(7f / weeks) else Modifier.fillMaxWidth().height((7 * 16).dp))
+            .semantics { contentDescription = described }) {
             val cell = if (calendar) size.width / 7 else minOf(size.width / weeks, size.height / 7)
             for (w in 0 until weeks) for (r in 0 until 7) {
                 val date = firstSunday.plusDays((w * 7 + r).toLong())
@@ -160,14 +335,15 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>) 
                 drawRoundRect(color, Offset(x + gap, y + gap), Size(cell - 2 * gap, cell - 2 * gap), CornerRadius(if (calendar) 6.dp.toPx() else 3f))
             }
         }
-        val top = daily.maxByOrNull { it.value }
-        if (top != null) Text("Biggest day: ${d.date(top.key)} · ${d.money(top.value)}", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val byDow = daily.entries.groupBy { it.key.dayOfWeek }.mapValues { (_, v) -> v.sumOf { it.value } }
-        byDow.maxByOrNull { it.value }?.let { (dow, _) ->
-            Text("You spend most on ${dow.name.lowercase().replaceFirstChar { it.uppercase() }}s", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            ChartCaption("Less")
+            listOf(empty, base.copy(alpha = 0.25f), base.copy(alpha = 0.45f), base.copy(alpha = 0.7f), base).forEach {
+                Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(it))
+            }
+            ChartCaption("More")
         }
+        if (top != null) ChartCaption("Biggest day: ${d.date(top.key)} · ${d.money(top.value)}")
+        topDow?.let { ChartCaption("You spend most on ${it}s") }
     }
 }
 
@@ -178,24 +354,23 @@ fun ShareBar(fraction: Float, color: Color) {
     }
 }
 
-
 /** Cash in/out per month for a set of accounts, with the latest month's net. */
 @Composable
-fun CashFlowTrendCard(buckets: List<FlowBucket>, currency: app.khutru.core.money.Currency, modifier: Modifier = Modifier) {
+fun CashFlowTrendCard(buckets: List<FlowBucket>, currency: Currency, modifier: Modifier = Modifier) {
     if (buckets.all { it.income == 0L && it.expense == 0L }) return
-    val d = app.khutru.ui.components.LocalDisplay.current
-    androidx.compose.material3.Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-            Text("Cash in / out", style = MaterialTheme.typography.titleSmall)
-            IncomeExpenseBars(buckets, buckets.map { d.month(it.period.start).take(3) })
+    val d = LocalDisplay.current
+    // Callers place this card with their own margins, so it is drawn like a KCard without KCard's outer padding.
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            KCardTitle("Cash in and out", "Each month's money in and spending")
+            IncomeExpenseBars(buckets, buckets.map { d.month(it.period.start).take(3) }, currency = currency)
             val last = buckets.last()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("In " + d.money(last.income, currency), color = MoneyColors.income(), style = MaterialTheme.typography.bodySmall)
                 Text("Out " + d.money(last.expense, currency), color = MoneyColors.expense(), style = MaterialTheme.typography.bodySmall)
-                Text("Net " + d.money(last.net, currency), style = MaterialTheme.typography.bodySmall)
+                Text("Net " + d.money(last.net, currency), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             }
-            Text("Transfers between these accounts and balance corrections are not counted.", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ChartCaption("Totals for ${d.month(last.period.start)}. Transfers between these accounts and balance corrections are not counted.")
         }
     }
 }

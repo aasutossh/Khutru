@@ -1,32 +1,21 @@
 package app.khutru.ui.reports
 
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
-
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.background
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -34,20 +23,26 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -72,8 +67,20 @@ import app.khutru.core.report.ReportTable
 import app.khutru.core.report.Reports
 import app.khutru.core.report.Slice
 import app.khutru.core.report.WorthPoint
+import app.khutru.data.db.TagSummary
+import app.khutru.settings.Feature
+import app.khutru.settings.LocalFeatures
 import app.khutru.ui.components.Display
+import app.khutru.ui.components.DonutSlice
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KChoiceChips
 import app.khutru.ui.components.KDatePickerDialog
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KMoreOptions
+import app.khutru.ui.components.KNavRow
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.LabeledDonut
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.container
@@ -82,6 +89,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -286,6 +295,16 @@ fun exportTables(s: ReportsState, d: Display): List<ReportTable> {
     )
 }
 
+/** What the report screen can open. */
+private class ReportActions(
+    val onOpenTxn: (String) -> Unit,
+    val onOpenTag: (String) -> Unit,
+    val onOpenYear: () -> Unit,
+    val onOpenFocus: (kind: String, id: String) -> Unit,
+    val onDrill: (String?, String) -> Unit,
+    val onDrillUp: () -> Unit,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {}, onOpenTag: (String) -> Unit = {}, onOpenYear: () -> Unit = {},
@@ -293,204 +312,58 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                   vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val tagTotals by vm.tags.collectAsStateWithLifecycle()
-    val features = app.khutru.settings.LocalFeatures.current
+    val features = LocalFeatures.current
     val choice by vm.choice.collectAsStateWithLifecycle()
     val custom by vm.custom.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     var exporting by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<String?>(null) }
-    var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val act = ReportActions(onOpenTxn, onOpenTag, onOpenYear, onOpenFocus, vm::drillInto, vm::drillUp)
+    val showPeople = s.people.isNotEmpty() && features[Feature.SPENT_BY]
+    val tags = if (features[Feature.TAGS]) tagTotals.filter { it.spent > 0 || it.received > 0 } else emptyList()
+    val showCharges = features[Feature.CHARGES] && (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty())
 
-    Column(Modifier.fillMaxSize().padding(contentPadding)) {
-        TopAppBar(
-            title = { Text("Reports", fontWeight = FontWeight.Bold) },
-            actions = {
-                IconButton(onClick = { exporting = true }, enabled = s.ready) { Icon(Icons.Filled.IosShare, "Export") }
-            },
-        )
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RangeChoice.entries.forEach { c -> FilterChip(choice == c, { vm.choice.value = c }, label = { Text(c.label) }) }
-        }
-        if (s.people.isNotEmpty() && features[app.khutru.settings.Feature.SPENT_BY]) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(s.personFilter == null, { vm.personFilter.value = null }, label = { Text("Everyone") })
-            s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.personFilter.value = p.id }, label = { Text(p.name) }) }
-            FilterChip(s.personFilter == app.khutru.ui.txn.NOT_SET, { vm.personFilter.value = app.khutru.ui.txn.NOT_SET }, label = { Text("Not set") })
-        }
-        if (choice == RangeChoice.CUSTOM) Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton(onClick = { pick = "from" }) { Text("From " + d.date(custom.first)) }
-            TextButton(onClick = { pick = "to" }) { Text("To " + d.date(custom.second)) }
+    KPage(
+        title = "Reports",
+        subtitle = s.range?.let { d.date(it.start) + " – " + d.date(it.endInclusive) },
+        actions = { IconButton(onClick = { exporting = true }, enabled = s.ready) { Icon(Icons.Filled.IosShare, "Export") } },
+        contentPadding = contentPadding,
+    ) {
+        item(key = "filters") {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                KChoiceChips(RangeChoice.entries.map { it to it.label }, choice, { vm.choice.value = it })
+                if (choice == RangeChoice.CUSTOM) Row {
+                    TextButton(onClick = { pick = "from" }) { Text("From " + d.date(custom.first)) }
+                    TextButton(onClick = { pick = "to" }) { Text("To " + d.date(custom.second)) }
+                }
+                // Whose spending: a quiet second row, only when people are set up.
+                if (showPeople) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Spent by", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FilterChip(s.personFilter == null, { vm.personFilter.value = null }, label = { Text("Everyone") })
+                    s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.personFilter.value = p.id }, label = { Text(p.name) }) }
+                    FilterChip(s.personFilter == app.khutru.ui.txn.NOT_SET, { vm.personFilter.value = app.khutru.ui.txn.NOT_SET }, label = { Text("Not set") })
+                }
+            }
         }
         val range = s.range
-        if (!s.ready || range == null) return@Column
-        Text(d.date(range.start) + " – " + d.date(range.endInclusive), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!s.ready || range == null) return@KPage
 
         // Four tabs instead of one long scroll: the overview, what the money went on, who and which account, and patterns.
-        val tabs = listOf("Overview", "Categories", "People & accounts", "Patterns")
-        androidx.compose.material3.PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            tabs.forEachIndexed { i, t -> androidx.compose.material3.Tab(tab == i, { tab = i }, text = { Text(t) }) }
+        stickyHeader(key = "tabs") {
+            PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.background,
+                modifier = Modifier.padding(bottom = 6.dp)) {
+                listOf("Overview", "Categories", "People & accounts", "Patterns").forEachIndexed { i, t ->
+                    Tab(tab == i, { tab = i }, text = { Text(t) })
+                }
+            }
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (tab == 0) item { SummarySection(s) }
-            if (tab == 0) item {
-                androidx.compose.material3.Card(onClick = onOpenYear, Modifier.fillMaxWidth(),
-                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Year in review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Fiscal year: earned, spent, saved, and where it went", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text("›", style = MaterialTheme.typography.headlineSmall)
-                    }
-                }
-            }
-            if (tab == 0 && s.flow.any { it.income != 0L || it.expense != 0L }) item {
-                Section("Income vs expense") {
-                    val labels = s.flow.map { b ->
-                        when (s.bucket) {
-                            PeriodType.WEEK, PeriodType.DAY -> d.shortDate(b.period.start)
-                            else -> d.month(b.period.start).take(3)
-                        }
-                    }
-                    IncomeExpenseBars(s.flow, labels)
-                }
-            }
-            if (tab == 1) item { CategorySection(s, onDrill = vm::drillInto, onUp = vm::drillUp, onTrend = { onOpenFocus("category", it) }) }
-            if (tab == 1 && s.movers.isNotEmpty() && s.drillParent == null) item {
-                Section("Biggest changes") {
-                    Text(s.toDateDays?.let { "First $it days, against the same days of the previous period" } ?: "Against the previous period",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    s.movers.forEach { m ->
-                        Row(Modifier.fillMaxWidth().clickable(enabled = m.categoryId != null) { m.categoryId?.let { onOpenFocus("category", it) } }
-                            .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(m.name, maxLines = 1)
-                                Text(d.money(m.before) + " → " + d.money(m.now), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text((if (m.change > 0) "▲ " else "▼ ") + d.money(kotlin.math.abs(m.change)), fontWeight = FontWeight.SemiBold,
-                                color = if (m.change > 0) MoneyColors.expense() else MoneyColors.income())
-                        }
-                    }
-                }
-            }
-            if (tab == 2 && s.personFilter != null) item {
-                Text("Showing expenses spent by " + (s.personNames[s.personFilter] ?: "nobody set") + ". Net worth and income need Everyone.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (tab == 2 && s.personFilter == null) item {
-                Section("Net worth") {
-                    val last = s.worth.lastOrNull()
-                    if (last != null) {
-                        Text(d.money(last.net), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Assets ${d.money(last.assets, compact = true)} · Owed ${d.money(last.liabilities, compact = true)} · Locked ${d.money(last.locked, compact = true)}",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        WorthLine(s.worth)
-                        Text("Solid: net worth · dashed: without locked savings", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            s.trend?.let { t -> if (tab == 1 && s.personFilter == null) item { TrendSection(t) } }
-            s.year?.takeIf { it.averageMonthlyExpense > 0 && tab == 0 }?.let { y -> item {
-                Section("Months in this range") {
-                    Text("Average spending " + d.money(y.averageMonthlyExpense / 100 * 100) + " a month")
-                    y.bestMonth?.let { Text("Best month: " + d.month(it.period.start) + " · saved " + d.money(it.net), style = MaterialTheme.typography.bodyMedium) }
-                    y.worstMonth?.takeIf { it != y.bestMonth }?.let {
-                        Text("Hardest month: " + d.month(it.period.start) + " · " + (if (it.net < 0) "overspent " + d.money(-it.net) else "saved " + d.money(it.net)),
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            } }
-            if (tab == 1 && features[app.khutru.settings.Feature.TAGS] && tagTotals.any { it.spent > 0 || it.received > 0 }) item {
-                Section("Tags") {
-                    tagTotals.filter { it.spent > 0 || it.received > 0 }.forEach { t ->
-                        CheckRow("#" + t.name, "${t.count} ${if (t.count == 1) "entry" else "entries"}", d.money(t.spent)) { onOpenTag(t.tagId) }
-                    }
-                }
-            }
-            if (tab == 1 && features[app.khutru.settings.Feature.CHARGES] && (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty())) item {
-                Section("Bank charges") {
-                    if (s.charges.isEmpty()) Text("None in this range.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    s.charges.forEach { sl -> Row { Text(sl.name, Modifier.weight(1f)); Text(d.money(sl.amount)) } }
-                    if (s.charges.size > 1) Row { Text("Total", Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(d.money(s.charges.sumOf { it.amount }), fontWeight = FontWeight.SemiBold) }
-                    if (s.chargesYear.isNotEmpty()) {
-                        Text("This fiscal year: " + s.chargesYear.joinToString(" · ") { it.name.removeSuffix("s").removeSuffix(" charge") + " " + d.money(it.amount) } +
-                            " · total " + d.money(s.chargesYear.sumOf { it.amount }),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            if (tab == 2 && s.byAccount.size > 1) item {
-                Section("Paid from") {
-                    s.byAccount.forEachIndexed { i, a ->
-                        Column(Modifier.padding(vertical = 3.dp)) {
-                            Row { Text(a.name, Modifier.weight(1f), maxLines = 1); Text(d.money(a.amount) + "  " + d.percent(a.share)) }
-                            ShareBar(a.share.toFloat(), ChartPalette[i % ChartPalette.size])
-                        }
-                    }
-                }
-            }
-            if (tab == 3 && s.byWeekday.any { it.total > 0 }) item {
-                Section("By day of the week") {
-                    WeekdayBars(s.byWeekday)
-                    s.byWeekday.maxByOrNull { it.average }?.let { top ->
-                        Text("You spend most on ${top.day.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)}s: " +
-                            "${d.money(top.average / 100 * 100)} on an average one.", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            if (tab == 0 && s.largest.isNotEmpty()) item {
-                Section("Largest expenses") {
-                    s.largest.forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { onOpenTxn(e.id) } }
-                }
-            }
-            if (tab == 3 && range.days <= 400) item { Section("Daily spending") { SpendHeatmap(range.start, range.endInclusive, s.daily) } }
-            if (tab == 2 && features[app.khutru.settings.Feature.SPENT_BY] && s.byPerson.isNotEmpty()) item {
-                Section("Spent by") {
-                    val max = s.byPerson.first().amount.coerceAtLeast(1)
-                    Text("Tap a person for their own report.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    s.byPerson.forEach { p ->
-                        Column(Modifier.fillMaxWidth().clickable(enabled = p.personId != null) { p.personId?.let { onOpenFocus("person", it) } }.padding(vertical = 4.dp)) {
-                            Row {
-                                Text(p.personId?.let { s.personNames[it] ?: "Removed person" } ?: "Not set", Modifier.weight(1f), maxLines = 1)
-                                Text(d.money(p.amount))
-                            }
-                            ShareBar(p.amount.toFloat() / max, MaterialTheme.colorScheme.tertiary)
-                        }
-                    }
-                }
-            }
-            if (tab == 1 && s.payees.isNotEmpty()) item {
-                Section("Top titles") {
-                    val max = s.payees.first().amount.coerceAtLeast(1)
-                    s.payees.forEach { p ->
-                        Column(Modifier.padding(vertical = 4.dp)) {
-                            Row { Text(p.name, Modifier.weight(1f), maxLines = 1); Text(d.money(p.amount)) }
-                            ShareBar(p.amount.toFloat() / max, MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-            }
-            s.quality?.let { q ->
-                if (tab == 0 && (q.uncategorised.isNotEmpty() || q.possibleDuplicates.isNotEmpty() || q.skippedOtherCurrency > 0)) item {
-                    Section("Data check") {
-                        if (q.uncategorised.isNotEmpty()) {
-                            Text("${q.uncategorised.size} without a category", fontWeight = FontWeight.SemiBold)
-                            q.uncategorised.take(5).forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { onOpenTxn(e.id) } }
-                        }
-                        if (q.possibleDuplicates.isNotEmpty()) {
-                            Text("${q.possibleDuplicates.size} possible duplicates (same amount, account and day)", fontWeight = FontWeight.SemiBold)
-                            q.possibleDuplicates.take(5).forEach { p ->
-                                CheckRow(p.a.title.ifBlank { "No title" } + " ×2", d.date(p.a.date), d.money(p.a.amount)) { onOpenTxn(p.b.id) }
-                            }
-                        }
-                        if (q.skippedOtherCurrency > 0) Text("${q.skippedOtherCurrency} entries in other currencies are not included")
-                        Text("Tap an entry to fix it. Export \"Data check\" for the full list.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+        when (tab) {
+            0 -> overviewTab(s, act)
+            1 -> categoriesTab(s, act, tags, showCharges)
+            2 -> peopleTab(s, act, showPeople)
+            else -> patternsTab(s, range)
         }
     }
 
@@ -503,83 +376,290 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
     }
 }
 
-@Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
+/** Overview: the totals, money in and out over time, the biggest expenses, and anything that needs fixing. */
+private fun LazyListScope.overviewTab(s: ReportsState, act: ReportActions) {
+    item(key = "summary") { SummaryCard(s) }
+    if (s.flow.any { it.income != 0L || it.expense != 0L }) item(key = "flow") {
+        val d = LocalDisplay.current
+        val byWeek = s.bucket == PeriodType.WEEK || s.bucket == PeriodType.DAY
+        KCard {
+            KCardTitle("Money in and out", if (byWeek) "Each week of this period" else "Each month of this period")
+            IncomeExpenseBars(s.flow, s.flow.map { b -> if (byWeek) d.shortDate(b.period.start) else d.month(b.period.start).take(3) })
+            s.year?.takeIf { it.averageMonthlyExpense > 0 }?.let { y ->
+                KDivider()
+                Text("Average spending " + d.money(y.averageMonthlyExpense / 100 * 100) + " a month", style = MaterialTheme.typography.bodyMedium)
+                y.bestMonth?.let { ChartCaption("Best month: " + d.month(it.period.start) + " · saved " + d.money(it.net)) }
+                y.worstMonth?.takeIf { it != y.bestMonth }?.let {
+                    ChartCaption("Hardest month: " + d.month(it.period.start) + " · " + (if (it.net < 0) "overspent " + d.money(-it.net) else "saved " + d.money(it.net)))
+                }
+            }
+        }
+    }
+    if (s.largest.isNotEmpty()) item(key = "largest") {
+        val d = LocalDisplay.current
+        KCard {
+            KCardTitle("Largest expenses", "The biggest single payments · tap one to open it")
+            s.largest.forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { act.onOpenTxn(e.id) } }
+        }
+    }
+    s.quality?.let { q ->
+        if (q.uncategorised.isNotEmpty() || q.possibleDuplicates.isNotEmpty() || q.skippedOtherCurrency > 0) item(key = "quality") {
+            val d = LocalDisplay.current
+            val summary = listOfNotNull(
+                q.uncategorised.size.takeIf { it > 0 }?.let { "$it without a category" },
+                q.possibleDuplicates.size.takeIf { it > 0 }?.let { "$it possible duplicates" },
+                q.skippedOtherCurrency.takeIf { it > 0 }?.let { "$it in other currencies" },
+            ).joinToString(" · ")
+            KMoreOptions(title = "Data check", summary = summary) {
+                if (q.uncategorised.isNotEmpty()) {
+                    Text("${q.uncategorised.size} without a category", fontWeight = FontWeight.SemiBold)
+                    q.uncategorised.take(5).forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { act.onOpenTxn(e.id) } }
+                }
+                if (q.possibleDuplicates.isNotEmpty()) {
+                    Text("${q.possibleDuplicates.size} possible duplicates (same amount, account and day)", fontWeight = FontWeight.SemiBold)
+                    q.possibleDuplicates.take(5).forEach { p ->
+                        CheckRow(p.a.title.ifBlank { "No title" } + " ×2", d.date(p.a.date), d.money(p.a.amount)) { act.onOpenTxn(p.b.id) }
+                    }
+                }
+                if (q.skippedOtherCurrency > 0) Text("${q.skippedOtherCurrency} entries in other currencies are not included")
+                ChartCaption("Tap an entry to fix it. Export \"Data check\" for the full list.")
+            }
+        }
+    }
+    item(key = "year") {
+        KCard {
+            KNavRow("Year in review", "Fiscal year: earned, spent, saved, and where it went", onClick = act.onOpenYear)
         }
     }
 }
 
+/** Categories: the share chart first, then what changed; the rest folded under "More breakdowns". */
+private fun LazyListScope.categoriesTab(s: ReportsState, act: ReportActions, tags: List<TagSummary>, showCharges: Boolean) {
+    item(key = "categories") { CategoryCard(s, act) }
+    if (s.movers.isNotEmpty() && s.drillParent == null) item(key = "movers") {
+        val d = LocalDisplay.current
+        KCard {
+            KCardTitle("Biggest changes", s.toDateDays?.let { "First $it days, against the same days of the previous period" } ?: "Against the previous period")
+            s.movers.forEach { m ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = m.categoryId != null) { m.categoryId?.let { act.onOpenFocus("category", it) } }
+                    .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        ChartCaption(d.money(m.before) + " → " + d.money(m.now))
+                    }
+                    Text((if (m.change > 0) "▲ up " else "▼ down ") + d.money(kotlin.math.abs(m.change)), fontWeight = FontWeight.SemiBold,
+                        color = if (m.change > 0) MoneyColors.expense() else MoneyColors.income())
+                }
+            }
+        }
+    }
+    val trend = s.trend?.takeIf { s.personFilter == null }
+    val parts = listOfNotNull(
+        trend?.let { "Category trend" },
+        s.payees.takeIf { it.isNotEmpty() }?.let { "Top titles" },
+        tags.takeIf { it.isNotEmpty() }?.let { "Tags" },
+        if (showCharges) "Bank charges" else null,
+    )
+    if (parts.isNotEmpty()) item(key = "more") {
+        KMoreOptions(title = "More breakdowns", summary = parts.joinToString(" · ")) {
+            var first = true
+            fun divider(): Boolean = !first.also { first = false }
+            trend?.let { if (divider()) KDivider(); TrendSection(it) }
+            if (s.payees.isNotEmpty()) { if (divider()) KDivider(); TopTitlesSection(s) }
+            if (tags.isNotEmpty()) { if (divider()) KDivider(); TagsSection(tags, act) }
+            if (showCharges) { if (divider()) KDivider(); ChargesSection(s) }
+        }
+    }
+}
+
+/** People & accounts: who spent it, which account paid, and what the household is worth. */
+private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeople: Boolean) {
+    if (s.personFilter != null) item(key = "filter-note") {
+        KCard {
+            ChartCaption("Showing expenses spent by " + (s.personNames[s.personFilter] ?: "nobody set") + ". Choose Everyone for net worth and each person's share.")
+        }
+    }
+    if (showPeople && s.byPerson.isNotEmpty()) item(key = "people") {
+        val total = s.byPerson.sumOf { it.amount }.coerceAtLeast(1)
+        KCard {
+            KCardTitle("Spent by", "Each person's share of the spending · tap one for their report")
+            ShareList(s.byPerson.mapIndexed { i, p ->
+                ShareRow(p.personId?.let { s.personNames[it] ?: "Removed person" } ?: "Not set", p.amount, p.amount.toDouble() / total, chartColor(i),
+                    onClick = p.personId?.let { id -> { act.onOpenFocus("person", id) } })
+            })
+        }
+    }
+    if (s.byAccount.size > 1) item(key = "accounts") {
+        val d = LocalDisplay.current
+        val total = s.byAccount.sumOf { it.amount }
+        KCard {
+            KCardTitle("Paid from", "Which accounts the spending came out of")
+            LabeledDonut(s.byAccount.mapIndexed { i, a -> DonutSlice(a.name, a.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true))
+            ShareList(s.byAccount.mapIndexed { i, a -> ShareRow(a.name, a.amount, a.share, chartColor(i)) })
+        }
+    }
+    if (s.personFilter == null) item(key = "worth") {
+        val d = LocalDisplay.current
+        KCard {
+            KCardTitle("Net worth", "What you own minus what you owe, month by month")
+            val last = s.worth.lastOrNull()
+            if (last == null) ChartCaption("Add an account with a balance to see your net worth here.")
+            else {
+                Text(d.money(last.net), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                ChartCaption("Assets ${d.money(last.assets, compact = true)} · Owed ${d.money(last.liabilities, compact = true)} · Locked ${d.money(last.locked, compact = true)}")
+                WorthLine(s.worth)
+                ChartCaption("Solid line: net worth · dashed: without locked savings")
+            }
+        }
+    }
+}
+
+/** Patterns: which days of the week and which days of the period the money goes out. */
+private fun LazyListScope.patternsTab(s: ReportsState, range: DateRange) {
+    if (s.byWeekday.any { it.total > 0 }) item(key = "weekday") {
+        val d = LocalDisplay.current
+        val top = s.byWeekday.maxByOrNull { it.average }
+        fun name(w: app.khutru.core.report.WeekdaySpend, style: java.time.format.TextStyle) = w.day.getDisplayName(style, java.util.Locale.ENGLISH)
+        KCard {
+            KCardTitle("By day of the week", "Average spending on each day, Sunday first")
+            ValueBars(s.byWeekday.map { it.average }, s.byWeekday.map { name(it, java.time.format.TextStyle.SHORT).take(2) }, MoneyColors.expense(),
+                description = "Bar chart of average spending: " + s.byWeekday.joinToString(", ") { name(it, java.time.format.TextStyle.FULL) + " " + barLabel(d, it.average) },
+                highlight = top?.let { s.byWeekday.indexOf(it) })
+            top?.let {
+                Text("You spend most on ${name(it, java.time.format.TextStyle.FULL)}s: ${d.money(it.average / 100 * 100)} on an average one.",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+    if (range.days <= 400) item(key = "daily") {
+        KCard {
+            KCardTitle("Daily spending", "Each square is a day; the darker it is, the more was spent")
+            SpendHeatmap(range.start, range.endInclusive, s.daily)
+        }
+    }
+    if (s.byWeekday.none { it.total > 0 } && range.days > 400) item(key = "patterns-empty") {
+        KCard { ChartCaption("Choose a period of two weeks to about a year to see your spending patterns.") }
+    }
+}
+
 @Composable
-private fun SummarySection(s: ReportsState) {
+private fun SummaryCard(s: ReportsState) {
     val d = LocalDisplay.current
-    Section("Summary") {
+    KCard {
+        KCardTitle("Summary", "Money in, money out, and what was left")
         Row {
             Metric("Income", d.money(s.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f))
-            Metric("Expense", d.money(s.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
-            Metric("Net", d.money(s.totals.net, compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+            Metric("Spent", d.money(s.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
+            Metric("Left", d.money(s.totals.net, compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
         }
-        s.totals.savingsRate?.let { Text("Saved ${d.percent(it)} of income", style = MaterialTheme.typography.bodyMedium) }
+        s.totals.savingsRate?.let { Text("You kept ${d.percent(it)} of your income", style = MaterialTheme.typography.bodyMedium) }
         val so = s.toDateDays?.let { "first $it days" } ?: "period"
-        Text("Spending vs the previous $so: " + change(d, s.totals.expense, s.previous.expense) +
-            (if (s.lastYear.expense > 0) " · vs a year ago: " + change(d, s.totals.expense, s.lastYear.expense) else ""),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (s.totals.adjustments != 0L) Text("Balance corrections: " + d.money(s.totals.adjustments) + " (not counted as income or expense)",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ChartCaption("Spending vs the previous $so: " + change(d, s.totals.expense, s.previous.expense) +
+            (if (s.lastYear.expense > 0) " · vs a year ago: " + change(d, s.totals.expense, s.lastYear.expense) else ""))
+        if (s.totals.adjustments != 0L) ChartCaption("Balance corrections: " + d.money(s.totals.adjustments) + " (not counted as income or expense)")
     }
 }
 
-private fun change(d: app.khutru.ui.components.Display, now: Long, before: Long): String = when {
+private fun change(d: Display, now: Long, before: Long): String = when {
     before == 0L && now == 0L -> "no change"
     before == 0L -> "nothing before"
     else -> d.percent((now - before).toDouble() / before, signed = true)
 }
 
 @Composable
-private fun Metric(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+private fun Metric(label: String, value: String, color: Color, modifier: Modifier) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.SemiBold)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/** Spending by category: a labelled donut, then every category with its % and amount. Tap a category for its parts. */
+@Composable
+private fun CategoryCard(s: ReportsState, act: ReportActions) {
+    val d = LocalDisplay.current
+    val drilled = s.drillName != null
+    KCard {
+        KCardTitle(
+            if (drilled) "Spending: ${s.drillName}" else "Spending by category",
+            if (drilled) "What ${s.drillName} was made of" else "Where the money went · tap a category to see its parts",
+            action = if (drilled) ({ TextButton(onClick = act.onDrillUp) { Text("All categories") } }) else null,
+        )
+        if (s.expenseSlices.isEmpty()) {
+            ChartCaption("No expenses in this period. Expenses you add will show here, grouped by category.")
+            return@KCard
+        }
+        val total = s.expenseSlices.sumOf { it.amount }
+        LabeledDonut(s.expenseSlices.mapIndexed { i, sl -> DonutSlice(sl.name, sl.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true))
+        ShareList(s.expenseSlices.mapIndexed { i, sl ->
+            ShareRow(sl.name, sl.amount, sl.share, chartColor(i),
+                onClick = if (!drilled && sl.categoryId != null) ({ act.onDrill(sl.categoryId, sl.name) }) else null)
+        })
+        s.drillParent?.let { id -> KNavRow("12-month report", "How ${s.drillName} changed month by month", onClick = { act.onOpenFocus("category", id) }) }
+    }
+}
+
+/** Each top category's monthly spending on one shared scale, with the amount on each bar. */
+@Composable
+private fun TrendSection(t: app.khutru.core.report.Trend) {
+    val d = LocalDisplay.current
+    val max = t.series.maxOf { it.values.maxOrNull() ?: 0 }.coerceAtLeast(1)
+    val months = t.periods.map { d.month(it.start).take(3) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        KCardTitle("Category trend", d.month(t.periods.first().start) + " – " + d.month(t.periods.last().start) + " · one bar per month, oldest first")
+        t.series.forEach { s ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ChartCaption("avg " + d.money(s.average / 100 * 100, compact = true))
+            }
+            ValueBars(s.values, null, MaterialTheme.colorScheme.primary, height = 64.dp, highlight = s.values.lastIndex, scaleMax = max,
+                description = s.name + " by month: " + months.zip(s.values).joinToString(", ") { (m, v) -> m + " " + barLabel(d, v) })
+        }
+        Row(Modifier.fillMaxWidth()) {
+            months.forEach { m ->
+                Text(m, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
 @Composable
-private fun CategorySection(s: ReportsState, onDrill: (String?, String) -> Unit, onUp: () -> Unit, onTrend: (String) -> Unit) {
+private fun TopTitlesSection(s: ReportsState) {
+    val total = s.totals.expense.coerceAtLeast(1)
+    Column {
+        KCardTitle("Top titles", "What you paid for most, as a share of all spending")
+        ShareList(s.payees.mapIndexed { i, p -> ShareRow(p.name, p.amount, p.amount.toDouble() / total, chartColor(i), note = "${p.count}×") }, maxRows = 5)
+    }
+}
+
+@Composable
+private fun TagsSection(tags: List<TagSummary>, act: ReportActions) {
+    val total = tags.sumOf { it.spent }.coerceAtLeast(1)
+    Column {
+        KCardTitle("Tags", "Trips and events, as a share of all tagged spending")
+        ShareList(tags.mapIndexed { i, t ->
+            ShareRow("#" + t.name, t.spent, t.spent.toDouble() / total, chartColor(i),
+                note = "${t.count} ${if (t.count == 1) "entry" else "entries"}", onClick = { act.onOpenTag(t.tagId) })
+        }, maxRows = 5)
+    }
+}
+
+@Composable
+private fun ChargesSection(s: ReportsState) {
     val d = LocalDisplay.current
-    Section(if (s.drillName != null) "Spending: ${s.drillName}" else "Spending by category") {
-        if (s.drillName != null) Row {
-            TextButton(onClick = onUp) { Text("‹ All categories") }
-            s.drillParent?.let { id -> TextButton(onClick = { onTrend(id) }) { Text("12-month report ›") } }
+    Column {
+        KCardTitle("Bank charges", "Fees banks and wallets took in this period")
+        if (s.charges.isEmpty()) ChartCaption("None in this range.")
+        else {
+            val total = s.charges.sumOf { it.amount }
+            ShareList(s.charges.mapIndexed { i, sl -> ShareRow(sl.name, sl.amount, sl.amount.toDouble() / total.coerceAtLeast(1), chartColor(i)) })
+            if (s.charges.size > 1) Row { Text("Total", Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(d.money(total), fontWeight = FontWeight.SemiBold) }
         }
-        if (s.expenseSlices.isEmpty()) { Text("No expenses in this period."); return@Section }
-        val shown = s.expenseSlices.take(ChartPalette.size - 1)
-        val rest = s.expenseSlices.drop(ChartPalette.size - 1).sumOf { it.amount }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Donut(shown.map { it.amount } + listOfNotNull(rest.takeIf { it > 0 }))
-            Spacer(Modifier.width(16.dp))
-            Column {
-                Text("Total", style = MaterialTheme.typography.labelMedium)
-                Text(d.money(s.expenseSlices.sumOf { it.amount }), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
+        if (s.chargesYear.isNotEmpty()) {
+            ChartCaption("This fiscal year: " + s.chargesYear.joinToString(" · ") { it.name.removeSuffix("s").removeSuffix(" charge") + " " + d.money(it.amount) } +
+                " · total " + d.money(s.chargesYear.sumOf { it.amount }))
         }
-        shown.forEachIndexed { i, sl ->
-            Row(Modifier.fillMaxWidth().clickable(enabled = s.drillParent == null && sl.categoryId != null) { onDrill(sl.categoryId, sl.name) }
-                .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                LegendDot(ChartPalette[i % ChartPalette.size]); Spacer(Modifier.width(8.dp))
-                Text(sl.name, Modifier.weight(1f), maxLines = 1)
-                Text(d.percent(sl.share), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                Text(d.money(sl.amount))
-            }
-        }
-        if (rest > 0) Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            LegendDot(ChartPalette.last()); Spacer(Modifier.width(8.dp)); Text("Other", Modifier.weight(1f)); Text(d.money(rest))
-        }
-        if (s.drillParent == null) Text("Tap a category to see its subcategories.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -595,7 +675,8 @@ private fun ExportDialog(tables: List<ReportTable>, onDismiss: () -> Unit) {
         text = {
             Column {
                 tables.forEachIndexed { i, t ->
-                    Row(Modifier.fillMaxWidth().selectable(selected == i, role = Role.RadioButton) { selected = i }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected == i, role = Role.RadioButton) { selected = i },
+                        verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected == i, null); Text("${t.title} (${t.rows.size} rows)")
                     }
                 }
@@ -623,59 +704,12 @@ data class Mover(val categoryId: String?, val name: String, val now: Long, val b
 
 @Composable
 private fun CheckRow(title: String, date: String, amount: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, maxLines = 1)
-            Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ChartCaption(date)
         }
-        Text(amount)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** Each top category's monthly spending as small bars on one shared scale, with its monthly average. */
-@Composable
-private fun TrendSection(t: app.khutru.core.report.Trend) {
-    val d = LocalDisplay.current
-    Section("Category trend") {
-        Text(d.month(t.periods.first().start) + " – " + d.month(t.periods.last().start) + " · bars are months, oldest first",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val max = t.series.maxOf { it.values.maxOrNull() ?: 0 }.coerceAtLeast(1)
-        val bar = MaterialTheme.colorScheme.primary
-        val last = MaterialTheme.colorScheme.tertiary
-        t.series.forEach { s ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.name, maxLines = 1)
-                    Text("avg " + d.money(s.average / 100 * 100, compact = true) + " · last " + d.money(s.values.last() / 100 * 100, compact = true),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                androidx.compose.foundation.Canvas(Modifier.width(120.dp).height(32.dp)) {
-                    val n = s.values.size; val gap = 3.dp.toPx(); val w = (size.width - gap * (n - 1)) / n
-                    s.values.forEachIndexed { i, v ->
-                        val h = size.height * v / max
-                        drawRect(if (i == n - 1) last else bar, androidx.compose.ui.geometry.Offset(i * (w + gap), size.height - h),
-                            androidx.compose.ui.geometry.Size(w, h))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Average spend per weekday as bars, Sunday first. */
-@Composable
-private fun WeekdayBars(days: List<app.khutru.core.report.WeekdaySpend>) {
-    val color = MoneyColors.expense()
-    val max = days.maxOf { it.average }.coerceAtLeast(1)
-    Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-        days.forEach { w ->
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().height((96f * w.average / max).dp.coerceAtLeast(2.dp))
-                    .background(color.copy(alpha = if (w.average == max) 1f else 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
-                Text(w.day.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        Text(amount, fontWeight = FontWeight.SemiBold)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
     }
 }

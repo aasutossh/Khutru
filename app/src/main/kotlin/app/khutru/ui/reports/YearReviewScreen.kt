@@ -10,24 +10,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -36,6 +29,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -59,6 +54,13 @@ import app.khutru.core.report.MoneyFlow
 import app.khutru.core.report.Reports
 import app.khutru.core.report.Slice
 import app.khutru.data.db.TagSummary
+import app.khutru.settings.Feature
+import app.khutru.settings.LocalFeatures
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KMoreOptions
+import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.container
@@ -153,103 +155,94 @@ class YearReviewViewModel(private val c: AppContainer) : ViewModel() {
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { YearReviewViewModel(container()) } } }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag: (String) -> Unit,
                      vm: YearReviewViewModel = viewModel(factory = YearReviewViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val tags by vm.tags.collectAsStateWithLifecycle()
     val chosen by vm.fy.collectAsStateWithLifecycle()
-    val features = app.khutru.settings.LocalFeatures.current
+    val features = LocalFeatures.current
     val d = LocalDisplay.current
-    Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Year in review") })
-    }) { inner ->
-        val y = s ?: return@Scaffold
-        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 0.dp, 16.dp, 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    y.years.forEach { fy -> FilterChip(selected = fy == chosen, onClick = { vm.fy.value = fy }, label = { Text("FY " + fy.label) }) }
+    KPage(
+        title = "Year in review",
+        onBack = onBack,
+        subtitle = s?.let { "FY ${it.fy.label}" + (if (it.running) " so far" else "") + " · " + d.date(it.fy.start) + " – " + d.date(it.fy.endInclusive) },
+    ) {
+        val y = s ?: return@KPage
+        item(key = "years") {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                y.years.forEach { fy -> FilterChip(selected = fy == chosen, onClick = { vm.fy.value = fy }, label = { Text("FY " + fy.label) }) }
+            }
+        }
+        item(key = "hero") { Hero(y) }
+        if (y.flow.total > 0) item(key = "flow") {
+            KCard {
+                KCardTitle("Where the money went", "Left: money in by category · Right: where it went, with each one's share")
+                MoneyFlowChart(y.flow, y.colors)
+                if (y.flow.fromSavings > 0) ChartCaption("Spending was more than income, so the gap came from savings.")
+            }
+        }
+        if (y.months.any { it.income != 0L || it.expense != 0L }) item(key = "months") {
+            KCard {
+                KCardTitle("Month by month", "Money in and spending each month of the year")
+                IncomeExpenseBars(y.months, y.months.map { d.month(it.period.start).take(3) })
+                y.months.filter { it.income != 0L || it.expense != 0L }.let { active ->
+                    active.maxByOrNull { it.net }?.let { Text("Best: ${d.month(it.period.start)} · saved ${d.money(it.net)}", style = MaterialTheme.typography.bodyMedium) }
+                    active.minByOrNull { it.net }?.takeIf { it.net < 0 }?.let { Text("Hardest: ${d.month(it.period.start)} · overspent ${d.money(-it.net)}", style = MaterialTheme.typography.bodyMedium) }
                 }
             }
-            item { Hero(y) }
-            if (y.flow.total > 0) item {
-                ReviewCard("Where the money went") {
-                    MoneyFlowChart(y.flow, y.colors)
-                    Text("Left: money in by category. Right: where it went." + if (y.flow.fromSavings > 0) " Spending was more than income, so the gap came from savings." else "",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        }
+        if (y.changes.isNotEmpty()) item(key = "categories") {
+            val total = y.totals.expense.coerceAtLeast(1)
+            val up = MoneyColors.expense()
+            KCard {
+                KCardTitle("Spending by category", "Share of the year's spending, and the change against the same part of FY ${y.fy.previous().label}")
+                ShareList(y.changes.mapIndexed { i, ch ->
+                    ShareRow(ch.name, ch.now, ch.now.toDouble() / total, chartColor(i), note = changeText(ch.now, ch.before, d.money(kotlin.math.abs(ch.now - ch.before))),
+                        noteColor = up.takeIf { ch.now > ch.before && ch.before != 0L })
+                })
             }
-            if (y.months.any { it.income != 0L || it.expense != 0L }) item {
-                ReviewCard("Month by month") {
-                    IncomeExpenseBars(y.months, y.months.map { d.month(it.period.start).take(3) })
-                    y.months.filter { it.income != 0L || it.expense != 0L }.let { active ->
-                        active.maxByOrNull { it.net }?.let { Text("Best: ${d.month(it.period.start)} · saved ${d.money(it.net)}", style = MaterialTheme.typography.bodyMedium) }
-                        active.minByOrNull { it.net }?.takeIf { it.net < 0 }?.let { Text("Hardest: ${d.month(it.period.start)} · overspent ${d.money(-it.net)}", style = MaterialTheme.typography.bodyMedium) }
-                    }
+        }
+        item(key = "worth") { WorthCard(y) }
+        val hasTags = features[Feature.TAGS] && tags.any { it.spent > 0 }
+        val hasCharges = features[Feature.CHARGES] && y.charges.isNotEmpty()
+        val parts = listOfNotNull(
+            if (hasTags) "Trips and events" else null,
+            if (hasCharges) "Bank charges" else null,
+            if (y.largest.isNotEmpty()) "Largest expenses" else null,
+        )
+        if (parts.isNotEmpty()) item(key = "more") {
+            KMoreOptions(title = "More breakdowns", summary = parts.joinToString(" · ")) {
+                var first = true
+                fun divider(): Boolean = !first.also { first = false }
+                if (hasTags) {
+                    if (divider()) KDivider()
+                    val spent = tags.filter { it.spent > 0 }
+                    val total = spent.sumOf { it.spent }.coerceAtLeast(1)
+                    KCardTitle("Trips and events", "Tagged spending, as a share of all tagged spending")
+                    ShareList(spent.mapIndexed { i, t -> ShareRow("#" + t.name, t.spent, t.spent.toDouble() / total, chartColor(i), onClick = { onOpenTag(t.tagId) }) }, maxRows = 5)
                 }
-            }
-            if (y.changes.isNotEmpty()) item {
-                ReviewCard("Spending by category") {
-                    Text("Against the same part of FY ${y.fy.previous().label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val max = y.changes.maxOf { it.now }.coerceAtLeast(1)
-                    y.changes.forEach { ch ->
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row {
-                                Text(ch.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(d.money(ch.now))
-                            }
-                            LinearProgressIndicator(progress = { ch.now.toFloat() / max }, Modifier.fillMaxWidth(), drawStopIndicator = {})
-                            ChangeText(ch.now, ch.before, d.money(kotlin.math.abs(ch.now - ch.before)))
-                        }
-                    }
+                if (hasCharges) {
+                    if (divider()) KDivider()
+                    val total = y.charges.sumOf { it.amount }
+                    KCardTitle("Bank charges", "Fees banks and wallets took this year")
+                    ShareList(y.charges.mapIndexed { i, c -> ShareRow(c.name, c.amount, c.amount.toDouble() / total.coerceAtLeast(1), chartColor(i)) })
+                    Row { Text("Total", Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(d.money(total), fontWeight = FontWeight.SemiBold) }
                 }
-            }
-            if (features[app.khutru.settings.Feature.TAGS] && tags.any { it.spent > 0 }) item {
-                ReviewCard("Trips and events") {
-                    tags.filter { it.spent > 0 }.forEach { t ->
-                        Row(Modifier.fillMaxWidth().clickable { onOpenTag(t.tagId) }.padding(vertical = 4.dp)) {
-                            Text("#" + t.name, Modifier.weight(1f)); Text(d.money(t.spent))
-                        }
-                    }
-                }
-            }
-            if (features[app.khutru.settings.Feature.CHARGES] && y.charges.isNotEmpty()) item {
-                ReviewCard("Bank charges") {
-                    y.charges.forEach { c -> Row { Text(c.name, Modifier.weight(1f)); Text(d.money(c.amount)) } }
-                    Row { Text("Total", Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(d.money(y.charges.sumOf { it.amount }), fontWeight = FontWeight.SemiBold) }
-                }
-            }
-            if (y.largest.isNotEmpty()) item {
-                ReviewCard("Largest expenses") {
+                if (y.largest.isNotEmpty()) {
+                    if (divider()) KDivider()
+                    KCardTitle("Largest expenses", "The biggest single payments · tap one to open it")
                     y.largest.forEach { e ->
-                        Row(Modifier.fillMaxWidth().clickable { onOpenTxn(e.id) }.padding(vertical = 4.dp)) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onOpenTxn(e.id) }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(e.title.ifBlank { "No title" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(d.date(e.date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                ChartCaption(d.date(e.date))
                             }
-                            Text(d.money(e.amount))
+                            Text(d.money(e.amount), fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
                         }
                     }
-                }
-            }
-            item {
-                ReviewCard("Net worth") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Start of year", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(d.money(y.worthStart), style = MaterialTheme.typography.titleMedium)
-                        }
-                        Text("→", style = MaterialTheme.typography.titleLarge)
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                            Text(if (y.running) "Today" else "End of year", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(d.money(y.worthEnd), style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
-                    val diff = y.worthEnd - y.worthStart
-                    Text((if (diff >= 0) "Up " else "Down ") + d.money(kotlin.math.abs(diff)),
-                        color = if (diff >= 0) MoneyColors.income() else MoneyColors.expense(), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -259,59 +252,63 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
 @Composable
 private fun Hero(y: YearReview) {
     val d = LocalDisplay.current
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("FY ${y.fy.label}" + if (y.running) " so far" else "", style = MaterialTheme.typography.titleMedium)
-            Text(d.date(y.fy.start) + " – " + d.date(y.fy.endInclusive), style = MaterialTheme.typography.bodySmall)
-            Row {
-                Stat("Earned", d.money(y.totals.income), Modifier.weight(1f))
-                Stat("Spent", d.money(y.totals.expense), Modifier.weight(1f))
-                Stat(if (y.saved >= 0) "Saved" else "Overspent", d.money(kotlin.math.abs(y.saved)), Modifier.weight(1f))
-            }
-            y.savingsRate?.let { rate ->
-                Text(if (rate >= 0) "You kept ${d.percent(rate / 100.0)} of what you earned." else "You spent ${d.percent(-rate / 100.0)} more than you earned.",
-                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            }
-            if (y.previous.expense > 0) {
-                val pct = ((y.totals.expense - y.previous.expense) * 100 / y.previous.expense).toInt()
-                Text("Spending ${if (pct >= 0) "up" else "down"} ${d.percent(kotlin.math.abs(pct) / 100.0)} on the same part of FY ${y.fy.previous().label}.",
-                    style = MaterialTheme.typography.bodyMedium)
-            }
+    KCard {
+        KCardTitle("FY ${y.fy.label}" + if (y.running) " so far" else "", "What came in, what went out, and what was kept")
+        Row {
+            Stat("Earned", d.money(y.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f))
+            Stat("Spent", d.money(y.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
+            Stat(if (y.saved >= 0) "Saved" else "Overspent", d.money(kotlin.math.abs(y.saved), compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+        }
+        y.savingsRate?.let { rate ->
+            Text(if (rate >= 0) "You kept ${d.percent(rate / 100.0)} of what you earned." else "You spent ${d.percent(-rate / 100.0)} more than you earned.",
+                style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        }
+        if (y.previous.expense > 0) {
+            val pct = ((y.totals.expense - y.previous.expense) * 100 / y.previous.expense).toInt()
+            ChartCaption("Spending ${if (pct >= 0) "up" else "down"} ${d.percent(kotlin.math.abs(pct) / 100.0)} on the same part of FY ${y.fy.previous().label}.")
         }
     }
 }
 
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier) = Column(modifier) {
-    Text(label, style = MaterialTheme.typography.labelMedium)
-    Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-}
-
-@Composable
-private fun ChangeText(now: Long, before: Long, diff: String) {
-    val text = when {
-        before == 0L && now > 0 -> "new this year"
-        now == before -> "same as last year"
-        now > before -> "▲ $diff more than last year"
-        else -> "▼ $diff less than last year"
-    }
-    Text(text, style = MaterialTheme.typography.labelSmall,
-        color = if (now > before && before != 0L) MoneyColors.expense() else MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun ReviewCard(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
+private fun WorthCard(y: YearReview) {
+    val d = LocalDisplay.current
+    KCard {
+        KCardTitle("Net worth", "What you own minus what you owe, at the start of the year and now")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Start of year", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(d.money(y.worthStart), style = MaterialTheme.typography.titleMedium)
+            }
+            Text("→", style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text(if (y.running) "Today" else "End of year", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(d.money(y.worthEnd), style = MaterialTheme.typography.titleMedium)
+            }
         }
+        val diff = y.worthEnd - y.worthStart
+        Text((if (diff >= 0) "Up " else "Down ") + d.money(kotlin.math.abs(diff)),
+            color = if (diff >= 0) MoneyColors.income() else MoneyColors.expense(), fontWeight = FontWeight.SemiBold)
     }
+}
+
+@Composable
+private fun Stat(label: String, value: String, color: Color, modifier: Modifier) = Column(modifier) {
+    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, style = MaterialTheme.typography.titleLarge, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
+}
+
+private fun changeText(now: Long, before: Long, diff: String): String = when {
+    before == 0L && now > 0 -> "New this year"
+    now == before -> "Same as last year"
+    now > before -> "▲ $diff more than last year"
+    else -> "▼ $diff less than last year"
 }
 
 /**
  * Sankey-style money flow: income categories on the left, spending (and what was saved) on the right, joined
- * through a single bar in the middle. Block heights follow amounts, with a minimum so every label fits.
+ * through a single bar in the middle. Block heights follow amounts, with a minimum so every label fits. Each label
+ * carries the name, amount and share of the total.
  */
 @Composable
 fun MoneyFlowChart(flow: MoneyFlow, colors: Map<String, Int>) {
@@ -337,8 +334,12 @@ fun MoneyFlowChart(flow: MoneyFlow, colors: Map<String, Int>) {
     val total = maxOf(height(left), height(right))
     val leftColors = flow.sources.mapIndexed { i, n -> colorOf(n, i) }
     val rightColors = flow.uses.mapIndexed { i, n -> colorOf(n, i + 2) }
-    Row(Modifier.fillMaxWidth().height(total)) {
-        Labels(flow.sources, left, Modifier.width(104.dp), alignEnd = true) { d.money(it, compact = true) }
+    val whole = flow.total.coerceAtLeast(1).toDouble()
+    fun label(amount: Long) = d.money(amount, compact = true) + " · " + d.percent(amount / whole)
+    val described = "Money flow. In: " + flow.sources.joinToString(", ") { it.name + " " + d.percent(it.amount / whole) } +
+        ". Out: " + flow.uses.joinToString(", ") { it.name + " " + d.percent(it.amount / whole) }
+    Row(Modifier.fillMaxWidth().height(total).semantics { contentDescription = described }) {
+        Labels(flow.sources, left, Modifier.width(104.dp), alignEnd = true, money = ::label)
         Canvas(Modifier.weight(1f).height(total)) {
             val barW = 10.dp.toPx()
             val midX = size.width / 2
@@ -369,7 +370,7 @@ fun MoneyFlowChart(flow: MoneyFlow, colors: Map<String, Int>) {
                 mid += share
             }
         }
-        Labels(flow.uses, right, Modifier.width(112.dp), alignEnd = false) { d.money(it, compact = true) }
+        Labels(flow.uses, right, Modifier.width(112.dp), alignEnd = false, money = ::label)
     }
 }
 
@@ -386,4 +387,3 @@ private fun Labels(nodes: List<FlowNode>, pos: List<Pair<Dp, Dp>>, modifier: Mod
         }
     }
 }
-
