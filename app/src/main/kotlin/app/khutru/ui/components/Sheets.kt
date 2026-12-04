@@ -23,11 +23,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -40,7 +46,8 @@ import androidx.compose.ui.unit.dp
 /*
  * The app's modals, one look everywhere (Cashew style): a bottom sheet with no drag handle, a headline title, the
  * content, and wide buttons at the bottom. Tapping outside or Back closes it.
- *  - KSheet: forms, choices, inputs. One wide primary button (or none, when picking a row is the action).
+ *  - KSheet: forms, choices, inputs. One wide primary button (or none, when picking a row is the action), and
+ *    optionally a quiet text button under it for a second action.
  *  - KConfirmSheet: "Delete this?" and other confirmations. Cancel and the action side by side; red when destructive.
  *  - KSheetOption: a row to pick in a KSheet (icon, label, optional detail, a tick when chosen).
  * Date and time pickers stay Material dialogs.
@@ -54,9 +61,19 @@ fun KSheet(
     primaryLabel: String? = null,
     onPrimary: () -> Unit = {},
     primaryEnabled: Boolean = true,
+    secondaryLabel: String? = null,
+    onSecondary: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // As in KPromptSheet: let go of a focused field, then act a frame later, so a text field is never swapped out
+    // while focused (Compose crashes on that).
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    fun later(action: () -> Unit) {
+        focusManager.clearFocus()
+        scope.launch { withFrameNanos { }; action() }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
         // The content scrolls; the button stays in view under it.
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp)) {
@@ -64,10 +81,12 @@ fun KSheet(
                 SheetTitle(title)
                 content()
             }
-            if (primaryLabel != null) Button(onClick = onPrimary, enabled = primaryEnabled,
+            if (primaryLabel != null) Button(onClick = { later(onPrimary) }, enabled = primaryEnabled,
                 modifier = Modifier.padding(top = 16.dp).fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(primaryLabel, style = MaterialTheme.typography.titleMedium)
             }
+            if (secondaryLabel != null) TextButton(onClick = { later(onSecondary) },
+                Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) { Text(secondaryLabel) }
         }
     }
 }
@@ -110,7 +129,10 @@ fun KSheetOptions(content: @Composable ColumnScope.() -> Unit) = Column(vertical
 
 /** A one-line row to pick in a [KSheet]: a soft tile and a tick when chosen; [detail] sits at the end, muted. */
 @Composable
-fun KSheetOption(label: String, selected: Boolean, onClick: () -> Unit, icon: ImageVector? = null, detail: String? = null) {
+fun KSheetOption(
+    label: String, selected: Boolean, onClick: () -> Unit, icon: ImageVector? = null, detail: String? = null,
+    detailColor: Color? = null,
+) {
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
@@ -122,7 +144,7 @@ fun KSheetOption(label: String, selected: Boolean, onClick: () -> Unit, icon: Im
         val fg = if (selected) cs.onSecondaryContainer else cs.onSurface
         icon?.let { Icon(it, null, tint = if (selected) fg else cs.onSurfaceVariant) }
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg)
-        detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (selected) fg else cs.onSurfaceVariant) }
+        detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = detailColor ?: if (selected) fg else cs.onSurfaceVariant) }
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
             if (selected) Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = fg)
         }
