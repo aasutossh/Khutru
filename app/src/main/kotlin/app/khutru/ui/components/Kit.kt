@@ -58,6 +58,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -163,7 +164,7 @@ fun KSectionLabel(text: String, modifier: Modifier = Modifier) {
 /** A row inside a card that opens something: optional icon, title, one-line subtitle, value, chevron. */
 @Composable
 fun KNavRow(title: String, subtitle: String? = null, icon: ImageVector? = null, value: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).combinedClickableCompat(onClick).padding(vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 52.dp).combinedClickableCompat(onClick).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         icon?.let { IconBadge(it, MaterialTheme.colorScheme.primary, size = 36.dp) }
         Column(Modifier.weight(1f)) {
@@ -178,11 +179,26 @@ fun KNavRow(title: String, subtitle: String? = null, icon: ImageVector? = null, 
 @OptIn(ExperimentalFoundationApi::class)
 private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = this.combinedClickable(onClick = onClick)
 
+/**
+ * For a tappable row inside a [KCard]: widens the row by the card's side padding ([inset]) on both sides, so the
+ * press highlight runs edge to edge, while the row's content stays aligned with the rest of the card. Put it before
+ * the click modifier, and pad the content by [inset] after it.
+ */
+fun Modifier.cardRow(inset: androidx.compose.ui.unit.Dp = 16.dp): Modifier = this.layout { measurable, constraints ->
+    val px = inset.roundToPx()
+    val wide = constraints.copy(
+        minWidth = (constraints.minWidth + 2 * px).coerceAtMost(constraints.maxWidth + 2 * px),
+        maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + 2 * px else constraints.maxWidth,
+    )
+    val p = measurable.measure(wide)
+    layout((p.width - 2 * px).coerceAtLeast(0), p.height) { p.place(-px, 0) }
+}
+
 /** A whole-row switch: tapping the text toggles it too, and TalkBack reads title and state together. */
 @Composable
 fun KToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null, enabled: Boolean = true) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 52.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+        .padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
