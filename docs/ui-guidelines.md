@@ -22,7 +22,7 @@ Build screens from these. Do not hand-roll look-alikes.
 | `KChoiceChips` | One choice out of a few (2–6) options. |
 | `KMoreOptions` | Optional settings of a form, folded. Its closed state lists what is set inside. |
 | `KBottomAction` | The page's main action (Save, Add…), pinned at the bottom. |
-| `KStepper` (`Stepper.kt`) | A guided first-time setup (salary, new loan, sync): one step per page, 1–3 inputs, Back + Next. |
+| `KPromptSheet` (`PromptSheet.kt`) | A guided setup (salary, new loan, sync): the normal page stays behind and one question at a time pops up in front as a bottom sheet — headline question, its 1–3 inputs, one wide button named after the next question ("Choose account"; the last names the final action), a quiet "Skip" for optional ones. No step counter, ✕ or Back inside. Answers go straight into the page, so a tap outside or Back closes the prompt and keeps them. |
 | `LabeledDonut` | Share charts: each slice named with its %, no legend needed. |
 | `KDivider` | Between rows inside one card. |
 

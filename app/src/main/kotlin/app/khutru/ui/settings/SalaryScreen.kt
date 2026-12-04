@@ -73,7 +73,7 @@ import app.khutru.ui.components.KField
 import app.khutru.ui.components.KMoreOptions
 import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
-import app.khutru.ui.components.KStepper
+import app.khutru.ui.components.KPromptSheet
 import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
@@ -105,26 +105,16 @@ class SalaryViewModel(private val c: AppContainer) : ViewModel() {
     val estimate = profile.filterNotNull().debounce(250).mapLatest { c.salary.estimate(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** The step-by-step setup's draft, saved only on Finish; null when the normal screen shows. */
-    val draft = MutableStateFlow<SalaryProfile?>(null)
+    /** The question of the step-by-step setup shown in front of the screen; null when none is. */
+    val guide = MutableStateFlow<Int?>(null)
 
     init {
         viewModelScope.launch {
             val p = c.salary.profile.first()
             profile.value = p
-            if (p.gross == 0L) draft.value = p // nothing set up yet: guide through it
+            if (p.gross == 0L) guide.value = 0 // nothing set up yet: guide through it
         }
     }
-
-    fun startGuide() { draft.value = profile.value }
-    fun editDraft(f: (SalaryProfile) -> SalaryProfile) { draft.value = draft.value?.let(f) }
-    fun cancelGuide() { draft.value = null }
-    fun finishGuide() {
-        val d = draft.value ?: return
-        draft.value = null
-        update { d }
-    }
-    suspend fun estimateFor(p: SalaryProfile) = runCatching { c.salary.estimate(p) }.getOrNull()
 
     /** A new account for the guide: a bank account ([fund] null) or a locked SSF / CIT fund. */
     fun createAccount(fund: Boolean?, name: String, onCreated: (String) -> Unit) = viewModelScope.launch {
@@ -197,12 +187,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
         opened = true
         if (p.gross > 0 && p.bankAccountId != null) when (open) { "record" -> recordFor = LocalDate.now(); "bonus" -> bonusOpen = true }
     }
-    val draft by vm.draft.collectAsStateWithLifecycle()
-    draft?.let { dp ->
-        // First time (nothing saved yet) the arrow leaves the screen; when setting up again it returns to the full screen.
-        SalaryGuide(vm, dp, code, accounts, ccy, onClose = { if ((p?.gross ?: 0L) == 0L) onBack() else vm.cancelGuide() })
-        return
-    }
+    val guide by vm.guide.collectAsStateWithLifecycle()
 
     val canRecord = p != null && p.gross > 0 && vm.split(p).isSuccess && vm.missing(p) == null && p.bankAccountId != null
     KPage(
@@ -216,12 +201,15 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
         if (p == null) return@KPage
         val funds = accounts.filter { it.subtype == AccountSubtype.RETIREMENT_FUND }
         val fy = est?.schedule?.fiscalYear
-        msg?.let { m -> item(key = "msg") { KCard { Text(m, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) } } }
+        // The whole screen is one list item: answers from the setup prompt in front add and remove cards here, and an M3
+        // Surface in a lazy item that changes while deactivated crashed Compose ("visitAncestors called on an unattached node").
+        item(key = "form") { Column {
+        msg?.let { m -> KCard { Text(m, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) } }
 
-        if (p.gross > 0) item(key = "split") { SplitCard(vm, p, if (p.autoTax) est?.thisMonth ?: 0 else p.tds, ccy) }
+        if (p.gross > 0) SplitCard(vm, p, if (p.autoTax) est?.thisMonth ?: 0 else p.tds, ccy)
 
         // Required: what you earn, where it lands, and when.
-        item(key = "salary") {
+        run {
             KCard {
                 KCardTitle("Your salary", if (p.gross > 0) null else "Start here: three things and you're set")
                 MoneyField("Gross monthly salary ($code)", p.gross, ccy) { v -> vm.update { it.copy(gross = v) } }
@@ -231,7 +219,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
             }
         }
 
-        item(key = "funds") {
+        run {
             val set = p.ssf || p.citAmount > 0 || p.basic > 0
             KMoreOptions("SSF & CIT", summary = listOfNotNull(
                 "SSF".takeIf { p.ssf }, "CIT ${d.money(p.citAmount, ccy)} a month".takeIf { p.citAmount > 0 },
@@ -253,7 +241,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
             }
         }
 
-        item(key = "tax") {
+        run {
             KMoreOptions("Income tax", summary = if (p.autoTax) "Worked out for me" + (est?.let { " · ${d.money(it.result.annualTax, ccy)} this year" } ?: "")
                 else "Fixed: ${d.money(p.tds, ccy)} a month", initiallyOpen = !p.autoTax) {
                 KToggleRow("Work out tax (TDS) for me", p.autoTax, { on -> vm.update { it.copy(autoTax = on) } },
@@ -263,7 +251,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
         }
 
         if (p.autoTax) {
-            item(key = "savings") {
+            run {
                 val insurance = p.lifeInsurance + p.healthInsurance + p.houseInsurance
                 val summary = listOfNotNull(
                     "Women's rebate".takeIf { p.female }, "Married".takeIf { p.married && est?.schedule?.marriedBands != null },
@@ -287,7 +275,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
                         p.remoteArea, { c -> vm.update { it.copy(remoteArea = c) } })
                 }
             }
-            item(key = "earlier") {
+            run {
                 val earlier = (est?.monthsEarlier ?: 0) > 0 && fy != null
                 val priorSet = fy != null && p.priorFy == fy && (p.priorIncome != null || (p.priorTds ?: 0) > 0)
                 val summary = listOfNotNull(
@@ -308,38 +296,31 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
                     }
                 }
             }
-            est?.let { e -> item(key = "taxcard") { TaxCard(e, ccy) } }
+            est?.let { e -> TaxCard(e, ccy) }
         }
-        item(key = "guide") { KCard { KNavRow("Set up again step by step", "Salary, account, pay day, funds and tax", onClick = vm::startGuide) } }
+        KCard { KNavRow("Set up again step by step", "Salary, account, pay day, funds and tax") { vm.guide.value = 0 } }
+        } }
     }
+    if (p != null) guide?.let { step -> SalaryPrompt(vm, p, step, est, code, accounts, ccy) }
     if (pick) KDatePickerDialog(LocalDate.now(), onDismiss = { pick = false }) { date -> pick = false; recordFor = date }
     recordFor?.let { date -> RecordSalaryDialog(vm, date, ccy, onDismiss = { recordFor = null }) }
     if (bonusOpen) BonusDialog(vm, p?.bankAccountId, accounts, ccy, onDismiss = { bonusOpen = false })
     newFund?.let { ssf -> NewFundDialog(if (ssf) "SSF" else "CIT", onDismiss = { newFund = null }) { name -> vm.createFund(ssf, name); newFund = null } }
 }
 
-/** First-time salary setup, one question per step; the draft [p] is saved on Finish. */
+/**
+ * The salary setup, one question at a time in front of the Salary screen. Each answer is saved to the profile at once
+ * (as the screen's own fields do), so closing the prompt early leaves the screen filled in with what was given.
+ * Uses the screen's loaded profile, accounts and tax estimate: no queries of its own.
+ */
 @Composable
-private fun SalaryGuide(vm: SalaryViewModel, p: SalaryProfile, code: String, accounts: List<app.khutru.data.db.AccountEntity>,
-                        ccy: app.khutru.core.money.Currency, onClose: () -> Unit) {
-    var step by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+private fun SalaryPrompt(vm: SalaryViewModel, p: SalaryProfile, step: Int, est: app.khutru.data.TaxEstimate?, code: String,
+                         accounts: List<app.khutru.data.db.AccountEntity>, ccy: app.khutru.core.money.Currency) {
     var creating by remember { mutableStateOf<String?>(null) } // "bank", "SSF" or "CIT"
-    val update: ((SalaryProfile) -> SalaryProfile) -> Unit = vm::editDraft
-    // The tax estimate is only needed from the tax step on.
-    val est by androidx.compose.runtime.produceState<app.khutru.data.TaxEstimate?>(null, p, step >= 5) {
-        value = if (step >= 5) vm.estimateFor(p) else null
-    }
+    val update: ((SalaryProfile) -> SalaryProfile) -> Unit = vm::update
     val funds = accounts.filter { it.subtype == AccountSubtype.RETIREMENT_FUND }
-    val steps = listOf("Salary", "Account", "Pay day", "SSF", "CIT", "Tax", "Summary")
-    val why = when (step) {
-        0 -> "Your gross pay before tax and fund cuts, as on your payslip. Everything else is worked out from it."
-        1 -> "Where your take-home pay lands, so payday adds it to the right balance."
-        2 -> "From this day, Home asks whether the salary came, so you can record it in one tap."
-        3 -> "Social Security Fund: you pay 11% and your employer 20% of basic salary into a locked account."
-        4 -> "Citizen Investment Trust: a fixed monthly saving that also lowers your tax. Skip if you don't have one."
-        5 -> "Khutru can work out the monthly tax (TDS) from Nepal's slabs, or use the fixed amount on your payslip."
-        else -> "This is how each month's salary will be split. You can change any of it later."
-    }
+    // Each question is also the label of the button that leads to it.
+    val questions = listOf("Enter gross salary", "Choose account", "Set pay day", "Set up SSF", "Add CIT", "Set up tax", "This month's split")
     val ok = when (step) {
         0 -> p.gross > 0
         1 -> p.bankAccountId != null
@@ -348,47 +329,47 @@ private fun SalaryGuide(vm: SalaryViewModel, p: SalaryProfile, code: String, acc
         6 -> vm.split(p).isSuccess && vm.missing(p) == null
         else -> true
     }
-    KStepper(
-        title = "Set up salary", steps = steps, current = step, why = why,
-        onNext = { if (step == steps.lastIndex) vm.finishGuide() else step++ },
-        onBack = if (step == 0) null else ({ step-- }),
-        onClose = onClose, nextEnabled = ok,
-        onSkip = if (step == 4) ({ update { it.copy(citAmount = 0, citAccountId = null) }; step++ }) else null,
-        actions = { TextButton(onClick = vm::cancelGuide) { Text("All fields") } },
+    val last = step == questions.lastIndex
+    KPromptSheet(
+        question = questions[step],
+        primaryLabel = if (last) "Done" else questions[step + 1],
+        onPrimary = { vm.guide.value = if (last) null else step + 1 },
+        onDismiss = { vm.guide.value = null },
+        primaryEnabled = ok,
+        onSkip = if (step == 4) ({ update { it.copy(citAmount = 0, citAccountId = null) }; vm.guide.value = step + 1 }) else null,
     ) {
-        if (step == 6) item(key = "split") { SplitCard(vm, p, if (p.autoTax) est?.thisMonth ?: 0 else p.tds, ccy) }
-        else item(key = "step$step") {
-            KCard {
-                when (step) {
-                    0 -> MoneyField("Gross monthly salary ($code)", p.gross, ccy) { v -> update { it.copy(gross = v) } }
-                    1 -> {
-                        val banks = accounts.filter { it.subtype != AccountSubtype.RETIREMENT_FUND && it.currency == code }
-                        if (banks.isNotEmpty()) AccountChips(banks, p.bankAccountId) { id -> update { it.copy(bankAccountId = id) } }
-                        AssistChip(onClick = { creating = "bank" }, label = { Text("+ New bank account") })
-                    }
-                    2 -> PayDayPicker(p, update)
-                    3 -> {
-                        KChoiceChips(listOf(false to "No", true to "Yes, SSF is cut"), p.ssf, { on -> update { it.copy(ssf = on) } })
-                        if (p.ssf) {
-                            FundPicker("SSF account", p.ssfAccountId, funds, { id -> update { it.copy(ssfAccountId = id) } }) { creating = "SSF" }
-                            MoneyField("Basic salary (blank = gross)", p.basic, ccy, hint = "SSF is worked out on the basic salary") { v -> update { it.copy(basic = v) } }
-                        }
-                    }
-                    4 -> {
-                        MoneyField("CIT per month (0 = none)", p.citAmount, ccy) { v -> update { it.copy(citAmount = v) } }
-                        if (p.citAmount > 0) FundPicker("CIT account", p.citAccountId, funds, { id -> update { it.copy(citAccountId = id) } }) { creating = "CIT" }
-                    }
-                    else -> {
-                        KChoiceChips(listOf(true to "Work it out for me", false to "Fixed amount"), p.autoTax, { on -> update { it.copy(autoTax = on) } })
-                        if (!p.autoTax) MoneyField("Income tax withheld (TDS) per month", p.tds, ccy) { v -> update { it.copy(tds = v) } }
-                        else {
-                            KToggleRow("Woman with salary income only", p.female, { on -> update { it.copy(female = on) } }, subtitle = "10% tax rebate")
-                            if (est?.schedule?.marriedBands != null) KToggleRow("Married (couple slabs)", p.married, { on -> update { it.copy(married = on) } },
-                                subtitle = "This year taxes couples on separate slabs")
-                        }
-                    }
+        @Composable fun Help(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when (step) {
+            0 -> MoneyField("Gross monthly salary ($code)", p.gross, ccy, hint = "Before tax and fund cuts, as on your payslip") { v -> update { it.copy(gross = v) } }
+            1 -> {
+                val banks = accounts.filter { it.subtype != AccountSubtype.RETIREMENT_FUND && it.currency == code }
+                if (banks.isNotEmpty()) AccountChips(banks, p.bankAccountId) { id -> update { it.copy(bankAccountId = id) } }
+                AssistChip(onClick = { creating = "bank" }, label = { Text("+ New bank account") })
+            }
+            2 -> PayDayPicker(p, update)
+            3 -> {
+                Help("You pay 11% and your employer 20% of basic salary into a locked account.")
+                KChoiceChips(listOf(false to "No", true to "Yes, SSF is cut"), p.ssf, { on -> update { it.copy(ssf = on) } })
+                if (p.ssf) {
+                    FundPicker("SSF account", p.ssfAccountId, funds, { id -> update { it.copy(ssfAccountId = id) } }) { creating = "SSF" }
+                    MoneyField("Basic salary (blank = gross)", p.basic, ccy, hint = "SSF is worked out on the basic salary") { v -> update { it.copy(basic = v) } }
                 }
             }
+            4 -> {
+                Help("Citizen Investment Trust: a fixed monthly saving that also lowers your tax.")
+                MoneyField("CIT per month (0 = none)", p.citAmount, ccy) { v -> update { it.copy(citAmount = v) } }
+                if (p.citAmount > 0) FundPicker("CIT account", p.citAccountId, funds, { id -> update { it.copy(citAccountId = id) } }) { creating = "CIT" }
+            }
+            5 -> {
+                KChoiceChips(listOf(true to "Work it out for me", false to "Fixed amount"), p.autoTax, { on -> update { it.copy(autoTax = on) } })
+                if (!p.autoTax) MoneyField("Income tax withheld (TDS) per month", p.tds, ccy) { v -> update { it.copy(tds = v) } }
+                else {
+                    KToggleRow("Woman with salary income only", p.female, { on -> update { it.copy(female = on) } }, subtitle = "10% tax rebate")
+                    if (est?.schedule?.marriedBands != null) KToggleRow("Married (couple slabs)", p.married, { on -> update { it.copy(married = on) } },
+                        subtitle = "This year taxes couples on separate slabs")
+                }
+            }
+            else -> SplitBody(vm, p, if (p.autoTax) est?.thisMonth ?: 0 else p.tds, ccy)
         }
     }
     creating?.let { kind ->
@@ -408,37 +389,47 @@ private fun SalaryGuide(vm: SalaryViewModel, p: SalaryProfile, code: String, acc
 /** An amount field in [ccy]; blank means 0. Keeps what was typed while it does not parse yet. */
 @Composable
 private fun MoneyField(label: String, value: Long, ccy: app.khutru.core.money.Currency, hint: String? = null, onChange: (Long) -> Unit) {
-    var text by remember(label) { mutableStateOf(if (value > 0) value.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else "") }
+    fun plain(v: Long) = if (v > 0) v.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else ""
+    var text by remember(label) { mutableStateOf(plain(value)) }
+    // Follows the value when it changes elsewhere (the setup prompt in front of the screen edits the same profile).
+    androidx.compose.runtime.LaunchedEffect(value) {
+        if ((if (text.isBlank()) 0L else MoneyParser.parse(text, ccy)) != value) text = plain(value)
+    }
     KField(text, { t -> text = t; onChange(if (t.isBlank()) 0 else MoneyParser.parse(t, ccy) ?: return@KField) }, label, hint = hint, number = true)
 }
 
 /** This month's payslip at a glance: gross, fund transfers, tax and what reaches the bank. */
 @Composable
 private fun SplitCard(vm: SalaryViewModel, p: SalaryProfile, tax: Long, ccy: app.khutru.core.money.Currency) {
-    val d = LocalDisplay.current
     KCard {
         KCardTitle("This month")
-        vm.split(p).onSuccess { s ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                s.lines.filter { it.kind != SalaryLineKind.TAKE_HOME }.forEach { l ->
-                    Row {
-                        Text((if (l.kind == SalaryLineKind.TRANSFER) "  → " else "") + l.name, Modifier.weight(1f),
-                            fontWeight = if (l.kind == SalaryLineKind.TRANSFER) FontWeight.Normal else FontWeight.SemiBold)
-                        Text(d.money(if (l.kind == SalaryLineKind.TRANSFER) -l.amount else l.amount, ccy))
-                    }
-                }
-                if (tax > 0) Row { Text("  Income tax (TDS)", Modifier.weight(1f)); Text(d.money(-tax, ccy)) }
-                KDivider()
+        SplitBody(vm, p, tax, ccy)
+    }
+}
+
+@Composable
+private fun SplitBody(vm: SalaryViewModel, p: SalaryProfile, tax: Long, ccy: app.khutru.core.money.Currency) {
+    val d = LocalDisplay.current
+    vm.split(p).onSuccess { s ->
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            s.lines.filter { it.kind != SalaryLineKind.TAKE_HOME }.forEach { l ->
                 Row {
-                    Text("Take-home", Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text(d.money(s.netTakeHome - tax, ccy), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text((if (l.kind == SalaryLineKind.TRANSFER) "  → " else "") + l.name, Modifier.weight(1f),
+                        fontWeight = if (l.kind == SalaryLineKind.TRANSFER) FontWeight.Normal else FontWeight.SemiBold)
+                    Text(d.money(if (l.kind == SalaryLineKind.TRANSFER) -l.amount else l.amount, ccy))
                 }
             }
-            vm.missing(p)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            Text("Fund contributions go to locked accounts and count in net worth.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }.onFailure { Text(it.message ?: "Incomplete", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
+            if (tax > 0) Row { Text("  Income tax (TDS)", Modifier.weight(1f)); Text(d.money(-tax, ccy)) }
+            KDivider()
+            Row {
+                Text("Take-home", Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(d.money(s.netTakeHome - tax, ccy), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        vm.missing(p)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Text("Fund contributions go to locked accounts and count in net worth.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }.onFailure { Text(it.message ?: "Incomplete", color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 @Composable
