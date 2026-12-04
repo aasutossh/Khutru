@@ -46,6 +46,16 @@ data class HomeLayout(val items: List<Pair<HomeWidget, Boolean>>) {
         return HomeLayout(list)
     }
 
+    /** Puts [w] where [target] is (dragging [w] onto [target]'s place); the others shift by one. */
+    fun moveTo(w: HomeWidget, target: HomeWidget): HomeLayout {
+        if (w == target) return this
+        val list = items.toMutableList()
+        val from = list.indexOfFirst { it.first == w }; val to = list.indexOfFirst { it.first == target }
+        if (from < 0 || to < 0) return this
+        list.add(to, list.removeAt(from))
+        return HomeLayout(list)
+    }
+
     companion object {
         private fun available(w: HomeWidget, f: Features) = w.feature == null || f[w.feature]
 

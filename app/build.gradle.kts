@@ -74,6 +74,8 @@ dependencies {
     // Installs the bundled baseline profile (src/main/baseline-prof.txt) on first launch, so start-up and first
     // scrolls run pre-compiled code even for an APK installed from a file.
     implementation("androidx.profileinstaller:profileinstaller:1.4.0")
+    // Drag-to-reorder in lists (Edit home). Apache-2.0.
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

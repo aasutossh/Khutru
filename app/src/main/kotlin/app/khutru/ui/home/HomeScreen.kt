@@ -31,6 +31,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragIndicator
+import sh.calvin.reorderable.ReorderableItem
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.RemoveCircleOutline
@@ -180,56 +185,86 @@ private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
     }
 }
 
-/** Edit home: the widgets on Home (move up/down, remove) and the ones that can be added. */
+/**
+ * Edit home: drag widgets by their handle (or long-press a row) to reorder, remove with the red button, and add
+ * from the list below. Changes are kept locally while dragging and saved as they happen.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, onDone: () -> Unit) {
     val features = app.khutru.settings.LocalFeatures.current
-    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item {
+    // Local copy: dragging updates it on every step without waiting for the saved setting to come back.
+    var local by remember { mutableStateOf(layout) }
+    fun set(l: HomeLayout) { local = l; onChange(l) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val reorder = sh.calvin.reorderable.rememberReorderableLazyListState(listState) { from, to ->
+        val a = (from.key as? String)?.removePrefix("on-")?.let { k -> HomeWidget.entries.firstOrNull { it.name == k } }
+        val b = (to.key as? String)?.removePrefix("on-")?.let { k -> HomeWidget.entries.firstOrNull { it.name == k } }
+        if (a != null && b != null && (to.key as String).startsWith("on-")) set(local.moveTo(a, b))
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
+    }
+    // Swipe-down-to-close is off so a drag inside never closes the sheet; Done, Back or a tap outside close it.
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), sheetGesturesEnabled = false) {
+        LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
+            item(key = "head") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Edit home", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Choose the widgets you want and their order.", style = MaterialTheme.typography.bodySmall,
+                        Text("Drag ⠿ to change the order.", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(onClick = onDone) { Text("Done") }
                 }
             }
-            val on = layout.shown(features)
-            item { KSectionLabel("On your home") }
+            val on = local.shown(features)
+            item(key = "on-label") { KSectionLabel("On your home") }
             items(on, key = { "on-" + it.name }) { w ->
-                val i = on.indexOf(w)
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(w.title, style = MaterialTheme.typography.bodyLarge)
-                        Text(w.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { onChange(layout.move(w, -1, features)) }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, "Move ${w.title} up") }
-                    IconButton(onClick = { onChange(layout.move(w, 1, features)) }, enabled = i < on.size - 1) { Icon(Icons.Filled.KeyboardArrowDown, "Move ${w.title} down") }
-                    IconButton(onClick = { onChange(layout.toggle(w)) }) {
-                        Icon(Icons.Filled.RemoveCircleOutline, "Remove ${w.title}", tint = MaterialTheme.colorScheme.error)
+                ReorderableItem(reorder, key = "on-" + w.name) { dragging ->
+                    val i = on.indexOf(w)
+                    Surface(shadowElevation = if (dragging) 8.dp else 0.dp, color = if (dragging) MaterialTheme.colorScheme.surfaceContainerHigh
+                        else MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(with(this@ReorderableItem) { Modifier.longPressDraggableHandle() }.fillMaxWidth().heightIn(min = 60.dp)
+                            .padding(start = 4.dp, end = 8.dp)
+                            .semantics {
+                                // TalkBack cannot drag: offer the same moves as actions.
+                                customActions = listOfNotNull(
+                                    if (i > 0) androidx.compose.ui.semantics.CustomAccessibilityAction("Move up") { set(local.move(w, -1, features)); true } else null,
+                                    if (i < on.size - 1) androidx.compose.ui.semantics.CustomAccessibilityAction("Move down") { set(local.move(w, 1, features)); true } else null,
+                                )
+                            },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = {}, modifier = with(this@ReorderableItem) { Modifier.draggableHandle() }) {
+                                Icon(Icons.Filled.DragIndicator, "Drag to reorder ${w.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(w.title, style = MaterialTheme.typography.bodyLarge)
+                                Text(w.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { set(local.toggle(w)) }) {
+                                Icon(Icons.Filled.RemoveCircleOutline, "Remove ${w.title}", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
                     }
                 }
             }
-            val more = layout.addable(features)
+            val more = local.addable(features)
             if (more.isNotEmpty()) {
-                item { KSectionLabel("More widgets you can add") }
+                item(key = "more-label") { KSectionLabel("More widgets you can add") }
                 items(more, key = { "off-" + it.name }) { w ->
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(w.title, style = MaterialTheme.typography.bodyLarge)
                             Text(w.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        FilledTonalButton(onClick = { onChange(layout.toggle(w)) }) {
+                        FilledTonalButton(onClick = { set(local.toggle(w)) }) {
                             Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Text("Add")
                         }
                     }
                 }
             }
-            item {
-                TextButton(onClick = { onChange(HomeLayout.DEFAULT) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { Text("Reset to the default layout") }
+            item(key = "reset") {
+                TextButton(onClick = { set(HomeLayout.DEFAULT) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { Text("Reset to the default layout") }
             }
         }
     }

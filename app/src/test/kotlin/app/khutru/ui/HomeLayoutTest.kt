@@ -35,6 +35,18 @@ class HomeLayoutTest {
         assertEquals(l, l.move(shown.first(), -1, all))
     }
 
+    @Test fun draggingAWidgetOntoAnotherPutsItThere() {
+        val l = HomeLayout.DEFAULT
+        val shown = l.shown(all)
+        // Drag the last shown widget onto the first: it becomes first, the rest move down one.
+        val moved = l.moveTo(shown.last(), shown.first()).shown(all)
+        assertEquals(listOf(shown.last()) + shown.dropLast(1), moved)
+        // Dragging the first onto the last makes it last, and the order survives saving.
+        val down = l.moveTo(shown.first(), shown.last())
+        assertEquals(shown.drop(1) + shown.first(), down.shown(all))
+        assertEquals(down, HomeLayout.parse(down.encode()))
+    }
+
     @Test fun aSwitchedOffFeatureHidesItsWidgetEverywhere() {
         val noBudgets = Features(setOf(Feature.BUDGETS))
         assertFalse(HomeWidget.BUDGETS in HomeLayout.DEFAULT.shown(noBudgets))
