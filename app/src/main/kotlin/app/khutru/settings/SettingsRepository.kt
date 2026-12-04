@@ -69,6 +69,7 @@ class SettingsRepository(private val context: Context) {
         val secure = booleanPreferencesKey("hide_in_recents")
         val activeTag = stringPreferencesKey("active_tag")
         val pendingInvite = stringPreferencesKey("pending_invite")
+        val featuresOff = androidx.datastore.preferences.core.stringSetPreferencesKey("features_off")
         val pinHash = stringPreferencesKey("pin_hash")
         val pinSalt = stringPreferencesKey("pin_salt")
         val pinLength = androidx.datastore.preferences.core.intPreferencesKey("pin_length")
@@ -172,6 +173,14 @@ class SettingsRepository(private val context: Context) {
     /** Tag added to every new entry while set (e.g. during a trip). */
     val activeTagId: Flow<String?> = context.dataStore.data.map { it[Keys.activeTag] }
     suspend fun setActiveTagId(id: String?) = context.dataStore.edit { if (id == null) it.remove(Keys.activeTag) else it[Keys.activeTag] = id }
+
+    val features: Flow<Features> = context.dataStore.data.map { p ->
+        Features(p[Keys.featuresOff].orEmpty().mapNotNull { n -> Feature.entries.firstOrNull { it.name == n } }.toSet())
+    }
+    suspend fun setFeature(f: Feature, on: Boolean) = context.dataStore.edit {
+        val now = it[Keys.featuresOff].orEmpty()
+        it[Keys.featuresOff] = if (on) now - f.name else now + f.name
+    }
 
     /** Family invite code read from a pasted invite, kept until the user has signed in and joined. */
     val pendingInvite: Flow<String?> = context.dataStore.data.map { it[Keys.pendingInvite] }

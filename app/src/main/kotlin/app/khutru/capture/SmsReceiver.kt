@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import app.khutru.KhutruApp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -20,6 +21,8 @@ class SmsReceiver : BroadcastReceiver() {
         val container = (context.applicationContext as KhutruApp).container
         val pending = goAsync()
         container.appScope.launch {
+            // Switched off in More → Features: bank SMS are not read at all.
+            if (!container.settings.features.first()[app.khutru.settings.Feature.SMS]) return@launch
             try {
                 for ((sender, parts) in grouped) {
                     if (sender.isBlank()) continue

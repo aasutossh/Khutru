@@ -176,7 +176,7 @@ fun EditAccountScreen(onDone: () -> Unit, vm: EditAccountViewModel = viewModel(f
                     Triple(AccountKind.NORMAL, AccountSubtype.FIXED_DEPOSIT, "Fixed deposit"),
                     Triple(AccountKind.CREDIT_CARD, AccountSubtype.OTHER, "Credit card"),
                     Triple(AccountKind.NORMAL, AccountSubtype.OTHER, "Other"),
-                )
+                ).filter { it.second != AccountSubtype.RETIREMENT_FUND || app.khutru.settings.LocalFeatures.current[app.khutru.settings.Feature.SALARY] || f.subtype == AccountSubtype.RETIREMENT_FUND }
                 kinds.forEach { (k, st, label) ->
                     FilterChip(
                         selected = f.kind == k && f.subtype == st,

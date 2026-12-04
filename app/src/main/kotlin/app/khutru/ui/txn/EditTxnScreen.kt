@@ -121,6 +121,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
     var pickCategoryFor by remember { mutableStateOf<String?>(null) } // "main" or split line id
     var showDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val features = app.khutru.settings.LocalFeatures.current
     val quick by vm.quickEntries.collectAsStateWithLifecycle()
     val quickSaved by vm.quickSaved.collectAsStateWithLifecycle()
     var namingQuick by remember { mutableStateOf(false) }
@@ -151,7 +152,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 actions = {
                     if (!s.isNew) IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.History, "History") }
                     if (!s.isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
-                    if (s.loanMode == null && s.type != TxnType.ADJUSTMENT) IconButton(onClick = { namingQuick = true }) {
+                    if (s.loanMode == null && s.type != TxnType.ADJUSTMENT && features[app.khutru.settings.Feature.QUICK]) IconButton(onClick = { namingQuick = true }) {
                         Icon(Icons.Filled.BookmarkAdd, "Save as quick entry")
                     }
                     TextButton(onClick = vm::save) { Text("Save", fontWeight = FontWeight.Bold) }
@@ -164,7 +165,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
                 // Quick entries: one tap fills the form ("Tea Rs 50"); then Save.
-                if (vm.plainNew && loanMode == null && quick.isNotEmpty()) {
+                if (vm.plainNew && loanMode == null && quick.isNotEmpty() && features[app.khutru.settings.Feature.QUICK]) {
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(quick.size) { i ->
                             val q = quick[i]
@@ -180,7 +181,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 if (s.type != TxnType.ADJUSTMENT) {
                     // "Loan" starts a loan or pays one; only for new entries (saved loan entries edit as transfers).
                     val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer") +
-                        (if (s.isNew) listOf(null to "Loan") else emptyList())
+                        (if (s.isNew && features[app.khutru.settings.Feature.LOANS]) listOf(null to "Loan") else emptyList())
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         types.forEachIndexed { i, (t, label) ->
                             SegmentedButton(
@@ -230,7 +231,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     )
                 }
 
-                if (vm.chargeAllowed(s)) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
+                if (vm.chargeAllowed(s) && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn)) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
 
                 if (loanMode == LoanMode.REPAY && s.loanId != null) {
                     AmountDisplay(
@@ -278,7 +279,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     }
                 }
 
-                if (loanMode == null && s.type == TxnType.EXPENSE) {
+                if (loanMode == null && s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]) {
                     Label("Spent by")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         people.forEach { p ->
@@ -288,7 +289,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     }
                 }
 
-                if (loanMode == null && s.type != TxnType.ADJUSTMENT && (rules.isNotEmpty() || s.recurringId != null)) {
+                if (loanMode == null && s.type != TxnType.ADJUSTMENT && (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)) {
                     val rule = rules.firstOrNull { it.id == s.recurringId }
                     AssistChip(
                         onClick = { pickRecurring = true; keypadFor = null },
@@ -329,8 +330,8 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 }
                 if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
                     modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2)
-                if (loanMode == null) TagsRow(s, vm, onFocus = { keypadFor = null })
-                if (loanMode == null) ReceiptsRow(vm, onClose = { keypadFor = null })
+                if (loanMode == null && (features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty())) TagsRow(s, vm, onFocus = { keypadFor = null })
+                if (loanMode == null && features[app.khutru.settings.Feature.RECEIPTS]) ReceiptsRow(vm, onClose = { keypadFor = null })
 
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.height(8.dp))

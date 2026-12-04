@@ -282,6 +282,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                   vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val tagTotals by vm.tags.collectAsStateWithLifecycle()
+    val features = app.khutru.settings.LocalFeatures.current
     val choice by vm.choice.collectAsStateWithLifecycle()
     val custom by vm.custom.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
@@ -299,7 +300,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RangeChoice.entries.forEach { c -> FilterChip(choice == c, { vm.choice.value = c }, label = { Text(c.label) }) }
         }
-        if (s.people.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        if (s.people.isNotEmpty() && features[app.khutru.settings.Feature.SPENT_BY]) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(s.personFilter == null, { vm.personFilter.value = null }, label = { Text("Everyone") })
             s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.personFilter.value = p.id }, label = { Text(p.name) }) }
@@ -373,14 +374,14 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             } }
-            if (tagTotals.any { it.spent > 0 || it.received > 0 }) item {
+            if (features[app.khutru.settings.Feature.TAGS] && tagTotals.any { it.spent > 0 || it.received > 0 }) item {
                 Section("Tags") {
                     tagTotals.filter { it.spent > 0 || it.received > 0 }.forEach { t ->
                         CheckRow("#" + t.name, "${t.count} ${if (t.count == 1) "entry" else "entries"}", d.money(t.spent)) { onOpenTag(t.tagId) }
                     }
                 }
             }
-            if (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty()) item {
+            if (features[app.khutru.settings.Feature.CHARGES] && (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty())) item {
                 Section("Bank charges") {
                     if (s.charges.isEmpty()) Text("None in this range.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     s.charges.forEach { sl -> Row { Text(sl.name, Modifier.weight(1f)); Text(d.money(sl.amount)) } }
@@ -398,7 +399,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                 }
             }
             if (range.days <= 400) item { Section("Daily spending") { SpendHeatmap(range.start, range.endInclusive, s.daily) } }
-            if (s.byPerson.isNotEmpty()) item {
+            if (features[app.khutru.settings.Feature.SPENT_BY] && s.byPerson.isNotEmpty()) item {
                 Section("Spent by") {
                     val max = s.byPerson.first().amount.coerceAtLeast(1)
                     s.byPerson.forEach { p ->

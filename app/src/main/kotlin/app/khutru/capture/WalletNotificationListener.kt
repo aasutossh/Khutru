@@ -4,6 +4,7 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import app.khutru.KhutruApp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -21,6 +22,7 @@ class WalletNotificationListener : NotificationListenerService() {
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: return
         val container = (applicationContext as KhutruApp).container
         container.appScope.launch {
+            if (!container.settings.features.first()[app.khutru.settings.Feature.SMS]) return@launch
             val added = container.capture.ingestNotification(sbn.packageName, title, text, sbn.postTime)
             if (added != null) CaptureNotifier.notify(applicationContext, added.first, added.second, container.capture.waitingCount())
         }

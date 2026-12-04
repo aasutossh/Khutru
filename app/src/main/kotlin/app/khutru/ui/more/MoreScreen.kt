@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.ToggleOn
 import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Settings
@@ -87,6 +88,7 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry("Data", "Backup & restore", "Save everything to one file, or restore it", Icons.Filled.Backup, Routes.BACKUP, "export json file"),
     MoreEntry("Data", "Import from Cashew", "Bring over accounts, categories and history", Icons.Filled.FileOpen, Routes.CASHEW, "migrate"),
     MoreEntry("Data", "Sample data", "Try every screen with a made-up household; remove it in one tap", Icons.Filled.Science, SAMPLE, "demo example test"),
+    MoreEntry("Settings", "Features", "Switch off what you don't use: SSF, loans, budgets…", Icons.Filled.ToggleOn, Routes.FEATURES, "disable hide turn off simplify modules"),
     MoreEntry("Settings", "Appearance", "Theme, colours, calendar, digits", Icons.Filled.Palette, Routes.APPEARANCE, "dark light"),
     MoreEntry("Settings", "Security", "App lock, hide in recent apps", Icons.Filled.Lock, Routes.SECURITY, "fingerprint pin"),
 )
@@ -112,6 +114,15 @@ val settingHits: List<SettingHit> = listOf(
     SettingHit("Merge categories", "Categories", Routes.CATEGORIES, "combine duplicate"),
 )
 
+/** The feature each screen belongs to; screens of switched-off features are hidden from More and its search. */
+private val routeFeature = mapOf(
+    Routes.SALARY to app.khutru.settings.Feature.SALARY, Routes.LOANS to app.khutru.settings.Feature.LOANS,
+    Routes.BUDGETS to app.khutru.settings.Feature.BUDGETS, Routes.RECURRING to app.khutru.settings.Feature.RECURRING,
+    Routes.FORECAST to app.khutru.settings.Feature.FORECAST, Routes.PEOPLE to app.khutru.settings.Feature.SPENT_BY,
+    Routes.TAGS to app.khutru.settings.Feature.TAGS, Routes.QUICK to app.khutru.settings.Feature.QUICK,
+    Routes.INBOX to app.khutru.settings.Feature.SMS,
+)
+
 private fun String.matches(q: String) = q.split(' ').filter { it.isNotBlank() }.all { contains(it, ignoreCase = true) }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,6 +131,10 @@ fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
     var query by rememberSaveable { mutableStateOf("") }
     var sampleDialog by remember { mutableStateOf(false) }
     val open: (String) -> Unit = { if (it == SAMPLE) sampleDialog = true else onNavigate(it) }
+    val features = app.khutru.settings.LocalFeatures.current
+    fun on(route: String) = routeFeature[route]?.let { features[it] } ?: true
+    val moreEntries = moreEntries.filter { on(it.route) }
+    val settingHits = settingHits.filter { on(it.route) }
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         TopAppBar(title = { Text("More", fontWeight = FontWeight.Bold) })
         CompactSearchField(query, { query = it }, placeholder = "Search settings and tools", autoFocus = false,

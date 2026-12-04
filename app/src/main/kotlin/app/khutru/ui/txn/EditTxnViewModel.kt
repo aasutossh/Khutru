@@ -241,7 +241,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         // A trip or event tag that is switched on goes onto every new entry.
         viewModelScope.launch {
             val st = _ui.first { it.loaded }
-            if (st.isNew) c.tags.activeTagId.first()?.let { id -> if (c.tags.get(id)?.deleted == false) _ui.update { if (id in it.tagIds) it else it.copy(tagIds = it.tagIds + id) } }
+            if (st.isNew && c.settings.features.first()[app.khutru.settings.Feature.TAGS]) c.tags.activeTagId.first()?.let { id -> if (c.tags.get(id)?.deleted == false) _ui.update { if (id in it.tagIds) it else it.copy(tagIds = it.tagIds + id) } }
         }
         viewModelScope.launch { _ui.first { it.loaded }; app.khutru.perf("editor ready ${(System.nanoTime() - born) / 1_000_000} ms after open") {} }
         viewModelScope.launch {
@@ -346,7 +346,8 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         // A message that is itself a bank charge goes to that charge's category; a transfer that carries one
         // (7,108 = 7,100 sent + Rs 8) is split, and the charge saved as its own expense.
         val chargeMsg = app.khutru.core.sms.BankCharges.chargeOf(p.remarks).takeIf { p.direction == Direction.DEBIT && ruleTransfer == null }
-        val split = if (chargeMsg == null && r.categoryId == null) app.khutru.core.sms.BankCharges.suggestSplit(p.amountMinor, p.direction, p.hint) else null
+        val chargesOn = c.settings.features.first()[app.khutru.settings.Feature.CHARGES]
+        val split = if (chargesOn && chargeMsg == null && r.categoryId == null) app.khutru.core.sms.BankCharges.suggestSplit(p.amountMinor, p.direction, p.hint) else null
         val ruleCategory = r.categoryId?.takeIf { ruleTransfer == null }
             ?: chargeMsg?.let { c.categories.chargeCategories()[it] }
         fun fmt(minor: Long) = minor.toMajorUnits(ccy).stripTrailingZeros().toPlainString()

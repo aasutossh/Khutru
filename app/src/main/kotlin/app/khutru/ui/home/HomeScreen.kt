@@ -70,7 +70,8 @@ fun HomeScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val inboxCount by vm.inboxCount.collectAsStateWithLifecycle()
-    val salary by vm.salaryPrompt.collectAsStateWithLifecycle()
+    val features = app.khutru.settings.LocalFeatures.current
+    val salary = vm.salaryPrompt.collectAsStateWithLifecycle().value.takeIf { features[app.khutru.settings.Feature.SALARY] }
     val salaryMsg by vm.salaryMessage.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
 
@@ -109,7 +110,7 @@ fun HomeScreen(
                 androidx.compose.runtime.LaunchedEffect(m) { kotlinx.coroutines.delay(4000); vm.salaryMessage.value = null }
             } }
 
-            if (inboxCount > 0) item {
+            if (inboxCount > 0 && features[app.khutru.settings.Feature.SMS]) item {
                 androidx.compose.material3.Card(
                     onClick = onOpenInbox,
                     colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
@@ -124,7 +125,7 @@ fun HomeScreen(
                 }
             }
 
-            if (state.due.isNotEmpty()) {
+            if (state.due.isNotEmpty() && features[app.khutru.settings.Feature.RECURRING]) {
                 item { SectionHeader("Due (${state.due.size})") }
                 items(state.due, key = { "due-" + it.txn.id }) { t ->
                     androidx.compose.foundation.layout.Box(Modifier.animateItem()) { DueRow(
@@ -136,7 +137,7 @@ fun HomeScreen(
                 }
             }
 
-            if (budgets.isNotEmpty()) {
+            if (budgets.isNotEmpty() && features[app.khutru.settings.Feature.BUDGETS]) {
                 item { SectionHeader("Budgets", action = { TextButton(onClick = onOpenBudgets) { Text("All") } }) }
                 items(budgets.filter { it.progress.status != app.khutru.core.budget.BudgetStatus.ENDED }.take(3), key = { "b-" + it.budget.id }) { b ->
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -153,7 +154,7 @@ fun HomeScreen(
                         action = { FilledTonalButton(onClick = onAddAccount) { Text("Add account") } })
                 }
             }
-            items(state.accounts, key = { it.account.id }) { row ->
+            items(state.accounts.filter { features[app.khutru.settings.Feature.LOANS] || it.account.kind != AccountKind.LOAN }, key = { it.account.id }) { row ->
                 val a = row.account
                 val tint = colorOf(a.color, MaterialTheme.colorScheme.primary)
                 ListItem(

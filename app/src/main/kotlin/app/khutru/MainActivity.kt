@@ -80,7 +80,8 @@ class MainActivity : FragmentActivity() {
                     LockScreen(this@MainActivity, sec) { lock.unlocked = true }
                     return@KhutruTheme
                 }
-                CompositionLocalProvider(LocalDisplay provides display) {
+                val features by container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features())
+                CompositionLocalProvider(LocalDisplay provides display, app.khutru.settings.LocalFeatures provides features) {
                     KhutruNav(
                         onTogglePrivacy = { scope.launch { container.settings.setPrivacyMode(!displaySettings.privacyMode) } },
                         openRoute = openRoute, onRouteOpened = { openRoute = null },

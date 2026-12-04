@@ -160,6 +160,7 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
     val s by vm.state.collectAsStateWithLifecycle()
     val tags by vm.tags.collectAsStateWithLifecycle()
     val chosen by vm.fy.collectAsStateWithLifecycle()
+    val features = app.khutru.settings.LocalFeatures.current
     val d = LocalDisplay.current
     Scaffold(topBar = {
         TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Year in review") })
@@ -205,7 +206,7 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
                     }
                 }
             }
-            if (tags.any { it.spent > 0 }) item {
+            if (features[app.khutru.settings.Feature.TAGS] && tags.any { it.spent > 0 }) item {
                 ReviewCard("Trips and events") {
                     tags.filter { it.spent > 0 }.forEach { t ->
                         Row(Modifier.fillMaxWidth().clickable { onOpenTag(t.tagId) }.padding(vertical = 4.dp)) {
@@ -214,7 +215,7 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
                     }
                 }
             }
-            if (y.charges.isNotEmpty()) item {
+            if (features[app.khutru.settings.Feature.CHARGES] && y.charges.isNotEmpty()) item {
                 ReviewCard("Bank charges") {
                     y.charges.forEach { c -> Row { Text(c.name, Modifier.weight(1f)); Text(d.money(c.amount)) } }
                     Row { Text("Total", Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(d.money(y.charges.sumOf { it.amount }), fontWeight = FontWeight.SemiBold) }
