@@ -278,7 +278,7 @@ fun exportTables(s: ReportsState, d: Display): List<ReportTable> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {}, onOpenTag: (String) -> Unit = {},
+fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {}, onOpenTag: (String) -> Unit = {}, onOpenYear: () -> Unit = {},
                   vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val tagTotals by vm.tags.collectAsStateWithLifecycle()
@@ -291,7 +291,10 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         TopAppBar(
             title = { Text("Reports", fontWeight = FontWeight.Bold) },
-            actions = { IconButton(onClick = { exporting = true }, enabled = s.ready) { Icon(Icons.Filled.IosShare, "Export") } },
+            actions = {
+                TextButton(onClick = onOpenYear) { Text("Year in review") }
+                IconButton(onClick = { exporting = true }, enabled = s.ready) { Icon(Icons.Filled.IosShare, "Export") }
+            },
         )
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RangeChoice.entries.forEach { c -> FilterChip(choice == c, { vm.choice.value = c }, label = { Text(c.label) }) }

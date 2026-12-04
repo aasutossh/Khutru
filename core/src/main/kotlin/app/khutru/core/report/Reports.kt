@@ -58,6 +58,20 @@ data class YearSummary(
     val worstMonth: FlowBucket?,
 )
 
+/** One block of a money-flow diagram: a category (or Other / Saved / From savings) and its amount. */
+data class FlowNode(val key: String?, val name: String, val amount: Long)
+
+/**
+ * Where the money came from and where it went, for a Sankey-style diagram. Both sides add up to the same total:
+ * [sources] (income categories, plus "From savings" when spending was larger) and [uses] (expense categories, plus
+ * "Saved" when income was larger).
+ */
+data class MoneyFlow(val sources: List<FlowNode>, val uses: List<FlowNode>, val income: Long, val expense: Long) {
+    val total: Long get() = sources.sumOf { it.amount }
+    val saved: Long get() = (income - expense).coerceAtLeast(0)
+    val fromSavings: Long get() = (expense - income).coerceAtLeast(0)
+}
+
 /** Pure report calculations. Calculation rules: docs/research-2026-12-03.md "Calculation rules". */
 class Reports(private val ledger: Ledger, private val periods: PeriodCalculator) {
 
@@ -195,6 +209,22 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
         return DataQuality(uncategorised, dups, ledger.skippedOtherCurrency)
     }
 
+    /** Money flow over [range]: top [maxSources] income and [maxUses] expense categories, the rest as "Other". */
+    fun moneyFlow(range: DateRange, maxSources: Int = 4, maxUses: Int = 6): MoneyFlow {
+        fun nodes(slices: List<Slice>, max: Int): List<FlowNode> {
+            val positive = slices.filter { it.amount > 0 }
+            val top = positive.take(max).map { FlowNode(it.categoryId, it.name, it.amount) }
+            val rest = positive.drop(max).sumOf { it.amount }
+            return if (rest > 0) top + FlowNode(OTHER, "Other", rest) else top
+        }
+        val income = categoryBreakdown(range, income = true)
+        val expense = categoryBreakdown(range, income = false)
+        val inc = income.sumOf { it.amount }.coerceAtLeast(0); val exp = expense.sumOf { it.amount }.coerceAtLeast(0)
+        val sources = nodes(income, maxSources) + if (exp > inc) listOf(FlowNode(FROM_SAVINGS, "From savings", exp - inc)) else emptyList()
+        val uses = nodes(expense, maxUses) + if (inc > exp) listOf(FlowNode(SAVED, "Saved", inc - exp)) else emptyList()
+        return MoneyFlow(sources, uses, inc, exp)
+    }
+
     /** Year in review for a fiscal (or any) year range. */
     fun yearSummary(range: DateRange): YearSummary {
         val months = incomeExpense(range, PeriodType.MONTH)
@@ -216,5 +246,7 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
     companion object {
         /** Key of the "Other" series in a trend. */
         const val OTHER = "\u0000other"
+        const val SAVED = "\u0000saved"
+        const val FROM_SAVINGS = "\u0000fromSavings"
     }
 }

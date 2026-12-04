@@ -209,6 +209,9 @@ interface TxnDao {
     )
     fun observeSearch(like: String, limit: Int): Flow<List<TxnWithLines>>
 
+    @Query("SELECT MIN(date) FROM txn WHERE deleted = 0 AND status = 'POSTED'")
+    fun firstDate(): Flow<Long?>
+
     @Query("SELECT COUNT(*) FROM txn WHERE deleted = 0 AND status = 'POSTED' AND (accountId = :accountId OR toAccountId = :accountId) AND date < :before")
     fun countBefore(accountId: String, before: Long): Flow<Int>
 

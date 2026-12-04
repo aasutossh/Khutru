@@ -117,6 +117,7 @@ object Routes {
         contains?.let { "contains=" + android.net.Uri.encode(it) }).joinToString("&")
     const val QUICK = "quick-entries"
     const val TAGS = "tags"
+    const val YEAR = "year-review"
     const val TAG = "tag/{id}"
     fun tag(id: String) = "tag/$id"
 
@@ -200,7 +201,7 @@ fun KhutruNav(
                 )
             }
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }
-            composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, onOpenTag = { nav.navigate(Routes.tag(it)) }) }
+            composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, onOpenTag = { nav.navigate(Routes.tag(it)) }, onOpenYear = { nav.navigate(Routes.YEAR) }) }
             composable(Routes.MORE) { MoreScreen(onNavigate = { nav.navigate(it) }, contentPadding = tabPadding) }
             composable(
                 Routes.EDIT_TXN,
@@ -259,6 +260,10 @@ fun KhutruNav(
                     onOpenEntry = { nav.navigate(Routes.editTxn(id = it)) })
             }
             composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.YEAR) {
+                app.khutru.ui.reports.YearReviewScreen(onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
+                    onOpenTag = { nav.navigate(Routes.tag(it)) })
+            }
             composable(Routes.TAGS) { app.khutru.ui.tags.TagsScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.tag(it)) }) }
             composable(Routes.TAG) { app.khutru.ui.tags.TagDetailScreen(onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }) }
             composable(Routes.QUICK) { app.khutru.ui.rules.QuickEntriesScreen(onBack = { nav.popBackStack() }, onUse = { nav.navigate(Routes.editTxn()) }) }
