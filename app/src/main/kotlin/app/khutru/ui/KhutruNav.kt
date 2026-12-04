@@ -202,6 +202,8 @@ fun KhutruNav(
                     onOpenBudgets = { nav.navigate(Routes.BUDGETS) },
                     onOpenSalary = { nav.navigate(Routes.SALARY) },
                     onOpenBudget = { nav.navigate(Routes.editBudget(it)) },
+                    onOpenFocus = { k, id -> nav.navigate(Routes.focus(k, id)) },
+                    onOpenReports = { nav.navigate(Routes.REPORTS) { launchSingleTop = true } },
                 )
             }
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }

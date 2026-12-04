@@ -1,5 +1,7 @@
 package app.khutru.ui.home
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +67,8 @@ fun HomeScreen(
     onOpenBudgets: () -> Unit = {},
     onOpenBudget: (String) -> Unit = {},
     onOpenSalary: () -> Unit = {},
+    onOpenFocus: (kind: String, id: String) -> Unit = { _, _ -> },
+    onOpenReports: () -> Unit = {},
     vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -86,7 +90,7 @@ fun HomeScreen(
             },
         )
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-            item { SummaryCard(state) }
+            item { SpendCard(vm.spend.collectAsStateWithLifecycle().value, state, onOpenFocus, onOpenReports) }
 
             salary?.let { sp -> item(key = "salary") {
                 androidx.compose.material3.Card(
@@ -200,40 +204,61 @@ fun HomeScreen(
     }
 }
 
+/**
+ * Home's headline: what was spent this month against the same days of last month, split by category or by person
+ * (tap a row for its report). Balances are in the Accounts list below.
+ */
 @Composable
-private fun SummaryCard(state: HomeState) {
+private fun SpendCard(s: SpendSummary?, state: HomeState, onOpenFocus: (String, String) -> Unit, onOpenReports: () -> Unit) {
     val d = LocalDisplay.current
+    val features = app.khutru.settings.LocalFeatures.current
+    val showPeople = features[app.khutru.settings.Feature.SPENT_BY] && (s?.byPerson?.any { it.id != null } == true)
+    var byPerson by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val onCard = MaterialTheme.colorScheme.onPrimaryContainer
     Card(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable(onClick = onOpenReports),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Available to spend", style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(d.money(state.available), style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Stat("Net worth", d.money(state.netWorth, compact = true))
-                Stat("In this month", d.money(state.monthIncome, compact = true), MoneyColors.income())
-                Stat("Out this month", d.money(state.monthExpense, compact = true), MoneyColors.expense())
-            }
-            if (state.otherCurrencies.isNotEmpty()) {
+            if (s == null) { Text("Spent this month", style = MaterialTheme.typography.labelLarge, color = onCard); return@Column }
+            Text("Spent in " + d.month(s.monthStart), style = MaterialTheme.typography.labelLarge, color = onCard)
+            Text(d.money(s.spent.rupees()), style = MaterialTheme.typography.displaySmall, color = onCard, fontWeight = FontWeight.Bold)
+            val diff = s.spent - s.lastMonthSameDays
+            if (s.lastMonthSameDays > 0) Text(
+                (if (diff <= 0) "${d.money((-diff).rupees())} less" else "${d.money(diff.rupees())} more") + " than the same days last month",
+                style = MaterialTheme.typography.bodyMedium, color = if (diff > 0) MoneyColors.expense() else onCard)
+            if (state.monthIncome > 0) Text("Came in: " + d.money(state.monthIncome.rupees()), style = MaterialTheme.typography.bodySmall, color = onCard)
+            val rows = (if (byPerson && showPeople) s.byPerson else s.byCategory).filter { it.amount > 0 }
+            if (rows.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("Not included: " + state.otherCurrencies.joinToString(" · ") { (code, minor) -> d.money(minor, d.currency(code)) },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
+                if (showPeople) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary, selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        labelColor = onCard)
+                    androidx.compose.material3.FilterChip(!byPerson, { byPerson = false }, label = { Text("By category") }, colors = chipColors)
+                    androidx.compose.material3.FilterChip(byPerson, { byPerson = true }, label = { Text("By person") }, colors = chipColors)
+                }
+                val shown = rows.take(4)
+                val rest = rows.drop(4).sumOf { it.amount }
+                val total = rows.sumOf { it.amount }.coerceAtLeast(1)
+                (shown + if (rest > 0) listOf(SpendRow(null, "Everything else", rest)) else emptyList()).forEachIndexed { i, r ->
+                    val kind = if (byPerson && showPeople) "person" else "category"
+                    val canOpen = r.id != null && r.name != "Everything else"
+                    Column(Modifier.fillMaxWidth().clickable(enabled = canOpen) { r.id?.let { onOpenFocus(kind, it) } }.padding(vertical = 4.dp)) {
+                        Row {
+                            Text(r.name, Modifier.weight(1f), color = onCard, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(d.money(r.amount.rupees()) + "  " + (r.amount * 100 / total) + "%", color = onCard, fontWeight = FontWeight.SemiBold)
+                        }
+                        val color = r.color?.let { androidx.compose.ui.graphics.Color(it) } ?: app.khutru.ui.reports.ChartPalette[i % app.khutru.ui.reports.ChartPalette.size]
+                        androidx.compose.material3.LinearProgressIndicator(progress = { r.amount.toFloat() / total }, Modifier.fillMaxWidth().padding(top = 3.dp),
+                            color = color, trackColor = onCard.copy(alpha = 0.12f), drawStopIndicator = {})
+                    }
+                }
+            } else Text("Nothing spent yet this month.", style = MaterialTheme.typography.bodyMedium, color = onCard)
         }
     }
 }
 
-@Composable
-private fun Stat(label: String, value: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onPrimaryContainer) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-        Text(value, style = MaterialTheme.typography.titleSmall, color = color, fontWeight = FontWeight.SemiBold)
-    }
-}
 
 @Composable
 private fun DueRow(title: String, subtitle: String, amount: @Composable () -> Unit, onPost: () -> Unit, onSkip: () -> Unit, onOpen: () -> Unit) {
@@ -252,3 +277,6 @@ private fun DueRow(title: String, subtitle: String, amount: @Composable () -> Un
     }
 }
 
+
+/** Whole rupees for headline figures (paisa only add noise there). */
+private fun Long.rupees(): Long = (this + 50) / 100 * 100

@@ -8,15 +8,13 @@ import android.widget.RemoteViews
 import app.khutru.KhutruApp
 import app.khutru.R
 import app.khutru.capture.CaptureNotifier
-import app.khutru.data.db.AccountKind
 import app.khutru.ui.Routes
 import app.khutru.ui.components.Display
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Home-screen widget: money available to spend (unlocked everyday accounts in the home currency, as on Home) and an
- * Add button. The amount is hidden while privacy mode or the app lock is on, since anyone can see the home screen.
+ * Home-screen widget: what was spent this month (home currency, as on Home) and an Add button. The amount is hidden while privacy mode or the app lock is on, since anyone can see the home screen.
  */
 class BalanceWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -42,11 +40,14 @@ class BalanceWidget : AppWidgetProvider() {
             val security = c.settings.security.first()
             val d = Display(display)
             val text = if (display.privacyMode || security.appLock) "Open to see" else {
-                val balances = c.accounts.balances.first().associate { it.accountId to it.balance }
-                val available = c.accounts.accounts.first()
-                    .filter { !it.archived && !it.locked && it.kind == AccountKind.NORMAL && it.currency == display.homeCurrency }
-                    .sumOf { balances[it.id] ?: it.openingBalance }
-                d.money(available, d.home)
+                // Spent this month (BS or AD month, as the app is set), like the card on Home.
+                val zone = java.time.ZoneId.systemDefault()
+                val today = java.time.LocalDate.now(zone)
+                val first = if (display.calendar == app.khutru.core.calendar.CalendarMode.BS)
+                    app.khutru.core.calendar.BsDate.fromLocalDate(today).firstDayOfMonth().toLocalDate() else today.withDayOfMonth(1)
+                val spent = c.db.txns().observeSpendByPerson(first.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1, display.homeCurrency).first().sumOf { it.amount }
+                d.money((spent + 50) / 100 * 100, d.home)
             }
             val views = RemoteViews(context.packageName, R.layout.widget_balance).apply {
                 setTextViewText(R.id.widget_amount, text)

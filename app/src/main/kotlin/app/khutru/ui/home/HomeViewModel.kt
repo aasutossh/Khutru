@@ -1,5 +1,7 @@
 package app.khutru.ui.home
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -25,6 +27,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 
 data class AccountRow(val account: AccountEntity, val balance: Long, val shared: Boolean = false)
+
+/** One row of Home's spending summary: a top-level category or a person. */
+data class SpendRow(val id: String?, val name: String, val amount: Long, val color: Int? = null)
+
+/** This month's spending for Home: the total, the same days of last month, and its split by category and by person. */
+data class SpendSummary(val monthStart: java.time.LocalDate, val spent: Long, val lastMonthSameDays: Long,
+    val byCategory: List<SpendRow>, val byPerson: List<SpendRow>)
 
 data class HomeState(
     val accounts: List<AccountRow> = emptyList(),
@@ -94,6 +103,35 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val inboxCount: StateFlow<Int> = c.capture.inbox.map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Home's headline: what was spent this month, and on what / by whom. Summed in SQL, so cheap at any size. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val spend: StateFlow<SpendSummary?> = c.settings.display.map { it.calendar to it.homeCurrency }.distinctUntilChanged()
+        .flatMapLatest { (cal, ccy) ->
+            val today = LocalDate.now(zone)
+            val first = if (cal == app.khutru.core.calendar.CalendarMode.BS)
+                app.khutru.core.calendar.BsDate.fromLocalDate(today).firstDayOfMonth().toLocalDate() else today.withDayOfMonth(1)
+            val prevFirst = if (cal == app.khutru.core.calendar.CalendarMode.BS)
+                app.khutru.core.calendar.BsDate.fromLocalDate(first.minusDays(1)).firstDayOfMonth().toLocalDate() else first.minusMonths(1)
+            fun ms(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+            val days = java.time.temporal.ChronoUnit.DAYS.between(first, today)
+            val nowFrom = ms(first); val nowTo = ms(today.plusDays(1)) - 1
+            val prevTo = minOf(ms(prevFirst.plusDays(days + 1)), nowFrom) - 1
+            val dao = c.db.txns()
+            combine(dao.observeSpendByCategory(nowFrom, nowTo, ccy), dao.observeSpendByPerson(nowFrom, nowTo, ccy),
+                dao.observeSpendByPerson(ms(prevFirst), prevTo, ccy), c.categories.categories, c.people.people) { cats, ppl, prev, allCats, people ->
+                val byId = allCats.associateBy { it.id }
+                fun top(id: String?): CategoryEntity? { var x = id?.let { byId[it] } ?: return null; var g = 0; while (x.parentId != null && g++ < 8) x = byId[x.parentId] ?: break; return x }
+                val catRows = cats.groupBy { top(it.groupId)?.id }.map { (id, v) ->
+                    val cat = id?.let { byId[it] }
+                    SpendRow(id, cat?.name ?: "Uncategorised", v.sumOf { it.amount }, cat?.color)
+                }.sortedByDescending { it.amount }
+                val names = people.associate { it.id to it.name }
+                val personRows = ppl.map { SpendRow(it.groupId, it.groupId?.let { k -> names[k] ?: "Removed person" } ?: "Not set", it.amount) }
+                    .sortedWith(compareBy({ it.id == null }, { -it.amount }))
+                SpendSummary(first, ppl.sumOf { it.amount }, prev.sumOf { it.amount }, catRows, personRows)
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val born = System.nanoTime()
     val state: StateFlow<HomeState> = combine(inputs, c.settings.display, c.sync.state) { i, display, sync -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {

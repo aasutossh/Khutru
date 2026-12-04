@@ -174,6 +174,8 @@ interface TagDao {
     fun observeEntries(tagId: String): Flow<List<TxnWithLines>>
 }
 
+data class KeyAmount(val groupId: String?, val amount: Long)
+
 data class TagSummary(val tagId: String, val name: String, val count: Int, val spent: Long, val received: Long,
     val firstDate: Long?, val lastDate: Long?)
 
@@ -215,6 +217,19 @@ interface TxnDao {
 
     @Query("SELECT COUNT(*) FROM txn WHERE deleted = 0 AND status = 'POSTED' AND (accountId = :accountId OR toAccountId = :accountId) AND date < :before")
     fun countBefore(accountId: String, before: Long): Flow<Int>
+
+    /** Spending per category line between [from] and [to] on accounts in [currency] (Home's summary). */
+    @Query("""SELECT l.categoryId AS groupId, SUM(l.amount) AS amount FROM txn t
+        JOIN txn_line l ON l.txnId = t.id AND l.deleted = 0 JOIN account a ON a.id = t.accountId
+        WHERE t.deleted = 0 AND t.status = 'POSTED' AND t.type = 'EXPENSE' AND t.date BETWEEN :from AND :to AND a.currency = :currency
+        GROUP BY l.categoryId""")
+    fun observeSpendByCategory(from: Long, to: Long, currency: String): Flow<List<KeyAmount>>
+
+    /** Spending per person ("spent by") between [from] and [to] on accounts in [currency]. */
+    @Query("""SELECT t.spentBy AS groupId, SUM(t.amount) AS amount FROM txn t JOIN account a ON a.id = t.accountId
+        WHERE t.deleted = 0 AND t.status = 'POSTED' AND t.type = 'EXPENSE' AND t.date BETWEEN :from AND :to AND a.currency = :currency
+        GROUP BY t.spentBy""")
+    fun observeSpendByPerson(from: Long, to: Long, currency: String): Flow<List<KeyAmount>>
 
     /** The newest [limit] posted entries since [from], with their lines (Home's "Recent"). */
     @Transaction
