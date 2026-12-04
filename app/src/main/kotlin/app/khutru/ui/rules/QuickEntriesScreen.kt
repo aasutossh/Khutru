@@ -1,33 +1,32 @@
 package app.khutru.ui.rules
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -40,6 +39,12 @@ import app.khutru.AppContainer
 import app.khutru.data.QuickEntry
 import app.khutru.data.db.TxnType
 import app.khutru.ui.components.EmptyState
+import app.khutru.ui.components.IconBadge
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KField
+import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,7 +59,6 @@ class QuickEntriesViewModel(private val c: AppContainer) : ViewModel() {
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { QuickEntriesViewModel(container()) } } }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesViewModel = viewModel(factory = QuickEntriesViewModel.Factory)) {
     val all by vm.all.collectAsStateWithLifecycle()
@@ -62,58 +66,60 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
     val d = LocalDisplay.current
     var renaming by remember { mutableStateOf<QuickEntry?>(null) }
     var deleting by remember { mutableStateOf<QuickEntry?>(null) }
-    Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Quick entries") })
-    }) { inner ->
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    KPage(title = "Quick entries", onBack = onBack, subtitle = "One-tap chips at the top of a new entry.") {
         if (all.isEmpty()) {
-            EmptyState(Icons.Filled.Bolt, "No quick entries yet",
-                "On a new entry, fill in something you add often (tea, bus fare, milk) and tap the bookmark icon at the top. " +
-                    "It then shows as a one-tap chip on every new entry.", Modifier.padding(inner)) {
-                TextButton(onClick = onUse) { Text("Add an entry") }
+            item(key = "empty") {
+                KCard {
+                    EmptyState(Icons.Filled.Bolt, "No quick entries yet",
+                        "Fill in something you add often, like tea or bus fare, then tap the bookmark icon at the top of the entry.") {
+                        Button(onClick = onUse, Modifier.heightIn(min = 48.dp)) { Text("Add an entry") }
+                    }
+                }
             }
-            return@Scaffold
+            return@KPage
         }
-        LazyColumn(Modifier.fillMaxSize().padding(inner)) {
-            item {
-                Text("Shown as chips at the top of a new entry. Tap one, check, Save.", Modifier.padding(16.dp, 4.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(all, key = { it.id }) { q ->
-                val t = q.template
-                val account = accounts.firstOrNull { it.id == t.accountId }
-                ListItem(
-                    leadingContent = { Icon(Icons.Filled.Bolt, null) },
-                    headlineContent = { Text(q.name) },
-                    supportingContent = {
-                        Text(listOfNotNull(
-                            when (t.type) { TxnType.INCOME -> "Income"; TxnType.TRANSFER -> "Transfer"; else -> "Expense" },
-                            if (t.amount > 0) d.money(t.amount, d.currency(account?.currency ?: "NPR")) else "amount each time",
-                            account?.name ?: "missing account",
-                        ).joinToString(" · "))
-                    },
-                    trailingContent = {
-                        Column(verticalArrangement = Arrangement.Center) {
-                            androidx.compose.foundation.layout.Row {
-                                IconButton(onClick = { renaming = q }) { Icon(Icons.Filled.Edit, "Rename") }
-                                IconButton(onClick = { deleting = q }) { Icon(Icons.Filled.Delete, "Delete") }
+        item(key = "list") {
+            KCard {
+                KCardTitle("Saved", "Tap one on a new entry, check it, Save.")
+                all.forEachIndexed { i, q ->
+                    if (i > 0) KDivider()
+                    val t = q.template
+                    val account = accounts.firstOrNull { it.id == t.accountId }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { menuFor = q.id }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(Icons.Filled.Bolt, MaterialTheme.colorScheme.primary, size = 36.dp)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(q.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(
+                                when (t.type) { TxnType.INCOME -> "Income"; TxnType.TRANSFER -> "Transfer"; else -> "Expense" },
+                                if (t.amount > 0) d.money(t.amount, d.currency(account?.currency ?: "NPR")) else "amount each time",
+                                account?.name ?: "missing account",
+                            ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Box {
+                            IconButton(onClick = { menuFor = q.id }) { Icon(Icons.Filled.MoreVert, "Actions for ${q.name}") }
+                            DropdownMenu(expanded = menuFor == q.id, onDismissRequest = { menuFor = null }) {
+                                DropdownMenuItem(text = { Text("Rename") }, onClick = { renaming = q; menuFor = null })
+                                DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { deleting = q; menuFor = null })
                             }
                         }
-                    },
-                )
+                    }
+                }
             }
         }
     }
     renaming?.let { q ->
         var name by remember(q.id) { mutableStateOf(q.name) }
         AlertDialog(onDismissRequest = { renaming = null }, title = { Text("Rename") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+            text = { KField(name, { name = it }, "Name") },
             confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.rename(q.id, name); renaming = null }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
     }
     deleting?.let { q ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete \"${q.name}\"?") },
             text = { Text("Entries made with it stay.") },
-            confirmButton = { TextButton(onClick = { vm.delete(q.id); deleting = null }) { Text("Delete") } },
+            confirmButton = { TextButton(onClick = { vm.delete(q.id); deleting = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
     }
 }
