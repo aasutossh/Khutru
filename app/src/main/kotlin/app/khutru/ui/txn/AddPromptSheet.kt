@@ -219,7 +219,7 @@ internal fun AddPromptSheet(
                     NextButton()
                 }
                 AddStep.SPENT_BY -> {
-                    if (people.isEmpty()) Text("Add family members in More → People to choose who spent it.",
+                    if (people.isEmpty()) Text("Add people first: More → People.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         people.forEach { p ->

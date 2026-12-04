@@ -183,14 +183,14 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
         item(key = "hero") { Hero(y) }
         if (y.flow.total > 0) item(key = "flow") {
             KCard {
-                KCardTitle("Where the money went", "Left: money in by category · Right: where it went, with each one's share")
+                KCardTitle("Where the money went", "Left: money in · right: spending")
                 MoneyFlowChart(y.flow, y.colors)
                 if (y.flow.fromSavings > 0) ChartCaption("Spending was more than income, so the gap came from savings.")
             }
         }
         if (y.months.any { it.income != 0L || it.expense != 0L }) item(key = "months") {
             KCard {
-                KCardTitle("Month by month", "Money in and spending each month of the year")
+                KCardTitle("Month by month")
                 IncomeExpenseBars(y.months, y.months.map { d.month(it.period.start).take(3) })
                 y.months.filter { it.income != 0L || it.expense != 0L }.let { active ->
                     active.maxByOrNull { it.net }?.let { Text("Best: ${d.month(it.period.start)} · saved ${d.money(it.net)}", style = MaterialTheme.typography.bodyMedium) }
@@ -202,7 +202,7 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
             val total = y.totals.expense.coerceAtLeast(1)
             val up = MoneyColors.expense()
             KCard {
-                KCardTitle("Spending by category", "Share of the year's spending, and the change against the same part of FY ${y.fy.previous().label}")
+                KCardTitle("Spending by category", "Change vs the same part of FY ${y.fy.previous().label}")
                 ShareList(y.changes.mapIndexed { i, ch ->
                     ShareRow(ch.name, ch.now, ch.now.toDouble() / total, chartColor(i), note = changeText(ch.now, ch.before, d.money(kotlin.math.abs(ch.now - ch.before))),
                         noteColor = up.takeIf { ch.now > ch.before && ch.before != 0L },
@@ -229,19 +229,19 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
                     if (divider()) KDivider()
                     val spent = tags.filter { it.spent > 0 }
                     val total = spent.sumOf { it.spent }.coerceAtLeast(1)
-                    KCardTitle("Trips and events", "Tagged spending, as a share of all tagged spending")
+                    KCardTitle("Trips and events", "Share of tagged spending")
                     ShareList(spent.mapIndexed { i, t -> ShareRow("#" + t.name, t.spent, t.spent.toDouble() / total, chartColor(i), onClick = { onOpenTag(t.tagId) }) }, maxRows = 5)
                 }
                 if (hasCharges) {
                     if (divider()) KDivider()
                     val total = y.charges.sumOf { it.amount }
-                    KCardTitle("Bank charges", "Fees banks and wallets took this year")
+                    KCardTitle("Bank charges")
                     ShareList(y.charges.mapIndexed { i, c -> ShareRow(c.name, c.amount, c.amount.toDouble() / total.coerceAtLeast(1), chartColor(i)) })
                     Row { Text("Total", Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(d.money(total), fontWeight = FontWeight.SemiBold) }
                 }
                 if (y.largest.isNotEmpty()) {
                     if (divider()) KDivider()
-                    KCardTitle("Largest expenses", "The biggest single payments · tap one to open it")
+                    KCardTitle("Largest expenses")
                     y.largest.forEach { e ->
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onOpenTxn(e.id) }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -263,7 +263,7 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
 private fun Hero(y: YearReview) {
     val d = LocalDisplay.current
     KCard {
-        KCardTitle("FY ${y.fy.label}" + if (y.running) " so far" else "", "What came in, what went out, and what was kept")
+        KCardTitle("FY ${y.fy.label}" + if (y.running) " so far" else "")
         Row {
             Stat("Earned", d.money(y.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f))
             Stat("Spent", d.money(y.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
@@ -284,7 +284,7 @@ private fun Hero(y: YearReview) {
 private fun WorthCard(y: YearReview) {
     val d = LocalDisplay.current
     KCard {
-        KCardTitle("Net worth", "What you own minus what you owe, at the start of the year and now")
+        KCardTitle("Net worth")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Start of year", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

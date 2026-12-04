@@ -155,14 +155,13 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
                 Text(d.money(r.total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 ChartCaption("${d.percent(r.share)} of all spending · about ${d.money(r.averageMonth / 100 * 100)} a month")
                 KDivider()
-                KNavRow("All entries", "Every expense behind this total", onClick = { entries(r.title, r.range) })
+                KNavRow("All entries", onClick = { entries(r.title, r.range) })
             }
         }
         item(key = "months") {
             KCard {
-                KCardTitle("Month by month", "Spending each month, oldest first")
-                IncomeExpenseBars(r.months, r.months.map { d.month(it.period.start).take(3) },
-                    caption = if (r.months.any { it.income != 0L }) null else "Numbers above the bars are each month's spending")
+                KCardTitle("Month by month")
+                IncomeExpenseBars(r.months, r.months.map { d.month(it.period.start).take(3) })
                 r.months.maxByOrNull { it.expense }?.takeIf { it.expense > 0 }?.let {
                     Text("Highest: ${d.month(it.period.start)} · ${d.money(it.expense)}", style = MaterialTheme.typography.bodyMedium)
                 }
@@ -175,8 +174,7 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
         }
         if (r.parts.isNotEmpty()) item(key = "parts") {
             KCard {
-                KCardTitle(if (r.kind == "person") "On what" else "Made up of",
-                    if (r.kind == "person") "Their spending by category · tap one for its report" else "Its parts, as a share of its spending")
+                KCardTitle(if (r.kind == "person") "On what" else "Made up of")
                 ShareList(r.parts.mapIndexed { i, p ->
                     val id = p.categoryId
                     ShareRow(p.name, p.amount, p.share, chartColor(i),
@@ -187,13 +185,13 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
         if (r.people.size > 1) item(key = "people") {
             val total = r.people.sumOf { it.second }.coerceAtLeast(1)
             KCard {
-                KCardTitle("Everyone's share", "Each person's part of all spending")
+                KCardTitle("Everyone's share")
                 ShareList(r.people.mapIndexed { i, (name, amount) -> ShareRow(name, amount, amount.toDouble() / total, chartColor(i)) })
             }
         }
         if (r.titles.isNotEmpty()) item(key = "titles") {
             KCard {
-                KCardTitle("Most spent on", "The titles with the most spending, and how many times")
+                KCardTitle("Most spent on")
                 r.titles.forEachIndexed { i, t ->
                     if (i > 0) KDivider()
                     Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {

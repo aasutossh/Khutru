@@ -112,7 +112,7 @@ fun LoansScreen(onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit,
         if (loans.isEmpty()) item(key = "empty") {
             KCard {
                 EmptyState(Icons.Filled.Handshake, "No loans yet",
-                    "Track a bank loan and its EMIs, money you borrowed from a friend, or money you lent. Interest is optional.") {
+                    "Bank loans with EMIs, or money borrowed from or lent to friends.") {
                     Button(onClick = onNew) { Text("Add a loan") }
                 }
             }
@@ -334,7 +334,7 @@ fun EditLoanScreen(onDone: () -> Unit, vm: EditLoanViewModel = viewModel(factory
                         vm.previewEmi()?.let { Text("EMI: " + d.money(it, d.currency(f.currency)), style = MaterialTheme.typography.titleMedium) }
                     }
                     "EMI" -> KField(f.emi, { v -> vm.update { it.copy(emi = v) } }, "EMI per month", number = true)
-                    else -> Text("Record repayments whenever they happen, e.g. a friend paying back in parts.",
+                    else -> Text("Repayments whenever they happen",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (f.planBy != "NONE") KNavRow("First EMI on", value = d.date(f.firstDue)) { pick = "due" }
@@ -425,7 +425,7 @@ private fun NewLoanPrompt(f: LoanForm, step: Int, accounts: List<AccountEntity>,
                 KChoiceChips(listOf("NONE" to "Whenever", "TENURE" to "EMI by months", "EMI" to "Fixed EMI amount"), f.planBy, { k ->
                     vm.update { if (k == "NONE") it.copy(planBy = k, interest = InterestType.NONE, rate = "") else it.copy(planBy = k) }
                 })
-                if (f.planBy == "NONE") Text("Record repayments whenever they happen, e.g. a friend paying back in parts.",
+                if (f.planBy == "NONE") Text("Repayments whenever they happen",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else {
                     KField(f.rate, { v ->

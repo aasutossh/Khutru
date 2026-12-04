@@ -8,18 +8,18 @@ import app.khutru.settings.Features
  * disappears with it. [defaultOn] is the layout a new user starts with.
  */
 enum class HomeWidget(val title: String, val description: String, val feature: Feature?, val defaultOn: Boolean) {
-    REVIEW("Bank SMS to review", "New bank messages waiting for one tap", Feature.SMS, true),
-    PAYDAY("Payday", "Salary received? Next payday and take-home", Feature.SALARY, true),
-    FLOW("Spent & came in", "This month in two numbers, against last month", null, true),
-    CATEGORIES("Where it went", "Chart of spending by category, with %", null, true),
-    ACCOUNTS("Accounts", "Balances you can swipe through", null, true),
-    BUDGETS("Budgets", "How much of each limit is used", Feature.BUDGETS, true),
+    REVIEW("Bank SMS to review", "Bank messages waiting", Feature.SMS, true),
+    PAYDAY("Payday", "Next payday and take-home", Feature.SALARY, true),
+    FLOW("Spent & came in", "This month against last month", null, true),
+    CATEGORIES("Where it went", "Spending by category", null, true),
+    ACCOUNTS("Accounts", "Balances", null, true),
+    BUDGETS("Budgets", "Each limit and what's left", Feature.BUDGETS, true),
     UPCOMING("Coming up", "Bills, EMIs and subscriptions due", Feature.RECURRING, true),
-    PEOPLE("Who spent", "This month's spending split by person", Feature.SPENT_BY, true),
-    RECENT("Recent entries", "Your latest entries, with times", null, true),
-    TAG("Active tag", "Running total for the trip or event tagged now", Feature.TAGS, false),
+    PEOPLE("Who spent", "Spending by person", Feature.SPENT_BY, true),
+    RECENT("Recent entries", "Latest entries", null, true),
+    TAG("Active tag", "Total for the current trip or event", Feature.TAGS, false),
     TREND("6-month trend", "Came in and spent, month by month", null, false),
-    HEATMAP("Daily spending", "This month as a calendar: darker = spent more", null, false),
+    HEATMAP("Daily spending", "This month as a calendar", null, false),
     NET_WORTH("Net worth", "What you have minus what you owe", null, false),
 }
 

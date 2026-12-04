@@ -419,7 +419,7 @@ private fun LazyListScope.overviewTab(s: ReportsState, act: ReportActions) {
         val d = LocalDisplay.current
         val byWeek = s.bucket == PeriodType.WEEK || s.bucket == PeriodType.DAY
         KCard {
-            KCardTitle("Money in and out", if (byWeek) "Each week of this period" else "Each month of this period")
+            KCardTitle("Money in and out", if (byWeek) "By week" else "By month")
             IncomeExpenseBars(s.flow, s.flow.map { b -> if (byWeek) d.shortDate(b.period.start) else d.month(b.period.start).take(3) })
             s.year?.takeIf { it.averageMonthlyExpense > 0 }?.let { y ->
                 KDivider()
@@ -434,7 +434,7 @@ private fun LazyListScope.overviewTab(s: ReportsState, act: ReportActions) {
     if (s.largest.isNotEmpty()) item(key = "largest") {
         val d = LocalDisplay.current
         KCard {
-            KCardTitle("Largest expenses", "The biggest single payments · tap one to open it")
+            KCardTitle("Largest expenses")
             s.largest.forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { act.onOpenTxn(e.id) } }
         }
     }
@@ -458,13 +458,13 @@ private fun LazyListScope.overviewTab(s: ReportsState, act: ReportActions) {
                     }
                 }
                 if (q.skippedOtherCurrency > 0) Text("${q.skippedOtherCurrency} entries in other currencies are not included")
-                ChartCaption("Tap an entry to fix it. Export \"Data check\" for the full list.")
+                ChartCaption("Export \"Data check\" for the full list.")
             }
         }
     }
     item(key = "year") {
         KCard {
-            KNavRow("Year in review", "Fiscal year: earned, spent, saved, and where it went", onClick = act.onOpenYear)
+            KNavRow("Year in review", "This fiscal year", onClick = act.onOpenYear)
         }
     }
 }
@@ -475,7 +475,7 @@ private fun LazyListScope.categoriesTab(s: ReportsState, act: ReportActions, tag
     if (s.movers.isNotEmpty() && s.drillParent == null) item(key = "movers") {
         val d = LocalDisplay.current
         KCard {
-            KCardTitle("Biggest changes", s.toDateDays?.let { "First $it days, against the same days of the previous period" } ?: "Against the previous period")
+            KCardTitle("Biggest changes", s.toDateDays?.let { "First $it days vs the previous period" } ?: "Vs the previous period")
             s.movers.forEach { m ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = m.categoryId != null) { m.categoryId?.let { act.onOpenFocus("category", it) } }
                     .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -512,13 +512,13 @@ private fun LazyListScope.categoriesTab(s: ReportsState, act: ReportActions, tag
 private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeople: Boolean) {
     if (s.personFilter != null) item(key = "filter-note") {
         KCard {
-            ChartCaption("Showing expenses spent by " + (s.personNames[s.personFilter] ?: "nobody set") + ". Choose Everyone for net worth and each person's share.")
+            ChartCaption("Only expenses spent by " + (s.personNames[s.personFilter] ?: "nobody set") + ". Net worth shows for Everyone.")
         }
     }
     if (showPeople && s.byPerson.isNotEmpty()) item(key = "people") {
         val total = s.byPerson.sumOf { it.amount }.coerceAtLeast(1)
         KCard {
-            KCardTitle("Spent by", "Each person's share of the spending · tap one for their report")
+            KCardTitle("Spent by")
             ShareList(s.byPerson.mapIndexed { i, p ->
                 ShareRow(p.personId?.let { s.personNames[it] ?: "Removed person" } ?: "Not set", p.amount, p.amount.toDouble() / total, chartColor(i),
                     onClick = p.personId?.let { id -> { act.onOpenFocus("person", id) } }
@@ -530,7 +530,7 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
         val d = LocalDisplay.current
         val total = s.byAccount.sumOf { it.amount }
         KCard {
-            KCardTitle("Paid from", "Which accounts the spending came out of")
+            KCardTitle("Paid from")
             LabeledDonut(s.byAccount.mapIndexed { i, a -> DonutSlice(a.name, a.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true))
             ShareList(s.byAccount.mapIndexed { i, a ->
                 ShareRow(a.name, a.amount, a.share, chartColor(i), onClick = {
@@ -542,9 +542,9 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
     if (s.personFilter == null) item(key = "worth") {
         val d = LocalDisplay.current
         KCard {
-            KCardTitle("Net worth", "What you own minus what you owe, month by month")
+            KCardTitle("Net worth")
             val last = s.worth.lastOrNull()
-            if (last == null) ChartCaption("Add an account with a balance to see your net worth here.")
+            if (last == null) ChartCaption("No account balances yet.")
             else {
                 // With loans, the big figure leaves them out and the figure after loans shows under it.
                 val loans = s.worth.any { it.loans > 0 }
@@ -554,7 +554,7 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
                 ChartCaption("Assets ${d.money(last.assets, compact = true)} · Owed ${d.money(last.liabilities, compact = true)}" +
                     (if (loans) " (loans ${d.money(last.loans, compact = true)})" else "") + " · Locked ${d.money(last.locked, compact = true)}")
                 WorthLine(s.worth, loans)
-                ChartCaption(if (loans) "Solid line: without loans · dashed: also without locked savings" else "Solid line: net worth · dashed: without locked savings")
+                ChartCaption(if (loans) "Solid: without loans · dashed: also without locked savings" else "Dashed: without locked savings")
             }
         }
     }
@@ -567,7 +567,7 @@ private fun LazyListScope.patternsTab(s: ReportsState, range: DateRange) {
         val top = s.byWeekday.maxByOrNull { it.average }
         fun name(w: app.khutru.core.report.WeekdaySpend, style: java.time.format.TextStyle) = w.day.getDisplayName(style, java.util.Locale.ENGLISH)
         KCard {
-            KCardTitle("By day of the week", "Average spending on each day, Sunday first")
+            KCardTitle("By day of the week", "Average per day")
             ValueBars(s.byWeekday.map { it.average }, s.byWeekday.map { name(it, java.time.format.TextStyle.SHORT).take(2) }, MoneyColors.expense(),
                 description = "Bar chart of average spending: " + s.byWeekday.joinToString(", ") { name(it, java.time.format.TextStyle.FULL) + " " + barLabel(d, it.average) },
                 highlight = top?.let { s.byWeekday.indexOf(it) })
@@ -579,12 +579,12 @@ private fun LazyListScope.patternsTab(s: ReportsState, range: DateRange) {
     }
     if (range.days <= 400) item(key = "daily") {
         KCard {
-            KCardTitle("Daily spending", "Each square is a day; the darker it is, the more was spent")
+            KCardTitle("Daily spending")
             SpendHeatmap(range.start, range.endInclusive, s.daily)
         }
     }
     if (s.byWeekday.none { it.total > 0 } && range.days > 400) item(key = "patterns-empty") {
-        KCard { ChartCaption("Choose a period of two weeks to about a year to see your spending patterns.") }
+        KCard { ChartCaption("Patterns need a period of a year or less.") }
     }
 }
 
@@ -592,7 +592,7 @@ private fun LazyListScope.patternsTab(s: ReportsState, range: DateRange) {
 private fun SummaryCard(s: ReportsState, act: ReportActions) {
     val d = LocalDisplay.current
     KCard {
-        KCardTitle("Summary", "Money in, money out, and what was left")
+        KCardTitle("Summary")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // Income and Spent open the entries behind them.
             fun open(title: String, type: TxnType) = { s.range?.let { r -> act.onOpenEntries(entriesRoute(title, r, type, person = s.personFilter)) }; Unit }
@@ -635,11 +635,10 @@ private fun CategoryCard(s: ReportsState, act: ReportActions) {
     KCard {
         KCardTitle(
             if (drilled) "Spending: ${s.drillName}" else "Spending by category",
-            if (drilled) "What ${s.drillName} was made of" else "Where the money went · tap a category to see its parts or entries",
             action = if (drilled) ({ TextButton(onClick = act.onDrillUp) { Text("All categories") } }) else null,
         )
         if (s.expenseSlices.isEmpty()) {
-            ChartCaption("No expenses in this period. Expenses you add will show here, grouped by category.")
+            ChartCaption("No expenses in this period.")
             return@KCard
         }
         val total = s.expenseSlices.sumOf { it.amount }
@@ -647,7 +646,7 @@ private fun CategoryCard(s: ReportsState, act: ReportActions) {
         fun entries(title: String, cat: String, exact: Boolean = false) {
             if (range != null) act.onOpenEntries(entriesRoute(title, range, TxnType.EXPENSE, category = cat, person = s.personFilter, exact = exact))
         }
-        s.drillParent?.let { id -> KNavRow("All entries in ${s.drillName}", "Every expense behind this total", onClick = { entries(s.drillName ?: "Entries", id) }) }
+        s.drillParent?.let { id -> KNavRow("All entries in ${s.drillName}", onClick = { entries(s.drillName ?: "Entries", id) }) }
         LabeledDonut(s.expenseSlices.mapIndexed { i, sl -> DonutSlice(sl.name, sl.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true))
         ShareList(s.expenseSlices.mapIndexed { i, sl ->
             ShareRow(sl.name, sl.amount, sl.share, chartColor(i),
@@ -661,7 +660,7 @@ private fun CategoryCard(s: ReportsState, act: ReportActions) {
                     }
                 })
         })
-        s.drillParent?.let { id -> KNavRow("12-month report", "How ${s.drillName} changed month by month", onClick = { act.onOpenFocus("category", id) }) }
+        s.drillParent?.let { id -> KNavRow("12-month report", onClick = { act.onOpenFocus("category", id) }) }
     }
 }
 
@@ -672,7 +671,7 @@ private fun TrendSection(t: app.khutru.core.report.Trend) {
     val max = t.series.maxOf { it.values.maxOrNull() ?: 0 }.coerceAtLeast(1)
     val months = t.periods.map { d.month(it.start).take(3) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        KCardTitle("Category trend", d.month(t.periods.first().start) + " – " + d.month(t.periods.last().start) + " · one bar per month, oldest first")
+        KCardTitle("Category trend", d.month(t.periods.first().start) + " – " + d.month(t.periods.last().start))
         t.series.forEach { s ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -694,7 +693,7 @@ private fun TrendSection(t: app.khutru.core.report.Trend) {
 private fun TopTitlesSection(s: ReportsState) {
     val total = s.totals.expense.coerceAtLeast(1)
     Column {
-        KCardTitle("Top titles", "What you paid for most, as a share of all spending")
+        KCardTitle("Top titles", "Share of all spending")
         ShareList(s.payees.mapIndexed { i, p -> ShareRow(p.name, p.amount, p.amount.toDouble() / total, chartColor(i), note = "${p.count}×") }, maxRows = 5)
     }
 }
@@ -703,7 +702,7 @@ private fun TopTitlesSection(s: ReportsState) {
 private fun TagsSection(tags: List<TagSummary>, act: ReportActions) {
     val total = tags.sumOf { it.spent }.coerceAtLeast(1)
     Column {
-        KCardTitle("Tags", "Trips and events, as a share of all tagged spending")
+        KCardTitle("Tags", "Share of tagged spending")
         ShareList(tags.mapIndexed { i, t ->
             ShareRow("#" + t.name, t.spent, t.spent.toDouble() / total, chartColor(i),
                 note = "${t.count} ${if (t.count == 1) "entry" else "entries"}", onClick = { act.onOpenTag(t.tagId) })
@@ -715,7 +714,7 @@ private fun TagsSection(tags: List<TagSummary>, act: ReportActions) {
 private fun ChargesSection(s: ReportsState) {
     val d = LocalDisplay.current
     Column {
-        KCardTitle("Bank charges", "Fees banks and wallets took in this period")
+        KCardTitle("Bank charges", "This period")
         if (s.charges.isEmpty()) ChartCaption("None in this range.")
         else {
             val total = s.charges.sumOf { it.amount }

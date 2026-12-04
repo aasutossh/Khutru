@@ -88,7 +88,6 @@ fun TagsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, vm: TagsViewModel =
     KPage(
         title = "Tags",
         onBack = onBack,
-        subtitle = "Group entries for a trip, a wedding or a project.",
         floatingActionButton = {
             if (!tags.isNullOrEmpty()) ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New tag") })
         },
@@ -98,7 +97,7 @@ fun TagsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, vm: TagsViewModel =
             item(key = "empty") {
                 KCard {
                     EmptyState(Icons.Filled.Tag, "No tags yet",
-                        "A tag shows what a trip or event cost across all categories. Add one here or on any entry.") {
+                        "See what a trip, a wedding or a project cost across categories.") {
                         Button(onClick = { creating = true }, Modifier.heightIn(min = 48.dp)) { Text("New tag") }
                     }
                 }

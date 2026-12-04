@@ -74,7 +74,7 @@ fun AddStepsScreen(onBack: () -> Unit) {
     }
 
     KPage(title = "Quick add steps", onBack = onBack, listState = listState,
-        subtitle = "Add entries faster: a new entry asks one thing at a time. Close the steps at any time to see the whole form.") {
+        subtitle = "A new entry asks one thing at a time") {
         item(key = "switches") {
             KCard {
                 KToggleRow("Ask step by step", cfg.enabled, { set(cfg.copy(enabled = it)) },
@@ -91,7 +91,7 @@ fun AddStepsScreen(onBack: () -> Unit) {
         if (!cfg.enabled) return@KPage
         item(key = "on-label") { KSectionLabel("Steps, in order") }
         if (cfg.steps.isEmpty()) item(key = "none") {
-            Text("No steps: + opens the whole form. Add a step below.", Modifier.padding(horizontal = 24.dp),
+            Text("No steps: + opens the whole form.", Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(cfg.steps, key = { "on-" + it.name }) { step ->

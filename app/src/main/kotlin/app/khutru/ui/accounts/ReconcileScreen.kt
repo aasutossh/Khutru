@@ -145,8 +145,7 @@ fun ReconcileScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenInbox
         item(key = "compare") {
             KCard {
                 KCardTitle("Balance on " + d.date(s.asOf), action = { TextButton(onClick = { pickDate = true }) { Text("Change day") } })
-                KField(text, { vm.bankText.value = it }, "What the bank shows", number = true,
-                    hint = "From your bank app, a statement or the latest SMS")
+                KField(text, { vm.bankText.value = it }, "What the bank shows", number = true)
                 Row { Text("Khutru shows", Modifier.weight(1f)); Text(d.money(s.appBalance, ccy), fontWeight = FontWeight.SemiBold) }
                 if (diff != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(if (diff == 0L) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline, null,
@@ -162,13 +161,13 @@ fun ReconcileScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenInbox
         }
         if (s.waitingSms > 0) item(key = "sms-waiting") {
             KCard {
-                KNavRow("${s.waitingSms} SMS not added yet", subtitle = "For this account. Add them first, then check again.", onClick = onOpenInbox)
+                KNavRow("${s.waitingSms} SMS not added yet", subtitle = "Add them before checking", onClick = onOpenInbox)
             }
         }
         item(key = "sms") {
             KCard {
                 if (s.checks.isEmpty()) {
-                    KCardTitle("Bank SMS", "No bank SMS with a balance for this account yet. Messages like \"…Avl Bal NPR 12,345…\" let Khutru check day by day.")
+                    KCardTitle("Bank SMS", "No bank SMS with a balance for this account yet.")
                     return@KCard
                 }
                 val oldest = s.checks.last()
@@ -209,7 +208,7 @@ fun ReconcileScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenInbox
         }
         if (s.toReview.isNotEmpty()) item(key = "review") {
             KCard {
-                KCardTitle("Entries since the last check", "${s.toReview.size} entries · tap one to open it")
+                KCardTitle("Entries since the last check", "${s.toReview.size} entries")
                 s.toReview.take(if (allEntries) s.toReview.size else 6).forEach { t ->
                     val out = t.accountId == a.id && t.type != app.khutru.data.db.TxnType.INCOME && !(t.type == app.khutru.data.db.TxnType.ADJUSTMENT && t.amount > 0)
                     val amt = if (t.toAccountId == a.id) (t.toAmount ?: t.amount) else kotlin.math.abs(t.amount)

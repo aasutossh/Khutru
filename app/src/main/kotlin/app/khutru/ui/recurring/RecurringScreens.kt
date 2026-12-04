@@ -153,7 +153,6 @@ fun RecurringListScreen(
     val (subs, others) = rules.partition { it.first.template.subscription }
     KPage(
         title = "Bills & subscriptions",
-        subtitle = if (rules.isEmpty()) null else "Nothing is paid automatically: you confirm each payment",
         onBack = onBack,
         floatingActionButton = {
             if (rules.isNotEmpty()) ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) },
@@ -163,7 +162,7 @@ fun RecurringListScreen(
         if (rules.isEmpty()) item(key = "empty") {
             KCard {
                 EmptyState(Icons.Filled.EventRepeat, "No bills yet",
-                    "Rent, EMI, internet, school fees, Netflix… Khutru shows each one as Due on Home when it's time. Nothing is paid until you tap Pay.") {
+                    "Rent, EMI, school fees, Netflix… Each shows on Home when due. Nothing is paid until you tap Pay.") {
                     Button(onClick = { onEdit(null) }) { Text("Add a bill") }
                 }
             }
@@ -205,7 +204,7 @@ private fun RuleRow(v: RecurringView, ccyCode: String, st: RuleStatus?, onEdit: 
             Text(v.rule.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             Text(describe(v.rule, d) + (v.next?.let { " · next " + d.shortDate(it) } ?: if (!v.rule.active) " · paused" else " · ended"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if ((st?.missing ?: 0) > 0) Text("${st!!.missing} missing payment${if (st.missing == 1) "" else "s"}: open to link or add",
+            if ((st?.missing ?: 0) > 0) Text("${st!!.missing} missing payment${if (st.missing == 1) "" else "s"}",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
         }
         Column(horizontalAlignment = Alignment.End) {
@@ -434,7 +433,7 @@ fun EditRecurringScreen(
                     CategoryField(category, catById) { pickCategory = true }
                 }
                 if (f.type == TxnType.EXPENSE) KToggleRow("Subscription", f.subscription, { v -> vm.update { it.copy(subscription = v) } },
-                    subtitle = "Netflix, Spotify, iCloud…: shows a monthly and yearly total")
+                    subtitle = "Netflix, Spotify, iCloud…")
                 KField(f.interval, { v -> vm.update { it.copy(interval = v.filter(Char::isDigit).take(3)) } }, "Repeat every ($unit)",
                     hint = "1 = every ${unit.removeSuffix("s")}; 3 = every 3 $unit", number = true)
                 if (calendarBased) {
@@ -553,6 +552,4 @@ private fun PaymentsSection(
         }
     }
     if (payments.size > 8) TextButton(onClick = { setShowAll(!showAll) }) { Text(if (showAll) "Show fewer" else "Show all ${payments.size}") }
-    Text("To link any older entry, open it and set Recurring payment.", style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

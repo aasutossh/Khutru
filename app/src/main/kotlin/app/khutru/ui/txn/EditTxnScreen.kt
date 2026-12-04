@@ -299,8 +299,6 @@ fun EditTxnScreen(
                         AssistChip(onClick = { onSalary("bonus") }, label = { Text("Bonus") },
                             leadingIcon = { Icon(Icons.Filled.Redeem, null, Modifier.size(18.dp)) })
                     }
-                    Text("Records it with SSF, CIT and tax taken out; you can change each number.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (loanMode != null) {
                     val modes = listOf(LoanMode.BORROW to "Borrow", LoanMode.LEND to "Lend", LoanMode.REPAY to "Pay / receive back")
@@ -490,7 +488,7 @@ fun EditTxnScreen(
             }
         }
         if (loanMode == LoanMode.BORROW || loanMode == LoanMode.LEND) Column {
-            Text("Interest, EMI and tenure can be added later: More → Loans → this loan → Edit.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            Text("Interest and EMIs can be added later in Loans.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         s.error?.let { e -> Text(e, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error) }
@@ -763,7 +761,7 @@ private fun HistorySheet(
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("History", style = MaterialTheme.typography.titleLarge)
-            if (raw.isEmpty()) Text("No changes recorded for this entry yet. Entries imported or added before history was kept start here.",
+            if (raw.isEmpty()) Text("No changes recorded yet.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             raw.forEach { a ->
                 val after = app.khutru.data.EntryHistory.decode(a.after) ?: return@forEach
@@ -794,7 +792,7 @@ private fun RecurringPicker(vm: EditTxnViewModel, rules: List<app.khutru.data.db
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 val r = rule
                 if (r == null) {
-                    Text("Mark this entry as one payment of a recurring rule, e.g. this month's rent paid early or last year's fee.",
+                    Text("Count this entry as a payment of:",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     rules.forEach { x -> TextButton(onClick = { rule = x }, modifier = Modifier.fillMaxWidth()) { Text(x.name, Modifier.fillMaxWidth()) } }
                     if (s.recurringId != null) TextButton(onClick = { vm.setRecurring(null, null); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
@@ -1072,7 +1070,7 @@ private fun TagPickerSheet(
                 }
             }
             when {
-                all.isEmpty() && query.isEmpty() -> Text("Tags group entries across categories: a trip, a wedding, a project. Type a name to make one.",
+                all.isEmpty() && query.isEmpty() -> Text("Type a name to make a tag.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 matches.isEmpty() && query.isNotEmpty() -> Text("No tag named like that yet.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -259,15 +259,11 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
             }
         }
         if (s.people.isNotEmpty()) item(key = "people") {
-            Column {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(s.personFilter == null, { vm.setPersonFilter(null) }, label = { Text("Everyone") })
-                    s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.setPersonFilter(p.id) }, label = { Text(p.name) }) }
-                    FilterChip(s.personFilter == NOT_SET, { vm.setPersonFilter(NOT_SET) }, label = { Text("Not set") })
-                }
-                if (!selecting && s.days.isNotEmpty()) Text("Long-press entries to set who spent them in bulk.",
-                    Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(s.personFilter == null, { vm.setPersonFilter(null) }, label = { Text("Everyone") })
+                s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.setPersonFilter(p.id) }, label = { Text(p.name) }) }
+                FilterChip(s.personFilter == NOT_SET, { vm.setPersonFilter(NOT_SET) }, label = { Text("Not set") })
             }
         }
         bulkMessage?.let { msg ->
@@ -278,7 +274,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
         }
         if (s.days.isEmpty()) item(key = "empty") {
             EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing here",
-                if (searching) "No entry matches \"${s.query}\"." else "Your entries for these dates will show here. Tap + to add one.")
+                if (searching) "No entry matches \"${s.query}\"." else "Tap + to add one.")
         }
         s.days.forEach { (day, list) ->
             item(key = "h-$day") {

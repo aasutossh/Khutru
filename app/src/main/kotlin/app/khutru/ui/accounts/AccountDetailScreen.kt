@@ -241,8 +241,6 @@ fun AccountDetailScreen(
         if (s.rows.isEmpty()) item(key = "entries-empty") {
             KCard {
                 Text("No entries yet", style = MaterialTheme.typography.titleMedium)
-                Text("Money in and out of this account shows here, with the balance after each entry.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         val last = s.rows.lastIndex

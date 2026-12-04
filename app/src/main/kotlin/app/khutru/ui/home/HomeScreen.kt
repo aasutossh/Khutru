@@ -223,11 +223,7 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
         LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "head") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Edit home", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Drag ⠿ to change the order.", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text("Edit home", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Button(onClick = onDone) { Text("Done") }
                 }
             }
@@ -295,13 +291,13 @@ private fun GettingStarted(vm: HomeViewModel, state: HomeState, onAddAccount: ()
     val context = LocalContext.current
     if (hidden || !state.loaded) return
     val sms = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
-    data class Step(val title: String, val why: String, val done: Boolean, val go: () -> Unit)
+    data class Step(val title: String, val why: String?, val done: Boolean, val go: () -> Unit)
     val steps = buildList {
-        add(Step("Add your accounts", "Cash, bank, eSewa: where your money is", state.accounts.isNotEmpty(), onAddAccount))
-        if (features[Feature.SMS]) add(Step("Let bank SMS add entries", "Bank messages become entries you confirm", sms, onOpenInbox))
-        add(Step("Add your first expense", "Tap + and type what you spent", state.anyEntries, onAddEntry))
-        if (features[Feature.BUDGETS]) add(Step("Set a monthly budget", "Optional: a limit for food, travel…", budgets > 0, onOpenBudgets))
-        if (features[Feature.SALARY]) add(Step("Set up your salary", "Optional: payday with SSF and tax", salary, onOpenSalary))
+        add(Step("Add your accounts", "Cash, bank, eSewa…", state.accounts.isNotEmpty(), onAddAccount))
+        if (features[Feature.SMS]) add(Step("Let bank SMS add entries", "You confirm each one", sms, onOpenInbox))
+        add(Step("Add your first expense", null, state.anyEntries, onAddEntry))
+        if (features[Feature.BUDGETS]) add(Step("Set a monthly budget", "Optional", budgets > 0, onOpenBudgets))
+        if (features[Feature.SALARY]) add(Step("Set up your salary", "Optional", salary, onOpenSalary))
     }
     val done = steps.count { it.done }
     if (done == steps.size) return
@@ -326,7 +322,7 @@ private fun GettingStarted(vm: HomeViewModel, state: HomeState, onAddAccount: ()
                 Column(Modifier.weight(1f)) {
                     Text(s.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                         textDecoration = if (s.done) TextDecoration.LineThrough else null)
-                    Text(s.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    s.why?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         }
@@ -344,8 +340,6 @@ private fun ReviewWidget(vm: HomeViewModel, onOpenInbox: () -> Unit, edit: () ->
                 Spacer(Modifier.width(10.dp))
                 Text("$n bank SMS to review", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary)
             }
-            Text("Khutru read these from your bank. Check each and add it with one tap.", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f))
             Button(onClick = onOpenInbox, colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.onPrimary, contentColor = MaterialTheme.colorScheme.primary)) { Text("Review now") }
         }
@@ -421,7 +415,7 @@ private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) ->
     val d = LocalDisplay.current
     val rows = s?.byCategory?.filter { it.amount > 0 }.orEmpty()
     KCard(onLongClick = edit) {
-        KCardTitle("Where it went", if (rows.isEmpty()) "Your spending by category shows here" else "This month · tap a category for more")
+        KCardTitle("Where it went", "This month")
         if (rows.isEmpty()) { Text("Nothing spent yet this month.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); return@KCard }
         val slices = rows.mapIndexed { i, r -> DonutSlice(r.name, r.amount, r.color?.let { Color(it) } ?: ChartPalette[i % ChartPalette.size]) }
         LabeledDonut(slices, center = "Spent" to d.money(rows.sumOf { it.amount }.rupees(), compact = true))
@@ -456,7 +450,7 @@ private fun AccountsWidget(state: HomeState, onOpenAccount: (String) -> Unit, on
         }
         if (rows.isEmpty() && state.loaded) {
             KCard(onClick = onAddAccount, onLongClick = edit) {
-                KCardTitle("No accounts yet", "Add your cash, bank, eSewa or Khalti accounts to start tracking.")
+                KCardTitle("No accounts yet", "Add cash, bank, eSewa or Khalti to start.")
             }
             return@Column
         }
@@ -507,7 +501,7 @@ private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBu
     // Nothing to show until a budget exists (Getting started and More → Budgets offer to make one).
     if (live.isEmpty()) return
     KCard(onLongClick = edit) {
-        KCardTitle("Budgets", if (live.isEmpty()) "Set a monthly limit and see how much is left" else "How much of each limit is used",
+        KCardTitle("Budgets",
             action = { TextButton(onClick = onOpenBudgets) { Text(if (live.isEmpty()) "Add" else "See all") } })
         live.take(3).forEach { b ->
             val used = b.progress.usedFraction
@@ -532,7 +526,7 @@ private fun UpcomingWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (Stri
     val d = LocalDisplay.current
     if (state.due.isEmpty()) return // only when something is actually due
     KCard(onLongClick = edit) {
-        KCardTitle("Coming up", if (state.due.isEmpty()) "Rent, bills and subscriptions show here before they're due" else "Bills and subscriptions due",
+        KCardTitle("Coming up",
             action = { TextButton(onClick = onOpenBills) { Text(if (state.due.isEmpty()) "Add" else "See all") } })
         state.due.take(3).forEachIndexed { i, t ->
             if (i > 0) KDivider()
@@ -565,7 +559,7 @@ private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Uni
     if (rows.size < 2) return
     val total = rows.sumOf { it.amount }.coerceAtLeast(1)
     KCard(onLongClick = edit) {
-        KCardTitle("Who spent", "This month, by person · tap a name for more")
+        KCardTitle("Who spent", "This month")
         Row(Modifier.fillMaxWidth().height(30.dp).clip(RoundedCornerShape(15.dp))) {
             rows.forEachIndexed { i, r ->
                 val share = r.amount.toFloat() / total
@@ -595,7 +589,7 @@ private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Uni
 private fun RecentWidget(state: HomeState, onOpenTxn: (String) -> Unit, onSeeAll: () -> Unit, edit: () -> Unit) {
     KCard(onLongClick = edit, padding = PaddingValues(start = 0.dp, end = 0.dp, top = 14.dp, bottom = 6.dp)) {
         Box(Modifier.padding(horizontal = 16.dp)) {
-            KCardTitle("Recent", if (state.recent.isEmpty()) "Your latest entries show here" else null,
+            KCardTitle("Recent", if (state.recent.isEmpty()) "No entries yet" else null,
                 action = { TextButton(onClick = onSeeAll) { Text("See all") } })
         }
         state.recent.take(5).forEach { t ->
@@ -630,7 +624,7 @@ private fun HeatmapWidget(state: HomeState, edit: () -> Unit) {
     val max = state.daily.maxOrNull()?.coerceAtLeast(1) ?: 1
     val base = MaterialTheme.colorScheme.primary
     KCard(onLongClick = edit) {
-        KCardTitle("Daily spending", "Darker = spent more that day")
+        KCardTitle("Daily spending", "This month")
         state.daily.chunked(7).forEachIndexed { w, week ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 week.forEachIndexed { i, v ->
@@ -668,7 +662,7 @@ private fun NetWorthWidget(state: HomeState, onOpenReports: () -> Unit, edit: ()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Net worth", style = MaterialTheme.typography.titleMedium)
-                Text(if (loans) "Without loans" else "What you have minus what you owe",
+                if (loans) Text("Without loans",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(horizontalAlignment = Alignment.End) {

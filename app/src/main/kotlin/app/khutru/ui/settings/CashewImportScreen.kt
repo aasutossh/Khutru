@@ -105,7 +105,6 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
 
     KPage(
         title = "Import from Cashew", onBack = onBack,
-        subtitle = "Bring over accounts, categories and history",
         bottomBar = {
             if (preview != null) KBottomAction("Import $toImport entries", enabled = !ui.busy && toImport > 0, onClick = vm::import,
                 secondary = "Other file" to chooseFile)

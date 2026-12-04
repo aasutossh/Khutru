@@ -26,7 +26,7 @@ fun FeaturesScreen(onBack: () -> Unit) {
     val features = LocalFeatures.current
     val scope = rememberCoroutineScope()
     KPage(title = "Features", onBack = onBack,
-        subtitle = "Switch off what you don't use. Nothing is deleted; switch it on again to get it back.") {
+        subtitle = "Switching off deletes nothing") {
         featureGroups.forEach { (label, list) ->
             item(key = "label-$label") { KSectionLabel(label) }
             item(key = label) {

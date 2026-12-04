@@ -111,7 +111,7 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
 
     KPage(
         title = "Sync", onBack = onBack,
-        subtitle = "Use Khutru on several phones or share with family, through your own free Supabase project",
+        subtitle = "Through your own free Supabase project",
         bottomBar = {
             when {
                 !s.configured -> KBottomAction("Connect", enabled = !busy && url.isNotBlank() && key.isNotBlank(), onClick = { vm.connect(url, key) })
@@ -130,13 +130,13 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
         when {
             !s.configured -> {
                 KCard {
-                    KNavRow("Paste an invite", "Got one from family? Copy the whole message first.") {
+                    KNavRow("Paste an invite", "Copy the whole message first") {
                         vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
                     }
                 }
                 KSectionLabel("Or your own project")
                 KCard { ProjectFields(url, { url = it }, key, { key = it }) }
-                KCard { KNavRow("Set up step by step", "What sync does, then connect, sign in and family") { vm.guide.value = true } }
+                KCard { KNavRow("Set up step by step") { vm.guide.value = true } }
             }
             !s.signedIn -> {
                 KCard {
@@ -150,11 +150,9 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
                     KCardTitle("Signed in as ${s.email}",
                         if (s.lastSyncAt > 0) "Last sync " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt)) else "Not synced yet")
                     s.lastError?.let { Text("Last error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    Text("Syncs every hour and shortly after you change something.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 KCard {
-                    KNavRow("Family", "Share chosen accounts with family", onClick = onFamily)
+                    KNavRow("Family", onClick = onFamily)
                     KDivider()
                     KNavRow("Sign out", "Your data stays on this phone") { if (!busy) vm.signOut() }
                 }
@@ -208,7 +206,7 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
             0 -> Text("Sync copies your entries to a free Supabase project, and whoever runs that project can read them.",
                 style = MaterialTheme.typography.bodyLarge)
             1 -> {
-                KNavRow("Paste an invite", "Got one from family? Copy the whole message first.") {
+                KNavRow("Paste an invite", "Copy the whole message first") {
                     vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
                 }
                 ProjectFields(url, { url = it }, key, { key = it })
