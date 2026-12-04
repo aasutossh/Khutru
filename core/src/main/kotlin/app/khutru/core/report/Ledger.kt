@@ -22,6 +22,8 @@ data class Entry(
     val lines: List<EntryLine> = listOf(EntryLine(null, amount)),
     val tags: Set<String> = emptySet(),
     val createdBy: String? = null,
+    /** Person who spent it (expenses), if set. */
+    val spentBy: String? = null,
 )
 
 data class LedgerAccount(

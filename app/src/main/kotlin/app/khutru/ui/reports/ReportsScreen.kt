@@ -1,5 +1,7 @@
 package app.khutru.ui.reports
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import androidx.compose.foundation.layout.height
@@ -104,6 +106,10 @@ data class ReportsState(
     val largest: List<app.khutru.core.report.Entry> = emptyList(),
     /** Bank charges by kind (transfer, ATM, card, other) in the range, and in the fiscal year so far. */
     val charges: List<Slice> = emptyList(),
+    /** Expenses by the account paid from (cash, bank, wallet, card). */
+    val byAccount: List<app.khutru.core.report.AccountSpend> = emptyList(),
+    /** Expenses by day of week, Sunday first. */
+    val byWeekday: List<app.khutru.core.report.WeekdaySpend> = emptyList(),
     val chargesYear: List<Slice> = emptyList(),
     /** For ranges of about three months or more. */
     val year: app.khutru.core.report.YearSummary? = null,
@@ -233,6 +239,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             trend = r.categoryTrend(trendRange, PeriodType.MONTH, topN = 5).takeIf { it.periods.size >= 2 && it.series.isNotEmpty() },
             largest = summary.largestExpenses, year = summary.takeIf { range.days >= 85 },
             charges = chargesIn(range),
+            byAccount = r.spendByAccount(range), byWeekday = r.spendByWeekday(range).takeIf { range.days >= 14 }.orEmpty(),
             chargesYear = if (inp.choice == RangeChoice.THIS_FY) emptyList() else chargesIn(periods.resolve(RangePreset.THIS_FISCAL_YEAR, today)),
             flow = r.incomeExpense(range, bucket),
             expenseSlices = r.categoryBreakdown(range, income = false, parentId = inp.drill?.first),
@@ -279,6 +286,7 @@ fun exportTables(s: ReportsState, d: Display): List<ReportTable> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {}, onOpenTag: (String) -> Unit = {}, onOpenYear: () -> Unit = {},
+                  onOpenFocus: (kind: String, id: String) -> Unit = { _, _ -> },
                   vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val tagTotals by vm.tags.collectAsStateWithLifecycle()
@@ -328,13 +336,14 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     IncomeExpenseBars(s.flow, labels)
                 }
             }
-            item { CategorySection(s, onDrill = vm::drillInto, onUp = vm::drillUp) }
+            item { CategorySection(s, onDrill = vm::drillInto, onUp = vm::drillUp, onTrend = { onOpenFocus("category", it) }) }
             if (s.movers.isNotEmpty() && s.drillParent == null) item {
                 Section("Biggest changes") {
                     Text(s.toDateDays?.let { "First $it days, against the same days of the previous period" } ?: "Against the previous period",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     s.movers.forEach { m ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clickable(enabled = m.categoryId != null) { m.categoryId?.let { onOpenFocus("category", it) } }
+                            .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(m.name, maxLines = 1)
                                 Text(d.money(m.before) + " → " + d.money(m.now), style = MaterialTheme.typography.bodySmall,
@@ -393,6 +402,25 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             }
+            if (s.byAccount.size > 1) item {
+                Section("Paid from") {
+                    s.byAccount.forEachIndexed { i, a ->
+                        Column(Modifier.padding(vertical = 3.dp)) {
+                            Row { Text(a.name, Modifier.weight(1f), maxLines = 1); Text(d.money(a.amount) + "  " + (a.share * 100).toInt() + "%") }
+                            ShareBar(a.share.toFloat(), ChartPalette[i % ChartPalette.size])
+                        }
+                    }
+                }
+            }
+            if (s.byWeekday.any { it.total > 0 }) item {
+                Section("By day of the week") {
+                    WeekdayBars(s.byWeekday)
+                    s.byWeekday.maxByOrNull { it.average }?.let { top ->
+                        Text("You spend most on ${top.day.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)}s: " +
+                            "${d.money(top.average / 100 * 100)} on an average one.", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
             if (s.largest.isNotEmpty()) item {
                 Section("Largest expenses") {
                     s.largest.forEach { e -> CheckRow(e.title.ifBlank { "No title" }, d.date(e.date), d.money(e.amount)) { onOpenTxn(e.id) } }
@@ -402,8 +430,9 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
             if (features[app.khutru.settings.Feature.SPENT_BY] && s.byPerson.isNotEmpty()) item {
                 Section("Spent by") {
                     val max = s.byPerson.first().amount.coerceAtLeast(1)
+                    Text("Tap a person for their own report.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     s.byPerson.forEach { p ->
-                        Column(Modifier.padding(vertical = 4.dp)) {
+                        Column(Modifier.fillMaxWidth().clickable(enabled = p.personId != null) { p.personId?.let { onOpenFocus("person", it) } }.padding(vertical = 4.dp)) {
                             Row {
                                 Text(p.personId?.let { s.personNames[it] ?: "Removed person" } ?: "Not set", Modifier.weight(1f), maxLines = 1)
                                 Text(d.money(p.amount))
@@ -498,10 +527,13 @@ private fun Metric(label: String, value: String, color: androidx.compose.ui.grap
 }
 
 @Composable
-private fun CategorySection(s: ReportsState, onDrill: (String?, String) -> Unit, onUp: () -> Unit) {
+private fun CategorySection(s: ReportsState, onDrill: (String?, String) -> Unit, onUp: () -> Unit, onTrend: (String) -> Unit) {
     val d = LocalDisplay.current
     Section(if (s.drillName != null) "Spending: ${s.drillName}" else "Spending by category") {
-        if (s.drillName != null) TextButton(onClick = onUp) { Text("‹ All categories") }
+        if (s.drillName != null) Row {
+            TextButton(onClick = onUp) { Text("‹ All categories") }
+            s.drillParent?.let { id -> TextButton(onClick = { onTrend(id) }) { Text("12-month report ›") } }
+        }
         if (s.expenseSlices.isEmpty()) { Text("No expenses in this period."); return@Section }
         val shown = s.expenseSlices.take(ChartPalette.size - 1)
         val rest = s.expenseSlices.drop(ChartPalette.size - 1).sumOf { it.amount }
@@ -606,6 +638,23 @@ private fun TrendSection(t: app.khutru.core.report.Trend) {
                             androidx.compose.ui.geometry.Size(w, h))
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Average spend per weekday as bars, Sunday first. */
+@Composable
+private fun WeekdayBars(days: List<app.khutru.core.report.WeekdaySpend>) {
+    val color = MoneyColors.expense()
+    val max = days.maxOf { it.average }.coerceAtLeast(1)
+    Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+        days.forEach { w ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height((96f * w.average / max).dp.coerceAtLeast(2.dp))
+                    .background(color.copy(alpha = if (w.average == max) 1f else 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+                Text(w.day.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).take(2), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

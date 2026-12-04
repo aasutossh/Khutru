@@ -47,7 +47,7 @@ object LedgerMapper {
                 TxnType.TRANSFER -> EntryType.TRANSFER; TxnType.ADJUSTMENT -> EntryType.ADJUSTMENT
             },
             accountId = x.accountId, toAccountId = x.toAccountId, amount = x.amount, toAmount = x.toAmount,
-            title = x.title, lines = lines.ifEmpty { listOf(EntryLine(null, x.amount)) }, createdBy = x.createdBy,
+            title = x.title, lines = lines.ifEmpty { listOf(EntryLine(null, x.amount)) }, createdBy = x.createdBy, spentBy = x.spentBy,
         )
     }
 }

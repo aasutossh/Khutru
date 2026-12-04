@@ -37,6 +37,14 @@ data class WorthPoint(val date: LocalDate, val assets: Long, val liabilities: Lo
     val liquid: Long get() = net - locked
 }
 
+/** Spending from one account (cash, bank, wallet, card) over a range. */
+data class AccountSpend(val accountId: String, val name: String, val amount: Long, val count: Int, val share: Double)
+
+/** Spending on one day of the week: total, and the average per such day in the range. */
+data class WeekdaySpend(val day: java.time.DayOfWeek, val total: Long, val days: Int) {
+    val average: Long get() = if (days == 0) 0 else total / days
+}
+
 data class PayeeTotal(val name: String, val amount: Long, val count: Int)
 
 data class DuplicatePair(val a: Entry, val b: Entry)
@@ -173,6 +181,45 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
     fun dailySpend(range: DateRange): Map<LocalDate, Long> =
         ledger.flowsIn(range).filter { it.type == EntryType.EXPENSE }
             .groupBy { it.date }.mapValues { (_, v) -> v.sumOf { it.amount } }.toSortedMap()
+
+    /** Expenses by the account they were paid from, largest first. */
+    fun spendByAccount(range: DateRange): List<AccountSpend> {
+        val sums = HashMap<String, Pair<Long, Int>>()
+        ledger.flowsIn(range).filter { it.type == EntryType.EXPENSE }.forEach { e ->
+            val (a, n) = sums[e.accountId] ?: (0L to 0); sums[e.accountId] = (a + e.amount) to (n + 1)
+        }
+        val total = sums.values.sumOf { it.first }.coerceAtLeast(1)
+        return sums.map { (id, v) -> AccountSpend(id, ledger.accounts[id]?.name ?: "Account", v.first, v.second, v.first.toDouble() / total) }
+            .sortedByDescending { it.amount }
+    }
+
+    /** Expenses by day of week (Sunday first, as on Nepali calendars), with the average per such day in [range]. */
+    fun spendByWeekday(range: DateRange): List<WeekdaySpend> {
+        val totals = LongArray(7)
+        ledger.flowsIn(range).filter { it.type == EntryType.EXPENSE }.forEach { totals[it.date.dayOfWeek.value % 7] += it.amount }
+        val counts = IntArray(7)
+        var d = range.start
+        while (!d.isAfter(range.endInclusive)) { counts[d.dayOfWeek.value % 7]++; d = d.plusDays(1) }
+        return (0 until 7).map { i -> WeekdaySpend(java.time.DayOfWeek.of(if (i == 0) 7 else i), totals[i], counts[i]) }
+    }
+
+    /** One category (with its subcategories) month by month; [parentId] null = all spending. */
+    fun categoryMonthly(range: DateRange, categoryId: String?, bucket: PeriodType = PeriodType.MONTH): List<Pair<Period, Long>> =
+        periods.buckets(range, bucket, clip = true).map { p ->
+            p to ledger.flowsIn(p.range).filter { it.type == EntryType.EXPENSE }.sumOf { e ->
+                e.lines.filter { l -> categoryId == null || l.categoryId == categoryId || ledger.topOf(l.categoryId) == categoryId ||
+                    (l.categoryId != null && ledger.categories[l.categoryId]?.parentId == categoryId) }.sumOf { it.amount }
+            }
+        }
+
+    /** Top titles within one category (and its subcategories). */
+    fun topTitlesIn(range: DateRange, categoryId: String, limit: Int = 8): List<PayeeTotal> {
+        fun inCat(id: String?) = id == categoryId || ledger.topOf(id) == categoryId || (id != null && ledger.categories[id]?.parentId == categoryId)
+        return ledger.flowsIn(range).filter { e -> e.type == EntryType.EXPENSE && e.title.isNotBlank() && e.lines.any { inCat(it.categoryId) } }
+            .groupBy { it.title.trim().lowercase().replace(Regex("""\s+"""), " ") }
+            .map { (_, v) -> PayeeTotal(v.first().title.trim(), v.sumOf { e -> e.lines.filter { inCat(it.categoryId) }.sumOf { it.amount } }, v.size) }
+            .sortedByDescending { it.amount }.take(limit)
+    }
 
     /** Spend by payee/title, case- and space-insensitive. */
     fun topPayees(range: DateRange, limit: Int = 20, income: Boolean = false): List<PayeeTotal> {

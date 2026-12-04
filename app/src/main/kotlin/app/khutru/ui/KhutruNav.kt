@@ -120,6 +120,8 @@ object Routes {
     const val YEAR = "year-review"
     const val FAMILY = "family"
     const val FEATURES = "features"
+    const val FOCUS = "report/{kind}/{id}"
+    fun focus(kind: String, id: String) = "report/$kind/$id"
     const val TAG = "tag/{id}"
     fun tag(id: String) = "tag/$id"
 
@@ -203,7 +205,8 @@ fun KhutruNav(
                 )
             }
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }
-            composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, onOpenTag = { nav.navigate(Routes.tag(it)) }, onOpenYear = { nav.navigate(Routes.YEAR) }) }
+            composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, onOpenTag = { nav.navigate(Routes.tag(it)) }, onOpenYear = { nav.navigate(Routes.YEAR) },
+                onOpenFocus = { k, id -> nav.navigate(Routes.focus(k, id)) }) }
             composable(Routes.MORE) { MoreScreen(onNavigate = { nav.navigate(it) }, contentPadding = tabPadding) }
             composable(
                 Routes.EDIT_TXN,
@@ -277,6 +280,9 @@ fun KhutruNav(
             composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.PEOPLE) { PeopleScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.SYNC) { SyncScreen(onBack = { nav.popBackStack() }, onFamily = { nav.navigate(Routes.FAMILY) }) }
+            composable(Routes.FOCUS) {
+                app.khutru.ui.reports.FocusReportScreen(onBack = { nav.popBackStack() }, onOpenCategory = { nav.navigate(Routes.focus("category", it)) })
+            }
             composable(Routes.FEATURES) { app.khutru.ui.settings.FeaturesScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.FAMILY) { app.khutru.ui.settings.FamilyScreen(onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }) }
             composable(Routes.SALARY) { SalaryScreen(onBack = { nav.popBackStack() }) }
