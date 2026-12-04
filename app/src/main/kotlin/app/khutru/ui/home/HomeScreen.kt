@@ -1,6 +1,7 @@
 package app.khutru.ui.home
 
 import app.khutru.ui.components.cardRow
+import app.khutru.ui.components.KToggleRow
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -139,7 +140,14 @@ fun HomeScreen(
                     val today = LocalDate.now()
                     Text(today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) + ", " + d.date(today),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Namaste", style = MaterialTheme.typography.headlineLarge)
+                    if (layout.greeting) {
+                        val payday by vm.payday.collectAsStateWithLifecycle()
+                        // Worked out again when Home comes back into view, so it follows the time of day.
+                        val greeting = remember(LocalDate.now(), java.time.LocalTime.now().hour, payday?.date) {
+                            Greeting.of(LocalDate.now(), java.time.LocalTime.now(), payday?.date == LocalDate.now())
+                        }
+                        Text(greeting, style = MaterialTheme.typography.headlineLarge)
+                    }
                 }
                 RoundIcon(if (d.settings.privacyMode) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                     if (d.settings.privacyMode) "Show amounts" else "Hide amounts", onTogglePrivacy)
@@ -231,6 +239,9 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
                     Text("Edit home", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Button(onClick = onDone) { Text("Done") }
                 }
+            }
+            item(key = "greeting") {
+                Box(Modifier.padding(horizontal = 16.dp)) { KToggleRow("Greeting", local.greeting, { set(local.toggleGreeting()) }) }
             }
             val on = local.shown(features)
             item(key = "on-label") { KSectionLabel("On your home") }

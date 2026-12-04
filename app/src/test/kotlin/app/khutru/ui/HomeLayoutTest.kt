@@ -47,6 +47,14 @@ class HomeLayoutTest {
         assertEquals(down, HomeLayout.parse(down.encode()))
     }
 
+    @Test fun greetingSwitchSurvivesSavingAndMoves() {
+        assertTrue(HomeLayout.DEFAULT.greeting)
+        val off = HomeLayout.DEFAULT.toggleGreeting()
+        assertFalse(HomeLayout.parse(off.encode()).greeting)
+        assertFalse(off.toggle(HomeWidget.BUDGETS).greeting)
+        assertTrue(HomeLayout.parse(HomeLayout.DEFAULT.encode()).greeting)
+    }
+
     @Test fun aSwitchedOffFeatureHidesItsWidgetEverywhere() {
         val noBudgets = Features(setOf(Feature.BUDGETS))
         assertFalse(HomeWidget.BUDGETS in HomeLayout.DEFAULT.shown(noBudgets))

@@ -23,16 +23,21 @@ enum class HomeWidget(val title: String, val description: String, val feature: F
     NET_WORTH("Net worth", "What you have minus what you owe", null, false),
 }
 
-/** Home's widgets in order, each on or off. Stored as "FLOW:1,BUDGETS:0,…"; widgets added in later versions are appended. */
-data class HomeLayout(val items: List<Pair<HomeWidget, Boolean>>) {
-    fun encode(): String = items.joinToString(",") { (w, on) -> w.name + ":" + (if (on) 1 else 0) }
+/**
+ * Home's widgets in order, each on or off, and whether the greeting shows. Stored as "FLOW:1,BUDGETS:0,…,GREETING:0";
+ * widgets added in later versions are appended.
+ */
+data class HomeLayout(val items: List<Pair<HomeWidget, Boolean>>, val greeting: Boolean = true) {
+    fun encode(): String = items.joinToString(",") { (w, on) -> w.name + ":" + (if (on) 1 else 0) } + (if (greeting) "" else ",$GREETING:0")
+
+    fun toggleGreeting() = copy(greeting = !greeting)
 
     /** Widgets to draw, in order: switched on, and their feature (if any) in use. */
     fun shown(features: Features): List<HomeWidget> = items.filter { (w, on) -> on && available(w, features) }.map { it.first }
     /** Widgets that could be added (off, feature in use). */
     fun addable(features: Features): List<HomeWidget> = items.filter { (w, on) -> !on && available(w, features) }.map { it.first }
 
-    fun toggle(w: HomeWidget) = HomeLayout(items.map { if (it.first == w) w to !it.second else it })
+    fun toggle(w: HomeWidget) = copy(items = items.map { if (it.first == w) w to !it.second else it })
 
     /** Moves [w] one place up (by -1) or down (by +1) among the widgets on Home, skipping hidden ones. */
     fun move(w: HomeWidget, by: Int, features: Features): HomeLayout {
@@ -43,7 +48,7 @@ data class HomeLayout(val items: List<Pair<HomeWidget, Boolean>>) {
         val list = items.toMutableList()
         val a = list.indexOfFirst { it.first == w }; val b = list.indexOfFirst { it.first == other }
         val t = list[a]; list[a] = list[b]; list[b] = t
-        return HomeLayout(list)
+        return copy(items = list)
     }
 
     /** Puts [w] where [target] is (dragging [w] onto [target]'s place); the others shift by one. */
@@ -53,23 +58,27 @@ data class HomeLayout(val items: List<Pair<HomeWidget, Boolean>>) {
         val from = list.indexOfFirst { it.first == w }; val to = list.indexOfFirst { it.first == target }
         if (from < 0 || to < 0) return this
         list.add(to, list.removeAt(from))
-        return HomeLayout(list)
+        return copy(items = list)
     }
 
     companion object {
         private fun available(w: HomeWidget, f: Features) = w.feature == null || f[w.feature]
+
+        private const val GREETING = "GREETING"
 
         val DEFAULT = HomeLayout(HomeWidget.entries.map { it to it.defaultOn })
 
         fun parse(s: String?): HomeLayout {
             if (s.isNullOrBlank()) return DEFAULT
             val seen = LinkedHashMap<HomeWidget, Boolean>()
+            var greeting = true
             s.split(',').forEach { part ->
                 val (name, on) = part.split(':').let { it.getOrNull(0) to it.getOrNull(1) }
+                if (name == GREETING) greeting = on == "1"
                 HomeWidget.entries.firstOrNull { it.name == name }?.let { w -> if (w !in seen) seen[w] = on == "1" }
             }
             HomeWidget.entries.forEach { w -> if (w !in seen) seen[w] = w.defaultOn }
-            return HomeLayout(seen.map { it.key to it.value })
+            return HomeLayout(seen.map { it.key to it.value }, greeting)
         }
     }
 }

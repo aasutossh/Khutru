@@ -7,10 +7,12 @@ D="$(cd "$(dirname "$0")" && pwd)"
 T="python3 $D/tapt.py"
 dump() { $A exec-out uiautomator dump /dev/tty 2>/dev/null; }
 has() { dump | grep -q "$1"; }
+HOME_MARK="Edit home"
 check() {
   sleep 2
   # Home keeps its scroll position: scroll to the top before looking for its header.
-  [ "$2" = "Namaste" ] && { $A shell input swipe 540 700 540 1900 200; $A shell input swipe 540 700 540 1900 200; $A shell input swipe 540 700 540 1900 200; sleep 1; }
+  # Home's marker is its "Edit home" button (the greeting changes with the time of day and can be hidden).
+  [ "$2" = "$HOME_MARK" ] && { $A shell input swipe 540 700 540 1900 200; $A shell input swipe 540 700 540 1900 200; $A shell input swipe 540 700 540 1900 200; sleep 1; }
   if has "$2"; then echo "PASS $1"; else echo "FAIL $1 (expected '$2')"; fi
 }
 home() { $A shell am force-stop app.khutru; $A shell am start -n app.khutru/.MainActivity >/dev/null; sleep 5; }
@@ -20,7 +22,7 @@ tabs() { # after following a link: every tab, then back to Home
   $T Activity >/dev/null; check "$1 -> Activity tab" "Search all entries"
   $T Reports >/dev/null; check "$1 -> Reports tab" "Period: "
   $T More >/dev/null; check "$1 -> More tab" "Search settings and tools"
-  $T Home >/dev/null; check "$1 -> Home tab" "Namaste"
+  $T Home >/dev/null; check "$1 -> Home tab" "$HOME_MARK"
 }
 # Links that open another tab or screen from Home, by the text to tap.
 for link in "Spent in" "Came in" "See all"; do
@@ -39,7 +41,7 @@ done
 for link in "Housing" "Cash"; do
   home; node=$(find "$link"); [ -z "$node" ] && { echo "SKIP $link"; continue; }
   $T "$node" >/dev/null || { echo "SKIP $link"; continue; }
-  sleep 2; $A shell input keyevent 4; check "$link then Back" "Namaste"
+  sleep 2; $A shell input keyevent 4; check "$link then Back" "$HOME_MARK"
 done
 # Each tab, then Back, ends on Home.
-for t in Activity Reports More; do home; $T "$t" >/dev/null; sleep 2; $A shell input keyevent 4; check "$t then Back" "Namaste"; done
+for t in Activity Reports More; do home; $T "$t" >/dev/null; sleep 2; $A shell input keyevent 4; check "$t then Back" "$HOME_MARK"; done
