@@ -9,6 +9,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Box
+import app.khutru.ui.components.KDateRangePickerDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +59,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** Ranges for a focus report. */
-enum class FocusRange(val label: String) { LAST_12("12 months"), THIS_FY("This fiscal year"), LAST_FY("Last fiscal year") }
+enum class FocusRange(val label: String) {
+    THIS_MONTH("This month"), LAST_MONTH("Last month"), LAST_12("Last 12 months"),
+    THIS_FY("This fiscal year"), LAST_FY("Last fiscal year"), CUSTOM("Pick dates…"),
+}
 
 data class FocusReport(
     val title: String,
@@ -81,9 +89,17 @@ class FocusReportViewModel(private val c: AppContainer, handle: SavedStateHandle
     val kind: String = checkNotNull(handle["kind"])
     val id: String = checkNotNull(handle["id"])
     private val zone = ZoneId.systemDefault()
-    val choice = MutableStateFlow(FocusRange.LAST_12)
+    // This month first: Home's "Where it went" and Reports open here from this month's figures.
+    val choice = MutableStateFlow(FocusRange.THIS_MONTH)
+    /** The dates picked for [FocusRange.CUSTOM]. */
+    val custom = MutableStateFlow<DateRange?>(null)
 
-    private fun rangeFor(ch: FocusRange, p: PeriodCalculator, today: LocalDate): DateRange = when (ch) {
+    fun pick(start: LocalDate, end: LocalDate) { custom.value = DateRange(start, end); choice.value = FocusRange.CUSTOM }
+
+    private fun rangeFor(ch: FocusRange, p: PeriodCalculator, today: LocalDate, picked: DateRange?): DateRange = when (ch) {
+        FocusRange.THIS_MONTH -> p.periodContaining(today, PeriodType.MONTH).let { DateRange(it.start, today) }
+        FocusRange.LAST_MONTH -> p.previous(p.periodContaining(today, PeriodType.MONTH)).range
+        FocusRange.CUSTOM -> picked ?: p.periodContaining(today, PeriodType.MONTH).let { DateRange(it.start, today) }
         FocusRange.THIS_FY -> FiscalYear.of(today).let { DateRange(it.start, minOf(it.endInclusive, today)) }
         FocusRange.LAST_FY -> FiscalYear.of(today).previous().range
         FocusRange.LAST_12 -> {
@@ -93,9 +109,9 @@ class FocusReportViewModel(private val c: AppContainer, handle: SavedStateHandle
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val state: StateFlow<FocusReport?> = combine(choice, c.settings.display) { ch, d -> ch to d }.flatMapLatest { (ch, disp) ->
+    val state: StateFlow<FocusReport?> = combine(choice, custom, c.settings.display) { ch, picked, d -> Triple(ch, picked, d) }.flatMapLatest { (ch, picked, disp) ->
         val periods = PeriodCalculator(disp.calendar)
-        val range = rangeFor(ch, periods, LocalDate.now(zone))
+        val range = rangeFor(ch, periods, LocalDate.now(zone), picked)
         val from = range.start.atStartOfDay(zone).toInstant().toEpochMilli()
         combine(c.db.txns().observePostedFrom(from), c.accounts.accounts, c.categories.categories, c.people.people) { txns, accs, cats, people ->
             val entries = txns.map { LedgerMapper.entry(it, zone) }
@@ -145,7 +161,18 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
         subtitle = s?.let { d.date(it.range.start) + " – " + d.date(it.range.endInclusive) },
     ) {
         item(key = "range") {
-            KChoiceChips(FocusRange.entries.map { it to it.label }, choice, { vm.choice.value = it }, Modifier.padding(horizontal = 16.dp))
+            var picking by remember { mutableStateOf(false) }
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                DropPill(if (choice == FocusRange.CUSTOM) "Custom dates" else choice.label, "Period", FocusRange.entries.map { it.label }) { i ->
+                    val ch = FocusRange.entries[i]
+                    if (ch == FocusRange.CUSTOM) picking = true else vm.choice.value = ch
+                }
+            }
+            if (picking) {
+                val now = s?.range
+                KDateRangePickerDialog(now?.start ?: LocalDate.now().withDayOfMonth(1), now?.endInclusive ?: LocalDate.now(),
+                    onDismiss = { picking = false }) { a, b -> vm.pick(a, b); picking = false }
+            }
         }
         val r = s ?: return@KPage
         item(key = "total") {
@@ -158,7 +185,8 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
                 KNavRow("All entries", onClick = { entries(r.title, r.range) })
             }
         }
-        item(key = "months") {
+        // One month has no trend to show.
+        if (r.months.size > 1) item(key = "months") {
             KCard {
                 KCardTitle("Month by month")
                 IncomeExpenseBars(r.months, r.months.map { d.month(it.period.start).take(3) }) { i, _ ->

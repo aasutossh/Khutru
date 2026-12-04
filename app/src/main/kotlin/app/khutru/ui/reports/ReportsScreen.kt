@@ -327,7 +327,7 @@ private class ReportActions(
 
 /** A rounded button showing the current choice with ▾; tapping it lists the [options]. */
 @Composable
-private fun DropPill(label: String, description: String, options: List<String>, onPick: (Int) -> Unit) {
+internal fun DropPill(label: String, description: String, options: List<String>, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.Box {
         androidx.compose.material3.FilledTonalButton(onClick = { open = true }, contentPadding = PaddingValues(start = 16.dp, end = 10.dp),
