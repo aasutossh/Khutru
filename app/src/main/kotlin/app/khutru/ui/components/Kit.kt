@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -86,21 +87,25 @@ fun KPage(
         modifier = Modifier.padding(contentPadding),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 4.dp, start = 4.dp, end = 4.dp).heightIn(min = 48.dp),
+            // Pages with a back arrow get a bar for it (and the actions); top-level tabs put their actions beside the title.
+            if (onBack != null) Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 4.dp, start = 4.dp, end = 4.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Spacer(Modifier.weight(1f))
                 actions()
-            }
+            } else Spacer(Modifier.statusBarsPadding().height(12.dp))
         },
         floatingActionButton = floatingActionButton,
         bottomBar = bottomBar,
     ) { inner ->
         LazyColumn(Modifier.fillMaxSize().padding(inner).imePadding(), contentPadding = PaddingValues(bottom = 96.dp)) {
             item(key = "k-title") {
-                Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
-                    Text(title, style = MaterialTheme.typography.headlineLarge)
-                    subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Row(Modifier.padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.headlineLarge)
+                        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    if (onBack == null) actions()
                 }
             }
             content()

@@ -15,6 +15,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -306,6 +309,24 @@ private class ReportActions(
     val onDrillUp: () -> Unit,
 )
 
+/** A rounded button showing the current choice with ▾; tapping it lists the [options]. */
+@Composable
+private fun DropPill(label: String, description: String, options: List<String>, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        androidx.compose.material3.FilledTonalButton(onClick = { open = true }, contentPadding = PaddingValues(start = 16.dp, end = 10.dp),
+            modifier = Modifier.semantics { contentDescription = "$description: $label" }) {
+            Text(label, maxLines = 1)
+            Icon(Icons.Filled.ArrowDropDown, null)
+        }
+        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+            options.forEachIndexed { i, o ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(o) }, onClick = { open = false; onPick(i) })
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {}, onOpenTag: (String) -> Unit = {}, onOpenYear: () -> Unit = {},
@@ -327,24 +348,28 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
 
     KPage(
         title = "Reports",
-        subtitle = s.range?.let { d.date(it.start) + " – " + d.date(it.endInclusive) },
         actions = { IconButton(onClick = { exporting = true }, enabled = s.ready) { Icon(Icons.Filled.IosShare, "Export") } },
         contentPadding = contentPadding,
     ) {
+        // One compact row: which period and whose spending, each a drop-down; the dates on a small line under it.
         item(key = "filters") {
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                KChoiceChips(RangeChoice.entries.map { it to it.label }, choice, { vm.choice.value = it })
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DropPill(choice.label, "Period", RangeChoice.entries.map { it.label }) { i -> vm.choice.value = RangeChoice.entries[i] }
+                    if (showPeople) {
+                        val people = listOf(null to "Everyone") + s.people.map { it.id to it.name } + listOf(app.khutru.ui.txn.NOT_SET to "Not set")
+                        val current = people.firstOrNull { it.first == s.personFilter }?.second ?: "Everyone"
+                        DropPill(if (s.personFilter == null) "Everyone" else "Spent by $current", "Whose spending", people.map { it.second }) { i ->
+                            vm.personFilter.value = people[i].first
+                        }
+                    }
+                }
                 if (choice == RangeChoice.CUSTOM) Row {
                     TextButton(onClick = { pick = "from" }) { Text("From " + d.date(custom.first)) }
                     TextButton(onClick = { pick = "to" }) { Text("To " + d.date(custom.second)) }
-                }
-                // Whose spending: a quiet second row, only when people are set up.
-                if (showPeople) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Spent by", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FilterChip(s.personFilter == null, { vm.personFilter.value = null }, label = { Text("Everyone") })
-                    s.people.forEach { p -> FilterChip(s.personFilter == p.id, { vm.personFilter.value = p.id }, label = { Text(p.name) }) }
-                    FilterChip(s.personFilter == app.khutru.ui.txn.NOT_SET, { vm.personFilter.value = app.khutru.ui.txn.NOT_SET }, label = { Text("Not set") })
+                } else s.range?.let {
+                    Text(d.date(it.start) + " – " + d.date(it.endInclusive), Modifier.padding(start = 4.dp, top = 4.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
