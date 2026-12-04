@@ -190,7 +190,9 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                                 selected = if (t == null) loanMode != null else loanMode == null && s.type == t,
                                 onClick = { if (t == null) vm.setLoanMode(loanMode ?: LoanMode.BORROW) else vm.setType(t) },
                                 shape = SegmentedButtonDefaults.itemShape(i, types.size),
-                            ) { Text(label, maxLines = 1) }
+                                // No tick: the filled colour shows the choice, and the label keeps its room at large text sizes.
+                                icon = {},
+                            ) { Text(label, maxLines = 1, softWrap = false) }
                         }
                     }
                 }

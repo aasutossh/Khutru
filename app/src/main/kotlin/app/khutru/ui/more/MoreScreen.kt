@@ -151,7 +151,8 @@ private fun String.matches(q: String) = q.split(' ').filter { it.isNotBlank() }.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
-    var query by rememberSaveable { mutableStateOf("") }
+    // Starts empty each time More is opened, so an old search never hides the list.
+    var query by remember { mutableStateOf("") }
     var sampleDialog by remember { mutableStateOf(false) }
     val open: (String) -> Unit = { if (it == SAMPLE) sampleDialog = true else onNavigate(it) }
     val features = app.khutru.settings.LocalFeatures.current
