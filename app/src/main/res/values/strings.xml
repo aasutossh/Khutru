@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Khutru</string>
+    <string name="widget_label">Available to spend</string>
+    <string name="widget_loading">…</string>
+    <string name="widget_add">Add entry</string>
+    <string name="widget_description">Money available to spend, and a button to add an entry</string>
 </resources>

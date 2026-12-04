@@ -22,6 +22,7 @@ import app.khutru.work.DueWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import androidx.room.InvalidationTracker
@@ -30,6 +31,13 @@ import app.khutru.data.PeopleRepository
 import app.khutru.work.SyncWorker
 
 class KhutruApp : Application() {
+    private var widgetJob: kotlinx.coroutines.Job? = null
+    /** Redraws the home-screen widget once a burst of writes settles. */
+    fun refreshWidget() {
+        widgetJob?.cancel()
+        widgetJob = container.appScope.launch { kotlinx.coroutines.delay(400); app.khutru.widget.BalanceWidget.refresh(this@KhutruApp) }
+    }
+
     lateinit var container: AppContainer
         private set
 
@@ -40,6 +48,11 @@ class KhutruApp : Application() {
             container.categories.seedDefaultsIfNeeded()
             container.recurring.generateDue()
         }
+        // The widget hides the amount when privacy mode or the app lock is on: redraw when they change.
+        container.appScope.launch {
+            kotlinx.coroutines.flow.combine(container.settings.display, container.settings.security) { d, s -> Triple(d.privacyMode, d.homeCurrency, s.appLock) }
+                .distinctUntilChanged().collect { refreshWidget() }
+        }
         DueWorker.schedule(this)
         SyncWorker.schedule(this)
         // Local edits schedule a sync shortly after; writes made by sync itself are ignored.
@@ -47,6 +60,7 @@ class KhutruApp : Application() {
             arrayOf("account", "category", "txn", "txn_line", "budget", "recurring_rule", "loan", "template", "rule", "tag", "payee"),
         ) {
             override fun onInvalidated(tables: Set<String>) {
+                if ("txn" in tables || "account" in tables) refreshWidget()
                 if (container.sync.running) return
                 container.appScope.launch { if (container.sync.state.first().signedIn) SyncWorker.soon(this@KhutruApp) }
             }

@@ -72,14 +72,19 @@ class MainActivity : FragmentActivity() {
             }
             KhutruTheme(appearance) {
                 val sec = security ?: return@KhutruTheme
+                // Kept above the lock, so unlocking after a minute away returns to the same screen.
+                val nav = androidx.navigation.compose.rememberNavController()
+                // With the lock off the app counts as unlocked, so turning the lock on does not lock the user out at once.
+                androidx.compose.runtime.SideEffect { if (!sec.appLock) lock.unlocked = true }
                 if (sec.appLock && !lock.unlocked) {
-                    LockScreen(this@MainActivity) { lock.unlocked = true }
+                    LockScreen(this@MainActivity, sec) { lock.unlocked = true }
                     return@KhutruTheme
                 }
                 CompositionLocalProvider(LocalDisplay provides display) {
                     KhutruNav(
                         onTogglePrivacy = { scope.launch { container.settings.setPrivacyMode(!displaySettings.privacyMode) } },
                         openRoute = openRoute, onRouteOpened = { openRoute = null },
+                        nav = nav,
                     )
                 }
             }
