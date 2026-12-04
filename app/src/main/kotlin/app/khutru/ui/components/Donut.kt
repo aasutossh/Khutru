@@ -37,11 +37,14 @@ fun LabeledDonut(
     modifier: Modifier = Modifier,
     height: Dp = 220.dp,
     minShare: Double = 0.05,
+    maxSlices: Int = 6,
     otherColor: Color = Color(0xFF9A97A3),
 ) {
     val total = slices.sumOf { it.value }.coerceAtLeast(1).toDouble()
     val shown = remember(slices) {
-        val (big, small) = slices.filter { it.value > 0 }.partition { it.value / total >= minShare }
+        val sorted = slices.filter { it.value > 0 }.sortedByDescending { it.value }
+        val (big0, small0) = sorted.partition { it.value / total >= minShare }
+        val big = big0.take(maxSlices - 1); val small = big0.drop(maxSlices - 1) + small0
         big + (if (small.isNotEmpty()) listOf(DonutSlice("Other", small.sumOf { it.value }, otherColor)) else emptyList())
     }
     val d = LocalDisplay.current

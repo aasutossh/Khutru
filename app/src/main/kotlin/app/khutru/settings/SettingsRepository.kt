@@ -72,6 +72,7 @@ class SettingsRepository(private val context: Context) {
         val onboarded = booleanPreferencesKey("onboarded")
         val featuresOff = androidx.datastore.preferences.core.stringSetPreferencesKey("features_off")
         val homeLayout = stringPreferencesKey("home_layout")
+        val gettingStartedHidden = booleanPreferencesKey("getting_started_hidden")
         val pinHash = stringPreferencesKey("pin_hash")
         val pinSalt = stringPreferencesKey("pin_salt")
         val pinLength = androidx.datastore.preferences.core.intPreferencesKey("pin_length")
@@ -191,6 +192,10 @@ class SettingsRepository(private val context: Context) {
     /** Home's widgets in order, each with on/off ("FLOW:1,BUDGETS:0,…"); null until the user edits Home. */
     val homeLayout: Flow<String?> = context.dataStore.data.map { it[Keys.homeLayout] }
     suspend fun setHomeLayout(layout: String) = context.dataStore.edit { it[Keys.homeLayout] = layout }
+
+    /** Home's "Getting started" checklist, once the user has closed it. */
+    val gettingStartedHidden: Flow<Boolean> = context.dataStore.data.map { it[Keys.gettingStartedHidden] ?: false }
+    suspend fun setGettingStartedHidden() = context.dataStore.edit { it[Keys.gettingStartedHidden] = true }
 
     /** Family invite code read from a pasted invite, kept until the user has signed in and joined. */
     val pendingInvite: Flow<String?> = context.dataStore.data.map { it[Keys.pendingInvite] }

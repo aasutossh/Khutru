@@ -51,7 +51,22 @@ data class HomeState(
     val accountCurrency: Map<String, String> = emptyMap(),
     /** False until the database has answered, so "No accounts yet" does not flash on start. */
     val loaded: Boolean = false,
+    /** This month's spending per day (index 0 = the 1st), for the daily-spending calendar. */
+    val daily: List<Long> = emptyList(),
+    /** Today's day of the month (1-based), so later days draw empty. */
+    val dayOfMonth: Int = 0,
+    /** Money in own accounts that are not locked funds (home currency). */
+    val have: Long = 0,
+    /** Locked funds (SSF, CIT…). */
+    val locked: Long = 0,
+    /** What is owed: loans and credit cards (a positive number). */
+    val owe: Long = 0,
+    /** Whether anything at all has been recorded (for Getting started). */
+    val anyEntries: Boolean = false,
 )
+
+/** Next payday and what should land in the bank. */
+data class Payday(val date: LocalDate, val takeHome: Long, val tax: Long, val currency: String)
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
@@ -153,7 +168,21 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         val monthStart = firstOfMonth.atStartOfDay(zone).toInstant().toEpochMilli()
         val month = i.headers.filter { it.date >= monthStart }
         val homeIds = homeRows.filter { !it.account.excludeFromReports }.map { it.account.id }.toSet()
+        val monthDays = if (display.calendar == app.khutru.core.calendar.CalendarMode.BS)
+            app.khutru.core.calendar.BsDate.fromLocalDate(today).lengthOfMonth() else today.lengthOfMonth()
+        val daily = LongArray(monthDays)
+        month.filter { it.type == TxnType.EXPENSE && it.accountId in homeIds }.forEach { t ->
+            val day = java.time.temporal.ChronoUnit.DAYS.between(firstOfMonth, java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()).toInt()
+            if (day in 0 until monthDays) daily[day] += t.amount
+        }
+        val own = homeRows.filter { !it.account.excludeFromReports }
         HomeState(
+            daily = daily.toList(),
+            dayOfMonth = java.time.temporal.ChronoUnit.DAYS.between(firstOfMonth, today).toInt() + 1,
+            have = own.filter { !it.account.locked && it.balance > 0 }.sumOf { it.balance },
+            locked = own.filter { it.account.locked }.sumOf { it.balance },
+            owe = -own.filter { !it.account.locked && it.balance < 0 }.sumOf { it.balance },
+            anyEntries = i.headers.isNotEmpty() || recent.isNotEmpty(),
             accounts = rows,
             available = available,
             netWorth = netWorth,
@@ -172,6 +201,42 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             loaded = true,
         ) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
+
+    /** The dashboard's widgets: order and which are shown. */
+    val layout: StateFlow<HomeLayout> = c.settings.homeLayout.map { HomeLayout.parse(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, HomeLayout.DEFAULT)
+    fun setLayout(l: HomeLayout) = viewModelScope.launch { c.settings.setHomeLayout(l.encode()) }
+
+    /** "Getting started" card: hidden once dismissed. */
+    val gettingStartedHidden: StateFlow<Boolean> = c.settings.gettingStartedHidden
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    fun hideGettingStarted() = viewModelScope.launch { c.settings.setGettingStartedHidden() }
+    val budgetCount: StateFlow<Int> = c.budgets.cards(c.categories.categories).map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    val salarySetUp: StateFlow<Boolean> = c.salary.profile.map { it.gross > 0 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** The tag new entries get now (a trip, a wedding…) with its running totals; null when none is active. */
+    val activeTag: StateFlow<app.khutru.data.db.TagSummary?> =
+        combine(c.tags.activeTagId, c.tags.totalsIn(0, Long.MAX_VALUE)) { id, all -> id?.let { all.firstOrNull { t -> t.tagId == it } } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Next payday with take-home after tax; null until a salary is set up. */
+    val payday: StateFlow<Payday?> = combine(c.salary.profile, c.settings.display, salaryTick) { p, disp, _ -> p to disp }
+        .mapLatest { (p, disp) ->
+            if (p.gross <= 0) null else runCatching {
+                val today = LocalDate.now(zone)
+                var date = c.salary.payDate(p, today)
+                if (date.isBefore(today) || c.salary.alreadyRecorded(today, p.payCalendar)) {
+                    // Next month: from the 1st of this month, 32 days always lands in the next one.
+                    val first = if (p.payCalendar == "AD") today.withDayOfMonth(1)
+                        else app.khutru.core.calendar.BsDate.fromLocalDate(today).firstDayOfMonth().toLocalDate()
+                    date = c.salary.payDate(p, first.plusDays(32))
+                }
+                val tax = c.salary.taxFor(p, date)
+                Payday(date, c.salary.split(p, preview = true).netTakeHome - tax, tax, disp.homeCurrency)
+            }.getOrNull()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun post(id: String) = viewModelScope.launch { c.txns.post(id) }
     fun skip(id: String) = viewModelScope.launch { c.txns.skip(id) }
