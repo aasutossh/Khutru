@@ -1,7 +1,8 @@
 package app.khutru.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -54,19 +55,23 @@ fun LabeledDonut(
     val line = MaterialTheme.colorScheme.outline
     val font = MaterialTheme.typography.bodySmall.fontFamily
     val described = shown.joinToString(", ") { it.name + " " + d.percent(it.value / total) }
-    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = "Chart: $described" }) {
+    // Geometry and text are worked out once per size and data (drawWithCache), not on every frame: scrolling past the
+    // chart only replays the drawing.
+    Spacer(modifier.fillMaxWidth().height(height).semantics { contentDescription = "Chart: $described" }.drawWithCache {
         val r = minOf(size.height * 0.30f, size.width * 0.20f)
-        val stroke = r * 0.42f
+        val stroke = Stroke(r * 0.42f)
         val c = Offset(size.width / 2, size.height / 2)
+        class Arc(val color: Color, val start: Float, val sweep: Float)
+        class Label(val right: Boolean, var y: Float, val anchor: Offset, val elbow: Offset, val name: String, val pct: String)
+        val arcs = ArrayList<Arc>(shown.size)
+        val labels = ArrayList<Label>(shown.size)
         var start = -90f
-        data class Label(val right: Boolean, var y: Float, val anchor: Offset, val elbow: Offset, val name: String, val pct: String)
-        val labels = mutableListOf<Label>()
         shown.forEach { s ->
             val sweep = (s.value / total * 360).toFloat()
-            drawArc(s.color, start, (sweep - 1.2f).coerceAtLeast(0.5f), false, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), style = Stroke(stroke))
+            arcs += Arc(s.color, start, (sweep - 1.2f).coerceAtLeast(0.5f))
             val mid = Math.toRadians((start + sweep / 2).toDouble())
-            val p1 = Offset(c.x + (r + stroke / 2 + 4.dp.toPx()) * cos(mid).toFloat(), c.y + (r + stroke / 2 + 4.dp.toPx()) * sin(mid).toFloat())
-            val p2 = Offset(c.x + (r + stroke / 2 + 16.dp.toPx()) * cos(mid).toFloat(), c.y + (r + stroke / 2 + 16.dp.toPx()) * sin(mid).toFloat())
+            val p1 = Offset(c.x + (r + stroke.width / 2 + 4.dp.toPx()) * cos(mid).toFloat(), c.y + (r + stroke.width / 2 + 4.dp.toPx()) * sin(mid).toFloat())
+            val p2 = Offset(c.x + (r + stroke.width / 2 + 16.dp.toPx()) * cos(mid).toFloat(), c.y + (r + stroke.width / 2 + 16.dp.toPx()) * sin(mid).toFloat())
             labels += Label(cos(mid) >= 0, p2.y, p1, p2, s.name, d.percent(s.value / total))
             start += sweep
         }
@@ -78,24 +83,35 @@ fun LabeledDonut(
         }
         val nameStyle = TextStyle(fontSize = 12.sp, color = sub, fontFamily = font)
         val pctStyle = TextStyle(fontSize = 13.sp, color = ink, fontWeight = FontWeight.Bold, fontFamily = font)
-        labels.forEach { l ->
+        val lineW = 1.dp.toPx()
+        class Placed(val from: Offset, val elbow: Offset, val end: Offset, val name: androidx.compose.ui.text.TextLayoutResult,
+                     val nameAt: Offset, val pct: androidx.compose.ui.text.TextLayoutResult, val pctAt: Offset)
+        val placed = labels.map { l ->
             val x = l.elbow.x + (if (l.right) 10.dp.toPx() else -10.dp.toPx())
-            val end = Offset(x, l.y)
-            drawLine(line, l.anchor, Offset(l.elbow.x, l.y), 1.dp.toPx()); drawLine(line, Offset(l.elbow.x, l.y), end, 1.dp.toPx())
-            val name = measurer.measure(l.name, nameStyle, maxLines = 1)
+            val maxW = (if (l.right) size.width - x - 4.dp.toPx() else x - 4.dp.toPx()).roundToInt().coerceAtLeast(1)
+            val name = measurer.measure(l.name, nameStyle, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxW))
             val pct = measurer.measure(l.pct, pctStyle)
             val tx = { w: Int -> if (l.right) x + 4.dp.toPx() else x - 4.dp.toPx() - w }
-            val maxW = if (l.right) size.width - x - 4.dp.toPx() else x - 4.dp.toPx()
-            val nm = if (name.size.width > maxW) measurer.measure(l.name, nameStyle, maxLines = 1,
-                constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxW.roundToInt().coerceAtLeast(1)), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) else name
-            drawText(nm, topLeft = Offset(tx(nm.size.width), l.y - nm.size.height))
-            drawText(pct, topLeft = Offset(tx(pct.size.width), l.y))
+            Placed(l.anchor, Offset(l.elbow.x, l.y), Offset(x, l.y), name, Offset(tx(name.size.width), l.y - name.size.height),
+                pct, Offset(tx(pct.size.width), l.y))
         }
-        center?.let { (top, bottom) ->
+        val centerText = center?.let { (top, bottom) ->
             val t = measurer.measure(top, TextStyle(fontSize = 11.sp, color = sub, fontFamily = font))
             val b = measurer.measure(bottom, TextStyle(fontSize = 15.sp, color = ink, fontWeight = FontWeight.Bold, fontFamily = font))
-            drawText(t, topLeft = Offset(c.x - t.size.width / 2, c.y - t.size.height))
-            drawText(b, topLeft = Offset(c.x - b.size.width / 2, c.y))
+            Pair(t, b)
         }
-    }
+        val arcTopLeft = Offset(c.x - r, c.y - r); val arcSize = Size(2 * r, 2 * r)
+        onDrawBehind {
+            arcs.forEach { drawArc(it.color, it.start, it.sweep, false, arcTopLeft, arcSize, style = stroke) }
+            placed.forEach { p ->
+                drawLine(line, p.from, p.elbow, lineW); drawLine(line, p.elbow, p.end, lineW)
+                drawText(p.name, topLeft = p.nameAt); drawText(p.pct, topLeft = p.pctAt)
+            }
+            centerText?.let { (t, b) ->
+                drawText(t, topLeft = Offset(c.x - t.size.width / 2, c.y - t.size.height))
+                drawText(b, topLeft = Offset(c.x - b.size.width / 2, c.y))
+            }
+        }
+    })
 }

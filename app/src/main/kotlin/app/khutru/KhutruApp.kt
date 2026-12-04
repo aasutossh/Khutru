@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import androidx.room.InvalidationTracker
@@ -45,16 +46,20 @@ class KhutruApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        startupMark("app onCreate")
         container = AppContainer(this)
+        val started = System.nanoTime()
+        fun at() = "${(System.nanoTime() - started) / 1_000_000} ms after start"
         container.appScope.launch {
-            container.categories.seedDefaultsIfNeeded()
-            container.people.ensureMe()
-            container.recurring.generateDue()
+            perf("start: seed categories, ${at()}") { container.categories.seedDefaultsIfNeeded() }
+            perf("start: ensure Me, ${at()}") { container.people.ensureMe() }
+            perf("start: generate due, ${at()}") { container.recurring.generateDue() }
         }
         // The widget hides the amount when privacy mode or the app lock is on: redraw when they change.
         container.appScope.launch {
             kotlinx.coroutines.flow.combine(container.settings.display, container.settings.security) { d, s -> Triple(d.privacyMode, d.homeCurrency, s.appLock) }
-                .distinctUntilChanged().collect { refreshWidget() }
+                // Skip the first value: at start nothing changed, and the query would compete with the first screen.
+                .distinctUntilChanged().drop(1).collect { refreshWidget() }
         }
         DueWorker.schedule(this)
         SyncWorker.schedule(this)

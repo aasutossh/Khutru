@@ -161,7 +161,7 @@ fun KhutruNav(
     androidx.compose.runtime.LaunchedEffect(openRoute) {
         if (openRoute != null) {
             // Debug builds accept any route, so screens can be opened directly when testing; release keeps the short list.
-            if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW) || app.khutru.BuildConfig.DEBUG)
+            if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW) || app.khutru.BuildConfig.TEST_TOOLS)
                 runCatching { nav.navigate(openRoute) { launchSingleTop = true } }
             else if (openRoute == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
             onRouteOpened()

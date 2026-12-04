@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -293,16 +294,21 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                         color = if (net > 0) MoneyColors.income() else MoneyColors.expense())
                 }
             }
-            item(key = "d-$day") {
-                KCard(Modifier.animateItem(), padding = PaddingValues(vertical = 4.dp)) {
-                    Column {
-                        list.forEachIndexed { i, t ->
-                            if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
-                            TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
-                                onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = false,
-                                personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected)
-                        }
-                    }
+            // One lazy item per entry (only rows on screen are built while scrolling); the day's white card is drawn by
+            // rounding the first and last row's corners.
+            val last = list.size - 1
+            itemsIndexed(list, key = { _, t -> t.txn.id }, contentType = { _, _ -> "row" }) { i, t ->
+                val big = 24.dp
+                val shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                    topStart = if (i == 0) big else 0.dp, topEnd = if (i == 0) big else 0.dp,
+                    bottomStart = if (i == last) big else 0.dp, bottomEnd = if (i == last) big else 0.dp)
+                Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest, shape)
+                    .padding(top = if (i == 0) 4.dp else 0.dp, bottom = if (i == last) 4.dp else 0.dp)) {
+                    if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
+                    TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
+                        onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = false,
+                        personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected)
                 }
             }
         }

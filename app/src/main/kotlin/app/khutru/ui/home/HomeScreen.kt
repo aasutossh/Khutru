@@ -112,6 +112,9 @@ fun HomeScreen(
     vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    // Tells Android when Home shows real data ("Fully drawn" in logcat), so start-up speed can be measured in any build.
+    androidx.activity.compose.ReportDrawnWhen { state.loaded }
+    androidx.compose.runtime.SideEffect { app.khutru.startupMark(if (state.loaded) "home composed with data" else "home composed, waiting for data") }
     val layout by vm.layout.collectAsStateWithLifecycle()
     val features = app.khutru.settings.LocalFeatures.current
     val d = LocalDisplay.current

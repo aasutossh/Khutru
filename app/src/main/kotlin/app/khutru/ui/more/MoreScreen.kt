@@ -264,7 +264,7 @@ private fun SampleDataDialog(onDismiss: () -> Unit) {
         dismissButton = {
             Row {
                 // Debug builds only: a heavy user's history, to check speed.
-                if (BuildConfig.DEBUG) {
+                if (BuildConfig.TEST_TOOLS) {
                     val stress by produceState(0, busy) { value = sample.stressCount() }
                     TextButton(enabled = !busy, onClick = {
                         busy = true

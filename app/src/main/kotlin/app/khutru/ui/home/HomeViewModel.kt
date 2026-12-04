@@ -15,6 +15,7 @@ import app.khutru.data.db.TxnStatus
 import app.khutru.data.db.TxnType
 import app.khutru.data.db.TxnWithLines
 import app.khutru.ui.container
+import app.khutru.logFirst
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -70,6 +71,7 @@ data class Payday(val date: LocalDate, val takeHome: Long, val tax: Long, val cu
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
+    private val t0 = System.nanoTime().also { app.khutru.startupMark("home view model") }
     /** "Salary for Mangsir received?" on Home; null when there is nothing to ask. */
     data class SalaryPrompt(val month: String, val takeHome: Long, val tax: Long, val currency: String)
     private val salaryTick = kotlinx.coroutines.flow.MutableStateFlow(0)
@@ -85,6 +87,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
                         split.netTakeHome - tax, tax, c.settings.display.first().homeCurrency)
                 }
             }
+            .logFirst("home salary prompt", t0)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val salaryMessage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
@@ -112,13 +115,15 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     )
 
     private val inputs = combine(
-        combine(c.accounts.accounts, c.accounts.balances, c.txns.due) { a, b, d -> Triple(a, b, d) },
-        c.db.txns().observeLatest(recentFrom, 8), c.categories.categories, c.db.txns().observePostedSince(trendFrom),
+        combine(c.accounts.accounts.logFirst("home accounts", t0), c.accounts.balances.logFirst("home balances", t0),
+            c.txns.due.logFirst("home due", t0)) { a, b, d -> Triple(a, b, d) },
+        c.db.txns().observeLatest(recentFrom, 8).logFirst("home latest", t0), c.categories.categories.logFirst("home cats", t0),
+        c.db.txns().observePostedSince(trendFrom).logFirst("home 200 days", t0),
     ) { (a, b, d), r, cats, h -> Inputs(a, b, d, r, cats, h) }
 
-    val budgets: StateFlow<List<app.khutru.data.BudgetCard>> = c.budgets.cards(c.categories.categories)
+    val budgets: StateFlow<List<app.khutru.data.BudgetCard>> = c.budgets.cards(c.categories.categories).logFirst("home budgets", t0)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val inboxCount: StateFlow<Int> = c.capture.inbox.map { it.size }
+    val inboxCount: StateFlow<Int> = c.capture.inbox.map { it.size }.logFirst("home inbox", t0)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** Home's headline: what was spent this month, and on what / by whom. Summed in SQL, so cheap at any size. */
@@ -148,7 +153,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
                     .sortedWith(compareBy({ it.id == null }, { -it.amount }))
                 SpendSummary(first, ppl.sumOf { it.amount }, prev.sumOf { it.amount }, catRows, personRows)
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        }.logFirst("home spend", t0).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val born = System.nanoTime()
     val state: StateFlow<HomeState> = combine(inputs, c.settings.display, c.sync.state) { i, display, sync -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
@@ -211,7 +216,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val gettingStartedHidden: StateFlow<Boolean> = c.settings.gettingStartedHidden
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     fun hideGettingStarted() = viewModelScope.launch { c.settings.setGettingStartedHidden() }
-    val budgetCount: StateFlow<Int> = c.budgets.cards(c.categories.categories).map { it.size }
+    // From the budgets already worked out for the widget, not a second pass over the month's entries.
+    val budgetCount: StateFlow<Int> = budgets.map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     val salarySetUp: StateFlow<Boolean> = c.salary.profile.map { it.gross > 0 }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -236,7 +242,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
                 val tax = c.salary.taxFor(p, date)
                 Payday(date, c.salary.split(p, preview = true).netTakeHome - tax, tax, disp.homeCurrency)
             }.getOrNull()
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        }.logFirst("home payday", t0).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun post(id: String) = viewModelScope.launch { c.txns.post(id) }
     fun skip(id: String) = viewModelScope.launch { c.txns.skip(id) }

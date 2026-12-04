@@ -43,6 +43,18 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            buildConfigField("boolean", "TEST_TOOLS", "false")
+        }
+        debug {
+            buildConfigField("boolean", "TEST_TOOLS", "true")
+        }
+        // Speed checks: release optimisations, but debug-signed (installs over a debug build, keeping its data) and with
+        // the test tools (50,000 test entries, opening any screen directly). Never shipped.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "TEST_TOOLS", "true")
         }
     }
     compileOptions {

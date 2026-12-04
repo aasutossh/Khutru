@@ -49,6 +49,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        startupMark("activity onCreate")
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) openRoute = intent?.getStringExtra(CaptureNotifier.EXTRA_OPEN)
@@ -73,6 +74,7 @@ class MainActivity : FragmentActivity() {
             }
             KhutruTheme(appearance) {
                 val sec = security ?: return@KhutruTheme
+                androidx.compose.runtime.SideEffect { startupMark("settings read") }
                 // Kept above the lock, so unlocking after a minute away returns to the same screen.
                 val nav = androidx.navigation.compose.rememberNavController()
                 // With the lock off the app counts as unlocked, so turning the lock on does not lock the user out at once.
@@ -105,6 +107,7 @@ class MainActivity : FragmentActivity() {
                     return@KhutruTheme
                 }
                 val features by container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features())
+                androidx.compose.runtime.SideEffect { startupMark("gates passed, nav composing") }
                 CompositionLocalProvider(LocalDisplay provides display, app.khutru.settings.LocalFeatures provides features) {
                     KhutruNav(
                         onTogglePrivacy = { scope.launch { container.settings.setPrivacyMode(!displaySettings.privacyMode) } },
