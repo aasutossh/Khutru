@@ -27,7 +27,12 @@ for link in "Spent in" "Came in" "See all"; do
   home
   node=$(find "$link")
   [ -z "$node" ] && { echo "SKIP $link (not on screen)"; continue; }
-  $T "$node" >/dev/null; sleep 2
+  # Several widgets have "See all" (Budgets, Bills, Recent): Recent's, the last one, is the one that opens a tab.
+  if [ "$link" = "See all" ]; then
+    for i in 1 2 3 4 5 6; do $A shell input swipe 540 1600 540 900 300; done; sleep 1
+    n=$(dump | grep -o 'text="See all"' | wc -l); $T "See all" $((n - 1)) >/dev/null
+  else $T "$node" >/dev/null; fi
+  sleep 2
   tabs "$link"
 done
 # A screen opened on top of Home must come back to Home with Back.
