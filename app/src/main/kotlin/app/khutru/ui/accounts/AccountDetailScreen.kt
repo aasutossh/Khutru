@@ -284,18 +284,12 @@ fun AccountDetailScreen(
 private fun CorrectBalanceDialog(currentLabel: String, currencyCode: String, onDismiss: () -> Unit, onConfirm: (String, String?) -> Unit) {
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Correct balance") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Khutru shows $currentLabel. Enter the real balance; the difference is recorded as a correction, not as income or expense.")
-                OutlinedTextField(text, { text = it }, label = { Text("Actual balance ($currencyCode)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true)
-            }
-        },
-        confirmButton = { TextButton(onClick = { onConfirm(text, note.ifBlank { null }) }, enabled = text.isNotBlank()) { Text("Correct") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    app.khutru.ui.components.KSheet("Correct balance", onDismiss = onDismiss, primaryLabel = "Correct",
+        primaryEnabled = text.isNotBlank(), onPrimary = { onConfirm(text, note.ifBlank { null }) }) {
+        Text("Khutru shows $currentLabel. Enter the real balance; the difference is recorded as a correction, not as income or expense.",
+            Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Actual balance ($currencyCode)") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Note (optional)") }, singleLine = true)
+    }
 }

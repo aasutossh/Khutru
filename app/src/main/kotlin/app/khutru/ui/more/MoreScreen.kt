@@ -248,34 +248,29 @@ private fun SampleDataDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     val present by produceState<Boolean?>(null, busy) { value = sample.present() }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Sample data") },
-        text = {
-            Text(when {
-                busy -> "Working…"
-                present == true -> "The sample household is loaded (accounts marked \"Sample data\"). Remove it? Your own entries stay."
-                else -> "Adds a made-up household with four months of entries. Your own data is not changed; remove it here later."
-            })
+    // Debug builds only: a heavy user's history, to check speed.
+    val stress = if (BuildConfig.TEST_TOOLS) produceState(0, busy) { value = sample.stressCount() }.value else null
+    app.khutru.ui.components.KSheet(
+        title = "Sample data",
+        onDismiss = { if (!busy) onDismiss() },
+        primaryLabel = if (present == true) "Remove sample data" else "Add sample data",
+        primaryEnabled = !busy && present != null,
+        onPrimary = {
+            busy = true
+            scope.launch { if (present == true) sample.remove() else sample.load(); busy = false; onDismiss() }
         },
-        confirmButton = {
-            TextButton(enabled = !busy && present != null, onClick = {
+        secondaryLabel = stress?.let { if (it > 0) "Remove $it test entries" else "Add 50,000 test entries" },
+        onSecondary = {
+            if (!busy && stress != null) {
                 busy = true
-                scope.launch { if (present == true) sample.remove() else sample.load(); busy = false; onDismiss() }
-            }) { Text(if (present == true) "Remove sample data" else "Add sample data") }
-        },
-        dismissButton = {
-            Row {
-                // Debug builds only: a heavy user's history, to check speed.
-                if (BuildConfig.TEST_TOOLS) {
-                    val stress by produceState(0, busy) { value = sample.stressCount() }
-                    TextButton(enabled = !busy, onClick = {
-                        busy = true
-                        scope.launch { if (stress > 0) sample.removeStress() else sample.loadStress(); busy = false; onDismiss() }
-                    }) { Text(if (stress > 0) "Remove $stress test entries" else "Add 50,000 test entries") }
-                }
-                TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") }
+                scope.launch { if (stress > 0) sample.removeStress() else sample.loadStress(); busy = false; onDismiss() }
             }
         },
-    )
+    ) {
+        Text(when {
+            busy -> "Working…"
+            present == true -> "The sample household is loaded (accounts marked \"Sample data\"). Remove it? Your own entries stay."
+            else -> "Adds a made-up household with four months of entries. Your own data is not changed; remove it here later."
+        }, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

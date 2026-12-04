@@ -173,11 +173,7 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
             KCard { KNavRow("Undo a Cashew import", "Removes every entry that came from Cashew") { if (!ui.busy) confirmUndo = true } }
         }
     }
-    if (confirmUndo) AlertDialog(
-        onDismissRequest = { confirmUndo = false },
-        title = { Text("Remove imported entries?") },
-        text = { Text("Every entry that came from Cashew is deleted. Entries you added in Khutru stay.") },
-        confirmButton = { TextButton(onClick = { confirmUndo = false; vm.undo() }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { confirmUndo = false }) { Text("Cancel") } },
-    )
+    if (confirmUndo) app.khutru.ui.components.KConfirmSheet("Remove imported entries?", "Remove",
+        onConfirm = { confirmUndo = false; vm.undo() }, onDismiss = { confirmUndo = false },
+        body = "Every entry that came from Cashew is deleted. Entries you added in Khutru stay.")
 }

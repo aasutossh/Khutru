@@ -193,53 +193,32 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
         var pw by remember { mutableStateOf("") }
         var again by remember { mutableStateOf("") }
         val ok = pw.length >= 8 && pw == again
-        AlertDialog(
-            onDismissRequest = { askingPassword = false },
-            title = { Text("Backup password") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("At least 8 characters. Write it down somewhere safe: without it this backup cannot be restored.",
-                        style = MaterialTheme.typography.bodySmall)
-                    PasswordField(pw, { pw = it }, "Password")
-                    PasswordField(again, { again = it }, "Repeat password", isError = again.isNotEmpty() && again != pw)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = ok, onClick = {
-                    askingPassword = false; vm.prepareSave(pw); createProtected.launch("khutru-backup-${LocalDate.now()}.khutru")
-                }) { Text("Choose where to save") }
-            },
-            dismissButton = { TextButton(onClick = { askingPassword = false }) { Text("Cancel") } },
-        )
+        app.khutru.ui.components.KSheet("Backup password", onDismiss = { askingPassword = false },
+            primaryLabel = "Choose where to save", primaryEnabled = ok,
+            onPrimary = { askingPassword = false; vm.prepareSave(pw); createProtected.launch("khutru-backup-${LocalDate.now()}.khutru") }) {
+            Text("At least 8 characters. Write it down somewhere safe: without it this backup cannot be restored.",
+                Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PasswordField(pw, { pw = it }, "Password")
+            PasswordField(again, { again = it }, "Repeat password", isError = again.isNotEmpty() && again != pw)
+        }
     }
     ui.needsPassword?.let { uri ->
         var pw by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = vm::cancelRestore,
-            title = { Text("Password for this backup") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This backup is protected. Enter the password used when it was saved.")
-                    PasswordField(pw, { pw = it }, "Password")
-                    ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = { TextButton(enabled = pw.isNotEmpty() && !ui.busy, onClick = { vm.inspect(uri, pw) }) { Text("Open") } },
-            dismissButton = { TextButton(onClick = vm::cancelRestore) { Text("Cancel") } },
-        )
+        app.khutru.ui.components.KSheet("Password for this backup", onDismiss = vm::cancelRestore,
+            primaryLabel = "Open", primaryEnabled = pw.isNotEmpty() && !ui.busy, onPrimary = { vm.inspect(uri, pw) }) {
+            Text("This backup is protected. Enter the password used when it was saved.", Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PasswordField(pw, { pw = it }, "Password")
+            ui.error?.let { Text(it, Modifier.padding(start = 4.dp), color = MaterialTheme.colorScheme.error) }
+        }
     }
     ui.pending?.let { (_, info) ->
         val created = Instant.ofEpochMilli(info.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
-        AlertDialog(
-            onDismissRequest = vm::cancelRestore,
-            title = { Text("Replace all data?") },
-            text = {
-                Text("Backup from ${d.date(created)}: ${info.rows["txn"] ?: 0} entries, ${info.rows["account"] ?: 0} accounts, " +
-                    "${info.rows["category"] ?: 0} categories, ${info.total} records in all.\n\nEverything currently on this phone will be replaced. " +
-                    "Save a backup first if you are unsure.")
-            },
-            confirmButton = { TextButton(onClick = vm::confirmRestore) { Text("Replace", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = vm::cancelRestore) { Text("Cancel") } },
+        app.khutru.ui.components.KConfirmSheet(
+            title = "Replace all data?", confirmLabel = "Replace", onConfirm = vm::confirmRestore, onDismiss = vm::cancelRestore,
+            body = "Backup from ${d.date(created)}: ${info.rows["txn"] ?: 0} entries, ${info.rows["account"] ?: 0} accounts, " +
+                "${info.rows["category"] ?: 0} categories, ${info.total} records in all.\n\nEverything currently on this phone will be replaced. " +
+                "Save a backup first if you are unsure.",
         )
     }
 }

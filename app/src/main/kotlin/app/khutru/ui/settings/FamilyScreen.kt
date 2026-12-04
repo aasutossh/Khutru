@@ -222,42 +222,36 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
     sharing?.let { a ->
         val people = ui.members.values.flatten().filter { it.userId != sync.userId }.distinctBy { it.userId }
         val current = shares[a.id].orEmpty().filter { !it.deleted }.associate { it.userId to it.role }
-        AlertDialog(
-            onDismissRequest = { sharing = null },
-            title = { Text("Share ${a.name}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (people.isEmpty()) Text("No one else is in your family yet. Send them the invite first.")
-                    people.forEach { p ->
-                        Column {
-                            Text(p.name, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(current[p.userId] == null, { vm.share(a.id, p.userId, null) }, label = { Text("Private") })
-                                FilterChip(current[p.userId] == ShareRole.VIEWER, { vm.share(a.id, p.userId, ShareRole.VIEWER) }, label = { Text("View") })
-                                FilterChip(current[p.userId] == ShareRole.EDITOR, { vm.share(a.id, p.userId, ShareRole.EDITOR) }, label = { Text("Edit") })
-                            }
-                        }
+        app.khutru.ui.components.KSheet("Share ${a.name}", onDismiss = { sharing = null }, primaryLabel = "Done", onPrimary = { sharing = null }) {
+            if (people.isEmpty()) Text("No one else is in your family yet. Send them the invite first.", Modifier.padding(start = 4.dp))
+            people.forEach { p ->
+                Column(Modifier.padding(start = 4.dp)) {
+                    Text(p.name, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(current[p.userId] == null, { vm.share(a.id, p.userId, null) }, label = { Text("Private") })
+                        FilterChip(current[p.userId] == ShareRole.VIEWER, { vm.share(a.id, p.userId, ShareRole.VIEWER) }, label = { Text("View") })
+                        FilterChip(current[p.userId] == ShareRole.EDITOR, { vm.share(a.id, p.userId, ShareRole.EDITOR) }, label = { Text("Edit") })
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { sharing = null }) { Text("Done") } },
-        )
+            }
+        }
     }
     if (editingName) {
         var name by remember { mutableStateOf(ui.myName) }
-        AlertDialog(onDismissRequest = { editingName = false }, title = { Text("Your name in the family") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("e.g. Aama, Ram") }) },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.setName(name); editingName = false }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { editingName = false }) { Text("Cancel") } })
+        app.khutru.ui.components.KSheet("Your name in the family", onDismiss = { editingName = false }, primaryLabel = "Save",
+            primaryEnabled = name.isNotBlank(), onPrimary = { vm.setName(name); editingName = false }) {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("e.g. Aama, Ram") })
+        }
     }
     confirm?.let { (f, m) ->
         val leaving = m.userId == sync.userId
-        AlertDialog(onDismissRequest = { confirm = null },
-            title = { Text(if (leaving) "Leave ${f.name}?" else "Remove ${m.name}?") },
-            text = { Text(if (leaving) "You can join again with a new invite. Accounts you shared stay shared until you change them below."
-                else "${m.name} can no longer find this family. Unshare any accounts you shared with them under \"Share your accounts\".") },
-            confirmButton = { TextButton(onClick = { vm.remove(f, m); confirm = null }) { Text(if (leaving) "Leave" else "Remove") } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } })
+        app.khutru.ui.components.KConfirmSheet(
+            title = if (leaving) "Leave ${f.name}?" else "Remove ${m.name}?",
+            confirmLabel = if (leaving) "Leave" else "Remove",
+            onConfirm = { vm.remove(f, m); confirm = null }, onDismiss = { confirm = null },
+            body = if (leaving) "You can join again with a new invite. Accounts you shared stay shared until you change them below."
+                else "${m.name} can no longer find this family. Unshare any accounts you shared with them under \"Share your accounts\".",
+        )
     }
 }
 

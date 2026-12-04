@@ -127,18 +127,11 @@ fun TagsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, vm: TagsViewModel =
     if (creating) {
         var name by remember { mutableStateOf("") }
         var addToNew by remember { mutableStateOf(true) }
-        AlertDialog(
-            onDismissRequest = { creating = false },
-            title = { Text("New tag") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KField(name, { name = it }, "Name", placeholder = "Pokhara trip")
-                    KToggleRow("Add to new entries", addToNew, { addToNew = it }, subtitle = "Until you switch it off")
-                }
-            },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.create(name, addToNew); creating = false }) { Text("Add tag") } },
-            dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } },
-        )
+        app.khutru.ui.components.KSheet("New tag", onDismiss = { creating = false }, primaryLabel = "Add tag",
+            primaryEnabled = name.isNotBlank(), onPrimary = { vm.create(name, addToNew); creating = false }) {
+            KField(name, { name = it }, "Name", placeholder = "Pokhara trip")
+            KToggleRow("Add to new entries", addToNew, { addToNew = it }, subtitle = "Until you switch it off")
+        }
     }
 }
 
@@ -251,13 +244,12 @@ fun TagDetailScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: TagDeta
     }
     if (renaming) {
         var name by remember { mutableStateOf(sum?.name.orEmpty()) }
-        AlertDialog(onDismissRequest = { renaming = false }, title = { Text("Rename tag") },
-            text = { KField(name, { name = it }, "Name") },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.rename(name); renaming = false }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } })
+        app.khutru.ui.components.KSheet("Rename tag", onDismiss = { renaming = false }, primaryLabel = "Rename",
+            primaryEnabled = name.isNotBlank(), onPrimary = { vm.rename(name); renaming = false }) {
+            KField(name, { name = it }, "Name")
+        }
     }
-    if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete #${sum?.name}?") },
-        text = { Text("Its entries stay; only the tag is removed from them.") },
-        confirmButton = { TextButton(onClick = { vm.delete(); deleting = false; left = true; onBack() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
+    if (deleting) app.khutru.ui.components.KConfirmSheet("Delete #${sum?.name}?", "Delete",
+        onConfirm = { vm.delete(); deleting = false; left = true; onBack() }, onDismiss = { deleting = false },
+        body = "Its entries stay; only the tag is removed from them.")
 }

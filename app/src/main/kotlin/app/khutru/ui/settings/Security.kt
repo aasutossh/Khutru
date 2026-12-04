@@ -48,6 +48,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.heightIn
 import app.khutru.settings.SecuritySettings
 import app.khutru.KhutruApp
@@ -174,16 +175,13 @@ private fun PinLockScreen(activity: FragmentActivity, security: SecuritySettings
             androidx.compose.material3.TextButton(onClick = { forgot = true }) { Text("Forgot PIN?") }
         }
     }
-    if (forgot) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { forgot = false },
-        title = { Text("Forgot your PIN?") },
-        text = {
-            Text("The PIN cannot be recovered, by design: not even the phone's own lock opens Khutru. " +
-                "The only way in is to clear Khutru's data in Android settings (Apps → Khutru → Storage). " +
-                "If you sync, sign in again afterwards and your entries come back; otherwise they are lost.")
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { forgot = false }) { Text("OK") } },
-    )
+    if (forgot) app.khutru.ui.components.KSheet("Forgot your PIN?", onDismiss = { forgot = false },
+        primaryLabel = "Got it", onPrimary = { forgot = false }) {
+        Text("The PIN cannot be recovered, by design: not even the phone's own lock opens Khutru. " +
+            "The only way in is to clear Khutru's data in Android settings (Apps → Khutru → Storage). " +
+            "If you sync, sign in again afterwards and your entries come back; otherwise they are lost.",
+            Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 private fun Modifier.pinDot(color: androidx.compose.ui.graphics.Color) =
@@ -202,31 +200,31 @@ fun SetPinDialog(onDismiss: () -> Unit, onSet: (String) -> Unit) {
     var confirming by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val value = if (confirming) second else first
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (confirming) "Repeat the PIN" else "Choose a PIN") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("4 to 6 digits, separate from your phone's lock.",
-                    style = MaterialTheme.typography.bodySmall)
-                androidx.compose.material3.OutlinedTextField(
-                    value, { v -> val d = v.filter(Char::isDigit).take(6); if (confirming) second = d else first = d; error = null },
-                    singleLine = true, label = { Text("PIN") },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
-                    isError = error != null, supportingText = { error?.let { Text(it) } },
-                )
-            }
+    // The sheet's button lets go of the field; take it back for the next step so the keypad stays up.
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(confirming, error) { if (confirming || error != null) focus.requestFocus() }
+    app.khutru.ui.components.KSheet(
+        title = if (confirming) "Repeat the PIN" else "Choose a PIN",
+        onDismiss = onDismiss,
+        primaryLabel = if (confirming) "Set PIN" else "Next",
+        primaryEnabled = value.length >= 4,
+        onPrimary = {
+            if (!confirming) { confirming = true; second = "" }
+            else if (second == first) onSet(first)
+            else { error = "The PINs do not match. Try again."; confirming = false; first = ""; second = "" }
         },
-        confirmButton = {
-            androidx.compose.material3.TextButton(enabled = value.length >= 4, onClick = {
-                if (!confirming) { confirming = true; second = "" }
-                else if (second == first) onSet(first)
-                else { error = "The PINs do not match. Try again."; confirming = false; first = ""; second = "" }
-            }) { Text(if (confirming) "Set PIN" else "Next") }
-        },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ) {
+        Text("4 to 6 digits, separate from your phone's lock.", Modifier.padding(start = 4.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.material3.OutlinedTextField(
+            value, { v -> val d = v.filter(Char::isDigit).take(6); if (confirming) second = d else first = d; error = null },
+            Modifier.fillMaxWidth().focusRequester(focus),
+            singleLine = true, label = { Text("PIN") },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+            isError = error != null, supportingText = { error?.let { Text(it) } },
+        )
+    }
 }
 
 /** Asks for the current Khutru PIN before a change; [onOk] runs when it is right. */
@@ -236,30 +234,26 @@ fun CheckPinDialog(title: String, onDismiss: () -> Unit, onOk: () -> Unit) {
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            androidx.compose.material3.OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6); error = null }, singleLine = true,
-                label = { Text("Current PIN") },
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
-                isError = error != null, supportingText = { error?.let { Text(it) } })
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton(enabled = pin.length >= 4, onClick = {
-                scope.launch {
-                    val r = c.settings.checkPin(pin)
-                    when {
-                        r.ok -> onOk()
-                        r.waitMs > 0 -> { error = "Too many wrong tries. Try again in ${formatWait(r.waitMs)}."; pin = "" }
-                        else -> { error = "Wrong PIN"; pin = "" }
-                    }
-                }
-            }) { Text("OK") }
-        },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    // The sheet's button lets go of the field; after a wrong PIN take it back so the keypad stays up.
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(error) { if (error != null) focus.requestFocus() }
+    app.khutru.ui.components.KSheet(title, onDismiss = onDismiss, primaryLabel = "Continue", primaryEnabled = pin.length >= 4, onPrimary = {
+        scope.launch {
+            val r = c.settings.checkPin(pin)
+            when {
+                r.ok -> onOk()
+                r.waitMs > 0 -> { error = "Too many wrong tries. Try again in ${formatWait(r.waitMs)}."; pin = "" }
+                else -> { error = "Wrong PIN"; pin = "" }
+            }
+        }
+    }) {
+        androidx.compose.material3.OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6); error = null },
+            Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+            label = { Text("Current PIN") },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+            isError = error != null, supportingText = { error?.let { Text(it) } })
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

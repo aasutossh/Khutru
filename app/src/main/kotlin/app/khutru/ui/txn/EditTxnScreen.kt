@@ -94,6 +94,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Tag
 import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KConfirmSheet
+import app.khutru.ui.components.KSheet
+import app.khutru.ui.components.KSheetOption
+import app.khutru.ui.components.KSheetOptions
 import app.khutru.ui.components.KToggleRow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -125,7 +129,7 @@ private const val INTEREST = "interest"
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditTxnScreen(
-    onDone: () -> Unit, onSalary: (String) -> Unit = {}, onEditSteps: () -> Unit = {},
+    onDone: () -> Unit, onEditSteps: () -> Unit = {},
     vm: EditTxnViewModel = viewModel(factory = EditTxnViewModel.Factory),
 ) {
     val s by vm.ui.collectAsStateWithLifecycle()
@@ -154,6 +158,7 @@ fun EditTxnScreen(
     val quick by vm.quickEntries.collectAsStateWithLifecycle()
     val quickSaved by vm.quickSaved.collectAsStateWithLifecycle()
     var namingQuick by remember { mutableStateOf(false) }
+    var salarySheet by remember { mutableStateOf<String?>(null) } // "record" or "bonus"
 
     // A plain new entry asks its questions step by step first (Settings → Quick add steps); null = the full form.
     val stepsCfg by vm.addSteps.collectAsStateWithLifecycle()
@@ -291,12 +296,12 @@ fun EditTxnScreen(
                         ) { Text(label, maxLines = 1, softWrap = false) }
                     }
                 }
-                // Salary and bonus are recorded by the Salary screen (SSF, CIT and tax split out); offer them here too.
+                // Salary and bonus have their own sheets (SSF, CIT and tax split out), opened right here.
                 if (s.isNew && loanMode == null && s.type == TxnType.INCOME && features[app.khutru.settings.Feature.SALARY]) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AssistChip(onClick = { onSalary("record") }, label = { Text("Salary") },
+                        AssistChip(onClick = { salarySheet = "record" }, label = { Text("Salary") },
                             leadingIcon = { Icon(Icons.Filled.Work, null, Modifier.size(18.dp)) })
-                        AssistChip(onClick = { onSalary("bonus") }, label = { Text("Bonus") },
+                        AssistChip(onClick = { salarySheet = "bonus" }, label = { Text("Bonus") },
                             leadingIcon = { Icon(Icons.Filled.Redeem, null, Modifier.size(18.dp)) })
                     }
                 }
@@ -539,42 +544,38 @@ fun EditTxnScreen(
     if (showHistory) HistorySheet(vm, accounts, catById, people, onDismiss = { showHistory = false })
     if (addingPerson) {
         var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { addingPerson = false },
-            title = { Text("Add person") },
-            text = {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
-            },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.addPerson(name); addingPerson = false }) { Text("Add") } },
-            dismissButton = { TextButton(onClick = { addingPerson = false }) { Text("Cancel") } },
-        )
+        KSheet("Add person", onDismiss = { addingPerson = false }, primaryLabel = "Add", primaryEnabled = name.isNotBlank(),
+            onPrimary = { vm.addPerson(name); addingPerson = false }) {
+            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
+        }
     }
     if (showDate) KDatePickerDialog(s.date, onDismiss = { showDate = false }) { vm.setDate(it); showDate = false }
     if (showTime) TimeDialog(s.time, onDismiss = { showTime = false }) { vm.setTime(it); showTime = false }
     if (namingQuick) {
         var name by remember { mutableStateOf(s.title.ifBlank { catById[s.categoryId]?.name.orEmpty() }) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { namingQuick = false },
-            title = { Text("Save as quick entry") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Keeps the account, category, title and amount (leave the amount empty to type it each time).",
-                        style = MaterialTheme.typography.bodySmall)
-                    androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") })
-                }
-            },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { namingQuick = false; vm.saveAsQuick(name) }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { namingQuick = false }) { Text("Cancel") } },
-        )
+        KSheet("Save as quick entry", onDismiss = { namingQuick = false }, primaryLabel = "Save", primaryEnabled = name.isNotBlank(),
+            onPrimary = { namingQuick = false; vm.saveAsQuick(name) }) {
+            Text("Keeps the account, category, title and amount (leave the amount empty to type it each time).",
+                Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
+        }
     }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete this entry?") },
-        text = { Text("It moves to the trash; you can restore it for 30 days.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete() }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-    )
+    // Recorded salary or bonus entries are saved by the sheet: leave the editor as a save does.
+    when (salarySheet) {
+        "record" -> app.khutru.ui.settings.RecordSalarySheet(onDismiss = { salarySheet = null }, onRecorded = {
+            salarySheet = null
+            android.widget.Toast.makeText(context, "Salary recorded", android.widget.Toast.LENGTH_SHORT).show()
+            onDone()
+        })
+        "bonus" -> app.khutru.ui.settings.RecordBonusSheet(onDismiss = { salarySheet = null }, onRecorded = {
+            salarySheet = null
+            android.widget.Toast.makeText(context, "Bonus recorded", android.widget.Toast.LENGTH_SHORT).show()
+            onDone()
+        })
+    }
+    if (confirmDelete) KConfirmSheet("Delete this entry?", "Delete", onConfirm = { confirmDelete = false; vm.delete() },
+        onDismiss = { confirmDelete = false }, body = "It moves to the trash; you can restore it for 30 days.")
 }
 
 @Composable
@@ -757,10 +758,8 @@ private fun HistorySheet(
         money = { d.money(it, ccy) }, date = { d.date(it) },
     )
     val timeFmt = remember { java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH) }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("History", style = MaterialTheme.typography.titleLarge)
+    KSheet("History", onDismiss = onDismiss) {
+        Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (raw.isEmpty()) Text("No changes recorded yet.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             raw.forEach { a ->
@@ -785,44 +784,44 @@ private fun RecurringPicker(vm: EditTxnViewModel, rules: List<app.khutru.data.db
     var rule by remember { mutableStateOf(rules.firstOrNull { it.id == s.recurringId }) }
     var payments by remember { mutableStateOf<List<app.khutru.data.ScheduledPayment>?>(null) }
     androidx.compose.runtime.LaunchedEffect(rule?.id) { payments = null; rule?.let { payments = vm.paymentsFor(it.id) } }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(rule?.let { "Which ${it.name} payment?" } ?: "Recurring payment") },
-        text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                val r = rule
-                if (r == null) {
-                    Text("Count this entry as a payment of:",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    rules.forEach { x -> TextButton(onClick = { rule = x }, modifier = Modifier.fillMaxWidth()) { Text(x.name, Modifier.fillMaxWidth()) } }
-                    if (s.recurringId != null) TextButton(onClick = { vm.setRecurring(null, null); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Not a recurring payment", Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.error)
-                    }
-                } else when (val list = payments) {
-                    null -> Text("Loading…")
-                    else -> {
-                        if (list.isEmpty()) Text("No open payments for this rule.")
-                        list.forEach { p ->
-                            val tag = when (p.state) {
-                                app.khutru.data.PaymentState.MISSING -> "missing"
-                                app.khutru.data.PaymentState.DUE -> "due"
-                                app.khutru.data.PaymentState.UPCOMING -> "pay early"
-                                app.khutru.data.PaymentState.PAID -> "this entry"
-                                app.khutru.data.PaymentState.SKIPPED -> "skipped"
-                            }
-                            TextButton(onClick = { vm.setRecurring(r.id, p.date); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
-                                Text(d.shortDate(p.date), Modifier.weight(1f))
-                                Text(tag, color = if (p.state == app.khutru.data.PaymentState.MISSING) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+    val r = rule
+    KSheet(
+        title = r?.let { "Which ${it.name} payment?" } ?: "Recurring payment",
+        onDismiss = onDismiss,
+        secondaryLabel = when {
+            r != null -> "Other rule"
+            s.recurringId != null -> "Not a recurring payment"
+            else -> null
+        },
+        onSecondary = { if (r != null) rule = null else { vm.setRecurring(null, null); onDismiss() } },
+    ) {
+        if (r == null) {
+            Text("Count this entry as a payment of:", Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            KSheetOptions {
+                rules.forEach { x -> KSheetOption(x.name, x.id == s.recurringId, onClick = { rule = x }) }
+            }
+        } else when (val list = payments) {
+            null -> Text("Loading…", Modifier.padding(start = 4.dp))
+            else -> {
+                if (list.isEmpty()) Text("No open payments for this rule.", Modifier.padding(start = 4.dp))
+                KSheetOptions {
+                    list.forEach { p ->
+                        val tag = when (p.state) {
+                            app.khutru.data.PaymentState.MISSING -> "missing"
+                            app.khutru.data.PaymentState.DUE -> "due"
+                            app.khutru.data.PaymentState.UPCOMING -> "pay early"
+                            app.khutru.data.PaymentState.PAID -> "this entry"
+                            app.khutru.data.PaymentState.SKIPPED -> "skipped"
                         }
-                        TextButton(onClick = { rule = null }) { Text("‹ Other rule") }
+                        KSheetOption(d.shortDate(p.date), p.state == app.khutru.data.PaymentState.PAID,
+                            onClick = { vm.setRecurring(r.id, p.date); onDismiss() }, detail = tag,
+                            detailColor = if (p.state == app.khutru.data.PaymentState.MISSING) MaterialTheme.colorScheme.error else null)
                     }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 /**
@@ -1025,9 +1024,6 @@ private fun TagPickerSheet(
     all: List<app.khutru.data.db.TagEntity>, selected: List<String>, active: String?,
     onToggle: (String) -> Unit, onCreate: (String) -> Unit, onSetActive: (String?) -> Unit, onDismiss: () -> Unit,
 ) {
-    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    fun close() { scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() } }
     var q by rememberSaveable { mutableStateOf("") }
     val query = q.trim().removePrefix("#").trim().replace(Regex("""\s+"""), " ")
     // Order fixed for the sheet's life, so chips do not jump while tapping: tags already on the entry, the one on for
@@ -1048,9 +1044,7 @@ private fun TagPickerSheet(
         q = ""
     }
 
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Tags", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+    KSheet("Tags", onDismiss = onDismiss, primaryLabel = "Done", onPrimary = onDismiss) {
             OutlinedTextField(
                 value = q, onValueChange = { q = it }, singleLine = true, shape = MaterialTheme.shapes.small,
                 label = { Text("Find or create a tag") }, placeholder = { Text("e.g. Pokhara trip") },
@@ -1096,9 +1090,5 @@ private fun TagPickerSheet(
                 KToggleRow("Add #${t.name} to new entries", active == t.id, { on -> onSetActive(if (on) t.id else null) },
                     subtitle = other?.let { "Instead of #${it.name}" } ?: "Until you switch it off")
             }
-            Button(onClick = ::close, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text("Done", style = MaterialTheme.typography.titleMedium)
-            }
-        }
     }
 }
