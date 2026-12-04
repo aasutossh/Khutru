@@ -546,10 +546,15 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
             val last = s.worth.lastOrNull()
             if (last == null) ChartCaption("Add an account with a balance to see your net worth here.")
             else {
-                Text(d.money(last.net), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                ChartCaption("Assets ${d.money(last.assets, compact = true)} · Owed ${d.money(last.liabilities, compact = true)} · Locked ${d.money(last.locked, compact = true)}")
-                WorthLine(s.worth)
-                ChartCaption("Solid line: net worth · dashed: without locked savings")
+                // With loans, the big figure leaves them out and the figure after loans shows under it.
+                val loans = s.worth.any { it.loans > 0 }
+                Text(d.money(if (loans) last.withoutLoans else last.net), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (loans) Text("Without loans. After loans: ${d.money(last.net, compact = true)}", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ChartCaption("Assets ${d.money(last.assets, compact = true)} · Owed ${d.money(last.liabilities, compact = true)}" +
+                    (if (loans) " (loans ${d.money(last.loans, compact = true)})" else "") + " · Locked ${d.money(last.locked, compact = true)}")
+                WorthLine(s.worth, loans)
+                ChartCaption(if (loans) "Solid line: without loans · dashed: also without locked savings" else "Solid line: net worth · dashed: without locked savings")
             }
         }
     }

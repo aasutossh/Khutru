@@ -105,6 +105,20 @@ class ReportsTest {
         assertEquals(6_000_00, w.liabilities)
         assertEquals(50_000_00, w.locked)
         assertEquals(w.net - 50_000_00, w.liquid)
+        // A card is a liability but not a loan, so it stays in the figure without loans.
+        assertEquals(0L, w.loans)
+        assertEquals(w.net, w.withoutLoans)
+    }
+
+    @Test fun netWorthWithoutLoansLeavesOutOnlyLoanDebt() {
+        val accts = listOf(LedgerAccount("bank", "Bank", "NPR", opening = 100_000_00),
+            LedgerAccount("card", "Card", "NPR", opening = -5_000_00, liability = true),
+            LedgerAccount("home", "Home loan", "NPR", opening = -2_500_000_00, liability = true, loan = true),
+            LedgerAccount("lent", "Lent to Hari", "NPR", opening = 20_000_00, liability = true, loan = true))
+        val w = Reports(Ledger(accts, categories, emptyList(), "NPR"), PeriodCalculator(CalendarMode.BS)).worthAt(d(11, 30))
+        assertEquals(2_500_000_00L, w.loans)
+        assertEquals(100_000_00L + 20_000_00 - 5_000_00 - 2_500_000_00, w.net)
+        assertEquals(100_000_00L + 20_000_00 - 5_000_00, w.withoutLoans)
     }
 
     @Test fun payeesMergeCaseAndSpaces() {

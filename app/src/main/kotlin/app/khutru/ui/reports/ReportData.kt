@@ -31,7 +31,7 @@ import java.time.ZoneId
 object LedgerMapper {
     fun account(a: AccountEntity) = LedgerAccount(
         id = a.id, name = a.name, currency = a.currency, opening = a.openingBalance,
-        liability = a.kind == AccountKind.CREDIT_CARD || a.kind == AccountKind.LOAN,
+        liability = a.kind == AccountKind.CREDIT_CARD || a.kind == AccountKind.LOAN, loan = a.kind == AccountKind.LOAN,
         locked = a.locked, excludeFromReports = a.excludeFromReports,
     )
 
@@ -71,8 +71,8 @@ class TableBuilder(private val d: Display, private val ccy: Currency, private va
     )
 
     fun netWorth(w: List<WorthPoint>) = ReportTable(
-        "Net worth", listOf("Date", "Assets", "Liabilities", "Net worth", "Locked savings", "Liquid"),
-        w.map { listOf(text(d.date(it.date)), m(it.assets), m(it.liabilities), m(it.net), m(it.locked), m(it.liquid)) },
+        "Net worth", listOf("Date", "Assets", "Liabilities", "Of which loans", "Net worth without loans", "Net worth", "Locked savings", "Liquid"),
+        w.map { listOf(text(d.date(it.date)), m(it.assets), m(it.liabilities), m(it.loans), m(it.withoutLoans), m(it.net), m(it.locked), m(it.liquid)) },
         listOf(rangeNote),
     )
 

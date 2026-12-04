@@ -660,14 +660,23 @@ private fun suffix(n: Int) = if (n in 11..13) "th" else when (n % 10) { 1 -> "st
 @Composable
 private fun NetWorthWidget(state: HomeState, onOpenReports: () -> Unit, edit: () -> Unit) {
     val d = LocalDisplay.current
+    // The big figure leaves loans out (a home loan whose house is not recorded would sink it); the figure after loans
+    // shows smaller under it.
+    val loans = state.loansOwed > 0
+    val main = state.netWorth + state.loansOwed
     KCard(onClick = onOpenReports, onLongClick = edit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Net worth", style = MaterialTheme.typography.titleMedium)
-                Text("What you have minus what you owe", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (loans) "Without loans" else "What you have minus what you owe",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(d.money(state.netWorth.rupees(), compact = true), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                color = if (state.netWorth < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
+            Column(horizontalAlignment = Alignment.End) {
+                Text(d.money(main.rupees(), compact = true), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    color = if (main < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
+                if (loans) Text("After loans ${d.money(state.netWorth.rupees(), compact = true)}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Text("You have ${d.money(state.have.rupees(), compact = true)}" + (if (state.locked != 0L) " · Funds ${d.money(state.locked.rupees(), compact = true)}" else "") +
             (if (state.owe > 0) " · You owe ${d.money(state.owe.rupees(), compact = true)}" else ""),

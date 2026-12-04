@@ -31,8 +31,11 @@ data class TrendSeries(val key: String?, val name: String, val values: List<Long
 }
 data class Trend(val periods: List<Period>, val series: List<TrendSeries>)
 
-data class WorthPoint(val date: LocalDate, val assets: Long, val liabilities: Long, val locked: Long) {
+data class WorthPoint(val date: LocalDate, val assets: Long, val liabilities: Long, val locked: Long, val loans: Long = 0) {
     val net: Long get() = assets - liabilities
+    /** Net worth leaving out what is owed on loans ([loans] is part of [liabilities]). A home loan whose house is not
+     *  recorded would otherwise sink the whole figure, so screens show this first and [net] beside it. */
+    val withoutLoans: Long get() = net + loans
     /** Net worth minus locked savings: money you can actually use. */
     val liquid: Long get() = net - locked
 }
@@ -165,13 +168,14 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
         periods.buckets(range, bucket, clip = true).map { worthAt(it.endInclusive) }
 
     fun worthAt(date: LocalDate): WorthPoint {
-        var assets = 0L; var liab = 0L; var locked = 0L
+        var assets = 0L; var liab = 0L; var locked = 0L; var loans = 0L
         ledger.accounts.values.forEach { a ->
             val b = ledger.balance(a.id, date)
             if (b >= 0) assets += b else liab += -b
             if (a.locked && b > 0) locked += b
+            if (a.loan && b < 0) loans += -b
         }
-        return WorthPoint(date, assets, liab, locked)
+        return WorthPoint(date, assets, liab, locked, loans)
     }
 
     fun balanceHistory(accountId: String, range: DateRange, bucket: PeriodType): List<Pair<LocalDate, Long>> =

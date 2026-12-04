@@ -94,8 +94,11 @@ data class YearReview(
     val changes: List<YearChange>,
     val charges: List<Slice>,
     val largest: List<app.khutru.core.report.Entry>,
+    /** Net worth without loans; [worthStartAfterLoans] and [worthEndAfterLoans] count them. */
     val worthStart: Long,
     val worthEnd: Long,
+    val worthStartAfterLoans: Long,
+    val worthEndAfterLoans: Long,
     val colors: Map<String, Int>,
 ) {
     val saved: Long get() = totals.income - totals.expense
@@ -134,7 +137,7 @@ class YearReviewViewModel(private val c: AppContainer) : ViewModel() {
             val current = FiscalYear.of(today)
             val firstYear = first?.let { FiscalYear.of(java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate()) } ?: current
             val years = generateSequence(current) { it.previous() }.takeWhile { it.startYear >= firstYear.startYear }.take(30).toList()
-            fun worth(d: LocalDate) = r.worthAt(d).let { it.assets - it.liabilities }
+            val startWorth = r.worthAt(year.start.minusDays(1)); val endWorth = r.worthAt(end)
             YearReview(
                 fy = year, years = years, running = end < year.endInclusive, range = range,
                 totals = r.totals(range), previous = r.totals(prevRange),
@@ -143,7 +146,8 @@ class YearReviewViewModel(private val c: AppContainer) : ViewModel() {
                 changes = changes,
                 charges = fees?.let { r.categoryBreakdown(range, income = false, parentId = it).filter { s -> s.name.lowercase() in chargeNames && s.amount > 0 } }.orEmpty(),
                 largest = r.yearSummary(range).largestExpenses,
-                worthStart = worth(year.start.minusDays(1)), worthEnd = worth(end),
+                worthStart = startWorth.withoutLoans, worthEnd = endWorth.withoutLoans,
+                worthStartAfterLoans = startWorth.net, worthEndAfterLoans = endWorth.net,
                 colors = cats.mapNotNull { cat -> cat.color?.let { cat.id to it } }.toMap(),
             )
         }.flowOn(Dispatchers.Default)
@@ -295,6 +299,9 @@ private fun WorthCard(y: YearReview) {
         val diff = y.worthEnd - y.worthStart
         Text((if (diff >= 0) "Up " else "Down ") + d.money(kotlin.math.abs(diff)),
             color = if (diff >= 0) MoneyColors.income() else MoneyColors.expense(), fontWeight = FontWeight.SemiBold)
+        if (y.worthStartAfterLoans != y.worthStart || y.worthEndAfterLoans != y.worthEnd)
+            Text("Without loans. After loans: ${d.money(y.worthStartAfterLoans, compact = true)} → ${d.money(y.worthEndAfterLoans, compact = true)}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

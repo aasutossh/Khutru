@@ -250,18 +250,23 @@ fun ChartCaption(text: String) = Text(text, style = MaterialTheme.typography.bod
 @Composable
 fun LegendDot(color: Color) = Box(Modifier.size(10.dp).clip(CircleShape).background(color))
 
-/** Net-worth line with a shaded area; liquid (excluding locked savings) as a dashed second line. First and last month marked. */
+/**
+ * Net-worth line with a shaded area, and a dashed line that also leaves out locked savings; first and last month marked.
+ * With [loans], both lines leave loans out (a large loan on the same scale would flatten them).
+ */
 @Composable
-fun WorthLine(points: List<WorthPoint>) {
+fun WorthLine(points: List<WorthPoint>, loans: Boolean = false) {
     val d = LocalDisplay.current
     val line = MaterialTheme.colorScheme.primary
     val liquid = MaterialTheme.colorScheme.tertiary
     val zero = MaterialTheme.colorScheme.outlineVariant
     if (points.isEmpty()) return
-    val values = points.flatMap { listOf(it.net, it.liquid) } + 0L
+    fun WorthPoint.main() = if (loans) withoutLoans else net
+    fun WorthPoint.second(): Long = main() - locked
+    val values = points.flatMap { listOf(it.main(), it.second()) } + 0L
     val min = values.min(); val max = values.max().takeIf { it != min } ?: (min + 1)
-    val described = "Net worth from ${d.money(points.first().net, compact = true)} in ${d.month(points.first().date)} " +
-        "to ${d.money(points.last().net, compact = true)} in ${d.month(points.last().date)}"
+    val described = "Net worth${if (loans) " without loans" else ""} from ${d.money(points.first().main(), compact = true)} in ${d.month(points.first().date)} " +
+        "to ${d.money(points.last().main(), compact = true)} in ${d.month(points.last().date)}"
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = described }) {
             fun x(i: Int) = if (points.size == 1) size.width / 2 else size.width * i / (points.size - 1)
@@ -269,21 +274,21 @@ fun WorthLine(points: List<WorthPoint>) {
             drawLine(zero, Offset(0f, y(0)), Offset(size.width, y(0)), 1.dp.toPx())
             val path = Path(); val area = Path()
             points.forEachIndexed { i, p ->
-                if (i == 0) { path.moveTo(x(i), y(p.net)); area.moveTo(x(i), size.height); area.lineTo(x(i), y(p.net)) }
-                else { path.lineTo(x(i), y(p.net)); area.lineTo(x(i), y(p.net)) }
+                if (i == 0) { path.moveTo(x(i), y(p.main())); area.moveTo(x(i), size.height); area.lineTo(x(i), y(p.main())) }
+                else { path.lineTo(x(i), y(p.main())); area.lineTo(x(i), y(p.main())) }
             }
             area.lineTo(x(points.lastIndex), size.height); area.close()
             drawPath(area, line.copy(alpha = 0.12f))
             drawPath(path, line, style = Stroke(3.dp.toPx()))
             val lp = Path()
-            points.forEachIndexed { i, p -> if (i == 0) lp.moveTo(x(i), y(p.liquid)) else lp.lineTo(x(i), y(p.liquid)) }
+            points.forEachIndexed { i, p -> if (i == 0) lp.moveTo(x(i), y(p.second())) else lp.lineTo(x(i), y(p.second())) }
             drawPath(lp, liquid, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
-            points.forEachIndexed { i, p -> drawCircle(line, 3.dp.toPx(), Offset(x(i), y(p.net))) }
+            points.forEachIndexed { i, p -> drawCircle(line, 3.dp.toPx(), Offset(x(i), y(p.main()))) }
         }
         Row(Modifier.fillMaxWidth()) {
-            Text(d.month(points.first().date) + "\n" + barLabel(d, points.first().net), Modifier.weight(1f),
+            Text(d.month(points.first().date) + "\n" + barLabel(d, points.first().main()), Modifier.weight(1f),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (points.size > 1) Text(d.month(points.last().date) + "\n" + barLabel(d, points.last().net), Modifier.weight(1f),
+            if (points.size > 1) Text(d.month(points.last().date) + "\n" + barLabel(d, points.last().main()), Modifier.weight(1f),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
         }
     }

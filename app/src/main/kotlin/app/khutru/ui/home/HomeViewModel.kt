@@ -40,6 +40,9 @@ data class HomeState(
     val accounts: List<AccountRow> = emptyList(),
     val available: Long = 0,
     val netWorth: Long = 0,
+    /** Owed on borrowed loans (positive). Home shows net worth without it first, as a home loan with no house recorded
+     *  would otherwise sink the whole figure. */
+    val loansOwed: Long = 0,
     val trend: List<app.khutru.core.report.FlowBucket> = emptyList(),
     val monthIncome: Long = 0,
     val monthExpense: Long = 0,
@@ -191,6 +194,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             accounts = rows,
             available = available,
             netWorth = netWorth,
+            loansOwed = -homeRows.filter { it.account.kind == AccountKind.LOAN && it.balance < 0 }.sumOf { it.balance },
             trend = app.khutru.data.CashFlowTrend.monthly(i.headers,
                 homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL && !it.account.excludeFromReports }.map { it.account.id }.toSet(),
                 app.khutru.core.calendar.PeriodCalculator(display.calendar), today, zone),

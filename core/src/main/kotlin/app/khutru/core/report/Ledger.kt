@@ -33,6 +33,8 @@ data class LedgerAccount(
     val opening: Long = 0,
     /** Credit cards and loans taken: a negative balance is money owed. */
     val liability: Boolean = false,
+    /** A loan account: what is owed on it is shown apart from net worth too ([WorthPoint.loans]). */
+    val loan: Boolean = false,
     /** Share capital, FD, SSF, CIT: counted in net worth, not in spendable money. */
     val locked: Boolean = false,
     val excludeFromReports: Boolean = false,
