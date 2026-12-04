@@ -222,10 +222,8 @@ fun EditTxnScreen(
             val pad = remember { androidx.compose.animation.core.MutableTransitionState(false) }
             pad.targetState = keypadFor != null
             Column {
-                // With the keypad up, the keypad keeps clear of the navigation bar, so the Save bar must not add it again.
-                Box(if (pad.currentState || pad.targetState) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier) {
-                    KBottomAction(if (s.isNew) "Save" else "Save changes", onClick = { vm.save() })
-                }
+                // With the keypad up, its own wide Done button replaces Save (Cashew style), so only one big button shows.
+                if (!pad.currentState && !pad.targetState) KBottomAction(if (s.isNew) "Save" else "Save changes", onClick = { vm.save() })
             AnimatedVisibility(
                 visibleState = pad,
                 enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
@@ -612,16 +610,20 @@ internal fun AmountDisplay(label: String, expr: String, preview: String?, color:
         border = if (focused) androidx.compose.foundation.BorderStroke(1.5.dp, color) else null,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Amount" },
     ) {
+        // As in Cashew: while a sum is typed, the sum shows small and the worked-out amount big.
+        val sum = CalcInput.isExpression(expr) && preview != null
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.End) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // Shrinks to fit beside the category tile, so long amounts and sums stay on one line.
-            Text(expr.ifEmpty { "0" }, style = MaterialTheme.typography.displayMedium, color = color,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (sum) Text(expr, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 18.sp))
+            }
+            // Shrinks to fit beside the category tile, so long amounts stay on one line.
+            Text(if (sum) preview!! else expr.ifEmpty { "0" }, style = MaterialTheme.typography.displayMedium, color = color,
                 fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 1,
                 modifier = Modifier.fillMaxWidth(),
                 autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 45.sp))
-            val isExpression = CalcInput.isExpression(expr)
-            if (isExpression && preview != null) Text("= $preview", style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

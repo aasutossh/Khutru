@@ -1,87 +1,80 @@
 package app.khutru.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.khutru.core.money.CalcInput
 
 /**
- * Amount keypad: phone-style digits, operators down the right, then clear / equals / done. A second operator replaces
- * the first; long-press ⌫ clears. Keys go to [onKey] as [CalcInput] keys.
+ * Amount keypad, laid out as in Cashew: one rounded block of keys with no gaps, digits on the left and ÷ × − + down
+ * the right, then one wide button under it. No "=" or "C": the amount shows the worked-out sum as you type, the button
+ * works it out, and holding ⌫ clears. A second operator replaces the first. Keys go to [onKey] as [CalcInput] keys.
  */
 @Composable
 fun CalculatorPad(onKey: (String) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, doneLabel: String = "Done") {
     val haptic = LocalHapticFeedback.current
     fun press(k: String) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onKey(k) }
     val rows = listOf(listOf("1", "2", "3", "÷"), listOf("4", "5", "6", "×"), listOf("7", "8", "9", "−"), listOf(".", "0", CalcInput.BACK, "+"))
-    // Tighter on small phones, so the account and category stay in view above the pad.
-    val small = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 720
-    Column(modifier.padding(horizontal = 10.dp, vertical = if (small) 4.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (small) 6.dp else 8.dp)) {
-        rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { k ->
-                    when {
-                        k == CalcInput.BACK -> Key(onClick = { press(k) }, onLong = { press(CalcInput.CLEAR) }, kind = KeyKind.DIGIT) {
+    // Shorter keys on small phones, so the account and category stay in view above the pad.
+    val small = LocalConfiguration.current.screenHeightDp < 720
+    val keyHeight = if (small) 48.dp else 60.dp
+    Column(modifier.padding(horizontal = 16.dp, vertical = if (small) 6.dp else 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (small) 10.dp else 15.dp)) {
+        Column(Modifier.widthIn(max = 400.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer)) {
+            rows.forEach { row ->
+                Row {
+                    row.forEach { k ->
+                        if (k == CalcInput.BACK) Key(keyHeight, onClick = { press(k) }, onLong = { press(CalcInput.CLEAR) }) {
                             Icon(Icons.AutoMirrored.Filled.Backspace, "Delete (hold to clear)")
+                        } else Key(keyHeight, onClick = { press(k) }) {
+                            Text(k, fontSize = 24.sp, fontWeight = FontWeight.Medium)
                         }
-                        k in CalcInput.OPERATORS -> Key(onClick = { press(k) }, kind = KeyKind.OP) { KeyText(k) }
-                        else -> Key(onClick = { press(k) }, kind = KeyKind.DIGIT) { KeyText(k) }
                     }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Key(onClick = { press(CalcInput.CLEAR) }, kind = KeyKind.OP) { KeyText("C") }
-            Key(onClick = { press(CalcInput.EQUALS) }, kind = KeyKind.OP) { KeyText("=") }
-            Key(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onDone() }, kind = KeyKind.DONE, weight = 2f) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Filled.Check, null); Text(doneLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                }
-            }
+        Button(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onDone() },
+            modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().height(if (small) 48.dp else 56.dp)) {
+            Text(doneLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
-private enum class KeyKind { DIGIT, OP, DONE }
-
-@Composable
-private fun KeyText(k: String) = Text(k, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RowScope.Key(onClick: () -> Unit, kind: KeyKind, weight: Float = 1f, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val (bg, fg) = when (kind) {
-        KeyKind.DIGIT -> cs.surfaceContainerHighest to cs.onSurface
-        KeyKind.OP -> cs.secondaryContainer to cs.onSecondaryContainer
-        KeyKind.DONE -> cs.primary to cs.onPrimary
-    }
-    val keyHeight = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 720) 44.dp else 58.dp
-    Surface(color = bg, contentColor = fg, shape = MaterialTheme.shapes.large,
-        modifier = Modifier.weight(weight).height(keyHeight).clip(MaterialTheme.shapes.large)
-            .combinedClickable(onClick = onClick, onLongClick = onLong)) {
-        Box(contentAlignment = Alignment.Center) { content() }
+private fun RowScope.Key(height: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    // Plain foundation key (no Material Surface): the pad sits under lazy content that can be deactivated.
+    Box(Modifier.weight(1f).height(height).combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLong),
+        contentAlignment = Alignment.Center) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSecondaryContainer) { content() }
     }
 }
-
