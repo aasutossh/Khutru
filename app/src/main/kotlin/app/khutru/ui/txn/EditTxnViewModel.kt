@@ -101,6 +101,8 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
 
     /** A plain new entry (not from an SMS, a bill, a loan or a card): quick entries are offered. */
     val plainNew: Boolean = editId == null && inboxId == null && presetRecurring == null && presetLoan == null && payTo == null
+    /** The questions a plain new entry asks step by step (Settings → Quick add steps); null until read (in memory, at once). */
+    val addSteps: StateFlow<AddSteps?> = c.settings.addSteps.map { AddSteps.parse(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val quickEntries: StateFlow<List<app.khutru.data.QuickEntry>> =
         c.templates.all.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
