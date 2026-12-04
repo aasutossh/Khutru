@@ -15,6 +15,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.DataObject
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -734,34 +741,56 @@ private fun ExportDialog(tables: List<ReportTable>, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(0) }
+    var format by remember { mutableStateOf(ExportFormat.PDF) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Export report") },
-        text = {
-            Column {
-                tables.forEachIndexed { i, t ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected == i, role = Role.RadioButton) { selected = i },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected == i, null); Text("${t.title} (${t.rows.size} rows)")
-                    }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExportFormat.entries.forEach { f ->
-                        OutlinedButton(onClick = {
-                            scope.launch {
-                                try { Exporter.share(context, tables[selected], f); onDismiss() }
-                                catch (e: Exception) { error = "Export failed: ${e.message}" }
-                            }
-                        }) { Text(f.label) }
-                    }
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    var working by remember { mutableStateOf(false) }
+    app.khutru.ui.components.KSheet(
+        title = "Export",
+        onDismiss = onDismiss,
+        primaryLabel = if (working) "Preparing…" else "Share ${format.short}",
+        primaryEnabled = !working && tables.isNotEmpty(),
+        onPrimary = {
+            working = true
+            scope.launch {
+                try { Exporter.share(context, tables[selected], format); onDismiss() }
+                catch (e: Exception) { error = "Export failed: ${e.message}" }
+                finally { working = false }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+    ) {
+        // Format first (a row of tiles), then which table.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExportFormat.entries.forEach { f ->
+                val on = f == format
+                val cs = MaterialTheme.colorScheme
+                Column(
+                    Modifier.weight(1f).clip(MaterialTheme.shapes.large)
+                        .background(if (on) cs.secondaryContainer else cs.surfaceContainerHigh)
+                        .selectable(on, role = Role.RadioButton) { format = f }.padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(f.icon(), null, tint = if (on) cs.onSecondaryContainer else cs.onSurfaceVariant)
+                    Text(f.short, style = MaterialTheme.typography.labelLarge, color = if (on) cs.onSecondaryContainer else cs.onSurface)
+                }
+            }
+        }
+        app.khutru.ui.components.KSheetOptions {
+            tables.forEachIndexed { i, t ->
+                if (t.rows.isNotEmpty()) app.khutru.ui.components.KSheetOption(t.title, selected == i, onClick = { selected = i },
+                    detail = "${t.rows.size} ${if (t.rows.size == 1) "row" else "rows"}")
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+private val ExportFormat.short get() = when (this) {
+    ExportFormat.PDF -> "PDF"; ExportFormat.XLSX -> "Excel"; ExportFormat.CSV -> "CSV"; ExportFormat.PNG -> "Image"; ExportFormat.JSON -> "JSON"
+}
+
+private fun ExportFormat.icon() = when (this) {
+    ExportFormat.PDF -> Icons.Filled.PictureAsPdf; ExportFormat.XLSX -> Icons.Filled.TableChart; ExportFormat.CSV -> Icons.Filled.Description
+    ExportFormat.PNG -> Icons.Filled.Image; ExportFormat.JSON -> Icons.Filled.DataObject
 }
 
 
