@@ -436,7 +436,11 @@ fun EditRecurringScreen(
                 KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Name", placeholder = "e.g. Rent, Internet, Netflix")
                 KField(f.amount, { v -> vm.update { it.copy(amount = v) } }, "Amount", number = true)
                 Text(if (transfer) "From" else "Paid from", style = MaterialTheme.typography.labelLarge)
-                AccountChips(accounts, f.accountId) { id -> vm.update { it.copy(accountId = id) } }
+                // Bills are paid from everyday accounts: loan and locked accounts (SSF, FD) only clutter the choice, unless
+                // this bill already uses one, or it is a transfer (e.g. a monthly saving into an FD).
+                val everyday = if (transfer) accounts else accounts.filter {
+                    (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == f.accountId }
+                AccountChips(everyday, f.accountId) { id -> vm.update { it.copy(accountId = id) } }
                 if (transfer) {
                     Text("To", style = MaterialTheme.typography.labelLarge)
                     AccountChips(accounts.filter { it.id != f.accountId }, f.toAccountId) { id -> vm.update { it.copy(toAccountId = id) } }
