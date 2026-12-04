@@ -178,9 +178,12 @@ fun HomeScreen(
                         HomeWidget.RECENT -> RecentWidget(state, onOpenTxn, onSeeAllActivity, edit)
                         HomeWidget.TAG -> TagWidget(vm, onOpenTag, edit)
                         HomeWidget.TREND -> if (state.trend.isNotEmpty()) Box(Modifier.combinedClickable(onClick = onOpenReports, onLongClick = edit)) {
-                            app.khutru.ui.reports.CashFlowTrendCard(state.trend, d.home, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                            app.khutru.ui.reports.CashFlowTrendCard(state.trend, d.home, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { b, income ->
+                                onOpenEntries(app.khutru.ui.reports.entriesRoute((if (income) "Money in · " else "Spending · ") + d.month(b.period.start),
+                                    b.period.range, if (income) app.khutru.data.db.TxnType.INCOME else app.khutru.data.db.TxnType.EXPENSE))
+                            }
                         }
-                        HomeWidget.HEATMAP -> HeatmapWidget(state, edit)
+                        HomeWidget.HEATMAP -> HeatmapWidget(state, onOpenEntries, edit)
                         HomeWidget.NET_WORTH -> NetWorthWidget(state, onOpenReports, edit)
                     }
                 }
@@ -418,12 +421,13 @@ private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) ->
         KCardTitle("Where it went", "This month")
         if (rows.isEmpty()) { Text("Nothing spent yet this month.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); return@KCard }
         val slices = rows.mapIndexed { i, r -> DonutSlice(r.name, r.amount, r.color?.let { Color(it) } ?: ChartPalette[i % ChartPalette.size]) }
-        LabeledDonut(slices, center = "Spent" to d.money(rows.sumOf { it.amount }.rupees(), compact = true))
+        // A category opens its report; "Uncategorised" opens this month's entries with no category, to sort them out.
+        fun open(r: SpendRow) { r.id?.let { onOpenFocus("category", it) } ?: s?.let { onOpenEntries(monthEntries(it, r.name, cat = "-")) } }
+        LabeledDonut(slices, center = "Spent" to d.money(rows.sumOf { it.amount }.rupees(), compact = true), onSlice = { open(rows[it]) })
         val total = rows.sumOf { it.amount }.coerceAtLeast(1)
         rows.take(4).forEachIndexed { i, r ->
             if (i > 0) KDivider()
-            // A category opens its report; "Uncategorised" opens this month's entries with no category, to sort them out.
-            Row(Modifier.fillMaxWidth().clickable { r.id?.let { onOpenFocus("category", it) } ?: s?.let { onOpenEntries(monthEntries(it, r.name, cat = "-")) } }
+            Row(Modifier.fillMaxWidth().clickable { open(r) }
                 .heightIn(min = 44.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(slices[i].color))
@@ -618,7 +622,7 @@ private fun TagWidget(vm: HomeViewModel, onOpenTag: (String) -> Unit, edit: () -
 }
 
 @Composable
-private fun HeatmapWidget(state: HomeState, edit: () -> Unit) {
+private fun HeatmapWidget(state: HomeState, onOpenEntries: (String) -> Unit, edit: () -> Unit) {
     val d = LocalDisplay.current
     if (state.daily.isEmpty()) return
     val max = state.daily.maxOrNull()?.coerceAtLeast(1) ?: 1
@@ -635,7 +639,12 @@ private fun HeatmapWidget(state: HomeState, edit: () -> Unit) {
                         v == 0L -> base.copy(alpha = 0.06f)
                         else -> base.copy(alpha = 0.2f + 0.8f * (v.toFloat() / max))
                     }
-                    Box(Modifier.weight(1f).aspectRatio(1.4f).clip(RoundedCornerShape(8.dp)).background(c), contentAlignment = Alignment.Center) {
+                    // A day opens that day's spending.
+                    Box(Modifier.weight(1f).aspectRatio(1.4f).clip(RoundedCornerShape(8.dp)).background(c).clickable(enabled = !future) {
+                        val date = LocalDate.now().minusDays((state.dayOfMonth - day).toLong())
+                        onOpenEntries(app.khutru.ui.reports.entriesRoute(d.date(date), app.khutru.core.calendar.DateRange(date, date),
+                            app.khutru.data.db.TxnType.EXPENSE))
+                    }, contentAlignment = Alignment.Center) {
                         Text(day.toString(), style = MaterialTheme.typography.labelSmall,
                             color = if (!future && v > max / 2) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
                     }

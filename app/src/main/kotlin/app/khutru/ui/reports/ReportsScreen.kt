@@ -406,7 +406,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
             0 -> overviewTab(s, act)
             1 -> categoriesTab(s, act, tags, showCharges)
             2 -> peopleTab(s, act, showPeople)
-            else -> patternsTab(s, range)
+            else -> patternsTab(s, range, act)
         }
     }
 
@@ -427,7 +427,12 @@ private fun LazyListScope.overviewTab(s: ReportsState, act: ReportActions) {
         val byWeek = s.bucket == PeriodType.WEEK || s.bucket == PeriodType.DAY
         KCard {
             KCardTitle("Money in and out", if (byWeek) "By week" else "By month")
-            IncomeExpenseBars(s.flow, s.flow.map { b -> if (byWeek) d.shortDate(b.period.start) else d.month(b.period.start).take(3) })
+            IncomeExpenseBars(s.flow, s.flow.map { b -> if (byWeek) d.shortDate(b.period.start) else d.month(b.period.start).take(3) }) { i, income ->
+                val b = s.flow[i]
+                val period = if (byWeek) d.shortDate(b.period.start) + " – " + d.shortDate(b.period.endInclusive) else d.month(b.period.start)
+                act.onOpenEntries(entriesRoute((if (income) "Income · " else "Spent · ") + period, b.period.range,
+                    if (income) TxnType.INCOME else TxnType.EXPENSE, person = s.personFilter))
+            }
             s.year?.takeIf { it.averageMonthlyExpense > 0 }?.let { y ->
                 KDivider()
                 Text("Average spending " + d.money(y.averageMonthlyExpense / 100 * 100) + " a month", style = MaterialTheme.typography.bodyMedium)
@@ -507,7 +512,7 @@ private fun LazyListScope.categoriesTab(s: ReportsState, act: ReportActions, tag
         KMoreOptions(title = "More breakdowns", summary = parts.joinToString(" · ")) {
             var first = true
             fun divider(): Boolean = !first.also { first = false }
-            trend?.let { if (divider()) KDivider(); TrendSection(it) }
+            trend?.let { if (divider()) KDivider(); TrendSection(it, act) }
             if (s.payees.isNotEmpty()) { if (divider()) KDivider(); TopTitlesSection(s) }
             if (tags.isNotEmpty()) { if (divider()) KDivider(); TagsSection(tags, act) }
             if (showCharges) { if (divider()) KDivider(); ChargesSection(s) }
@@ -538,11 +543,13 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
         val total = s.byAccount.sumOf { it.amount }
         KCard {
             KCardTitle("Paid from")
-            LabeledDonut(s.byAccount.mapIndexed { i, a -> DonutSlice(a.name, a.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true))
+            fun open(a: app.khutru.core.report.AccountSpend) {
+                s.range?.let { r -> act.onOpenEntries(entriesRoute("Paid from ${a.name}", r, TxnType.EXPENSE, person = s.personFilter, account = a.accountId)) }
+            }
+            LabeledDonut(s.byAccount.mapIndexed { i, a -> DonutSlice(a.name, a.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true),
+                onSlice = { open(s.byAccount[it]) })
             ShareList(s.byAccount.mapIndexed { i, a ->
-                ShareRow(a.name, a.amount, a.share, chartColor(i), onClick = {
-                    s.range?.let { r -> act.onOpenEntries(entriesRoute("Paid from ${a.name}", r, TxnType.EXPENSE, person = s.personFilter, account = a.accountId)) }
-                })
+                ShareRow(a.name, a.amount, a.share, chartColor(i), onClick = { open(a) })
             })
         }
     }
@@ -560,7 +567,23 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ChartCaption("Assets ${d.money(last.assets, compact = true)} · Owed ${d.money(last.liabilities, compact = true)}" +
                     (if (loans) " (loans ${d.money(last.loans, compact = true)})" else "") + " · Locked ${d.money(last.locked, compact = true)}")
-                WorthLine(s.worth, loans)
+                var picked by remember { mutableStateOf<app.khutru.core.report.WorthPoint?>(null) }
+                WorthLine(s.worth, loans) { picked = s.worth[it] }
+                picked?.let { p ->
+                    app.khutru.ui.components.KSheet(title = d.month(p.date), onDismiss = { picked = null }) {
+                        @Composable fun line(label: String, v: Long, strong: Boolean = false) = Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                            Text(label, Modifier.weight(1f), style = if (strong) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
+                            Text(d.money(v), style = if (strong) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (strong) FontWeight.Bold else null)
+                        }
+                        line(if (loans) "Net worth without loans" else "Net worth", if (loans) p.withoutLoans else p.net, strong = true)
+                        if (loans) line("After loans", p.net)
+                        line("Assets", p.assets)
+                        line("Owed", p.liabilities)
+                        if (loans) line("of which loans", p.loans)
+                        line("Locked", p.locked)
+                    }
+                }
                 ChartCaption(if (loans) "Solid: without loans · dashed: also without locked savings" else "Dashed: without locked savings")
             }
         }
@@ -568,7 +591,7 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
 }
 
 /** Patterns: which days of the week and which days of the period the money goes out. */
-private fun LazyListScope.patternsTab(s: ReportsState, range: DateRange) {
+private fun LazyListScope.patternsTab(s: ReportsState, range: DateRange, act: ReportActions) {
     if (s.byWeekday.any { it.total > 0 }) item(key = "weekday") {
         val d = LocalDisplay.current
         val top = s.byWeekday.maxByOrNull { it.average }
@@ -587,7 +610,10 @@ private fun LazyListScope.patternsTab(s: ReportsState, range: DateRange) {
     if (range.days <= 400) item(key = "daily") {
         KCard {
             KCardTitle("Daily spending")
-            SpendHeatmap(range.start, range.endInclusive, s.daily)
+            val d = LocalDisplay.current
+            SpendHeatmap(range.start, range.endInclusive, s.daily) { day ->
+                act.onOpenEntries(entriesRoute(d.date(day), DateRange(day, day), TxnType.EXPENSE, person = s.personFilter))
+            }
         }
     }
     if (s.byWeekday.none { it.total > 0 } && range.days > 400) item(key = "patterns-empty") {
@@ -654,18 +680,19 @@ private fun CategoryCard(s: ReportsState, act: ReportActions) {
             if (range != null) act.onOpenEntries(entriesRoute(title, range, TxnType.EXPENSE, category = cat, person = s.personFilter, exact = exact))
         }
         s.drillParent?.let { id -> KNavRow("All entries in ${s.drillName}", onClick = { entries(s.drillName ?: "Entries", id) }) }
-        LabeledDonut(s.expenseSlices.mapIndexed { i, sl -> DonutSlice(sl.name, sl.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true))
+        fun open(sl: app.khutru.core.report.Slice) {
+            val id = sl.categoryId
+            when {
+                // A category with parts shows them first; anything else (a part, "(general)", Uncategorised) lists its entries.
+                !drilled && id != null && id in s.withChildren -> act.onDrill(id, sl.name)
+                id == null -> entries(sl.name, NOT_SET)
+                else -> entries(sl.name, id, exact = drilled && id == s.drillParent)
+            }
+        }
+        LabeledDonut(s.expenseSlices.mapIndexed { i, sl -> DonutSlice(sl.name, sl.amount, chartColor(i)) }, center = "Spent" to d.money(total, compact = true),
+            onSlice = { open(s.expenseSlices[it]) })
         ShareList(s.expenseSlices.mapIndexed { i, sl ->
-            ShareRow(sl.name, sl.amount, sl.share, chartColor(i),
-                onClick = {
-                    val id = sl.categoryId
-                    when {
-                        // A category with parts shows them first; anything else (a part, "(general)", Uncategorised) lists its entries.
-                        !drilled && id != null && id in s.withChildren -> act.onDrill(id, sl.name)
-                        id == null -> entries(sl.name, NOT_SET)
-                        else -> entries(sl.name, id, exact = drilled && id == s.drillParent)
-                    }
-                })
+            ShareRow(sl.name, sl.amount, sl.share, chartColor(i), onClick = { open(sl) })
         })
         s.drillParent?.let { id -> KNavRow("12-month report", onClick = { act.onOpenFocus("category", id) }) }
     }
@@ -673,7 +700,7 @@ private fun CategoryCard(s: ReportsState, act: ReportActions) {
 
 /** Each top category's monthly spending on one shared scale, with the amount on each bar. */
 @Composable
-private fun TrendSection(t: app.khutru.core.report.Trend) {
+private fun TrendSection(t: app.khutru.core.report.Trend, act: ReportActions) {
     val d = LocalDisplay.current
     val max = t.series.maxOf { it.values.maxOrNull() ?: 0 }.coerceAtLeast(1)
     val months = t.periods.map { d.month(it.start).take(3) }
@@ -684,8 +711,12 @@ private fun TrendSection(t: app.khutru.core.report.Trend) {
                 Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ChartCaption("avg " + d.money(s.average / 100 * 100, compact = true))
             }
+            // A bar opens that category's entries for its month ("Other" mixes several categories, so it has none).
+            val cat = if (s.key == app.khutru.core.report.Reports.OTHER) null else s.key ?: NOT_SET
             ValueBars(s.values, null, MaterialTheme.colorScheme.primary, height = 64.dp, highlight = s.values.lastIndex, scaleMax = max,
-                description = s.name + " by month: " + months.zip(s.values).joinToString(", ") { (m, v) -> m + " " + barLabel(d, v) })
+                description = s.name + " by month: " + months.zip(s.values).joinToString(", ") { (m, v) -> m + " " + barLabel(d, v) },
+                onBar = cat?.let { c -> { i -> act.onOpenEntries(entriesRoute(s.name + " · " + d.month(t.periods[i].start), t.periods[i].range, TxnType.EXPENSE, category = c)) } },
+                barNames = t.periods.map { d.month(it.start) })
         }
         Row(Modifier.fillMaxWidth()) {
             months.forEach { m ->

@@ -3,6 +3,7 @@ package app.khutru.ui.reports
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import app.khutru.ui.components.cardRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -40,7 +44,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -94,12 +101,14 @@ fun barLabel(d: Display, minor: Long, currency: Currency = d.home): String {
  * key line says so.
  */
 @Composable
-fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency: Currency? = null) {
+fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency: Currency? = null,
+                      onBar: ((index: Int, income: Boolean) -> Unit)? = null) {
     val d = LocalDisplay.current
     val ccy = currency ?: d.home
     val inc = MoneyColors.income(); val exp = MoneyColors.expense()
     val grid = MaterialTheme.colorScheme.outlineVariant
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val press = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val font = MaterialTheme.typography.labelSmall.fontFamily
     val measurer = rememberTextMeasurer()
     val single = buckets.all { it.income == 0L }
@@ -108,8 +117,33 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
     val described = buckets.zip(labels).joinToString("; ") { (b, l) ->
         if (single) "$l ${barLabel(d, b.expense, ccy)}" else "$l in ${barLabel(d, b.income, ccy)}, out ${barLabel(d, b.expense, ccy)}"
     }
+    // The tapped column is read only while drawing, so a press redraws the chart without recomposing it.
+    var pressed by remember { mutableIntStateOf(-1) }
+    val tap by rememberUpdatedState(onBar)
+    val current by rememberUpdatedState(buckets)
+    val tapModifier = if (onBar == null) Modifier else Modifier
+        .semantics {
+            customActions = buckets.indices.flatMap { i ->
+                val l = labels.getOrElse(i) { "" }
+                if (single) listOf(CustomAccessibilityAction("Open $l entries") { tap?.invoke(i, false); true })
+                else listOf(CustomAccessibilityAction("Open $l money in") { tap?.invoke(i, true); true },
+                    CustomAccessibilityAction("Open $l spending") { tap?.invoke(i, false); true })
+            }
+        }
+        .pointerInput(buckets.size) {
+            detectTapGestures(
+                onPress = { o -> pressed = ChartHit.column(o.x, size.width.toFloat(), current.size) ?: -1; tryAwaitRelease(); pressed = -1 },
+                onTap = { o ->
+                    val b = current
+                    ChartHit.column(o.x, size.width.toFloat(), b.size)?.let { i ->
+                        val slot = size.width.toFloat() / b.size
+                        tap?.invoke(i, ChartHit.incomeBar(o.x < slot * i + slot / 2, b.all { it.income == 0L }, b[i].income, b[i].expense))
+                    }
+                },
+            )
+        }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = "Bar chart: $described" }) {
+        Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = "Bar chart: $described" }.then(tapModifier)) {
             val top = 16.dp.toPx()
             val h = size.height - top
             val n = buckets.size.coerceAtLeast(1)
@@ -122,6 +156,7 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
                 if (t.size.width > room) return
                 drawText(t, topLeft = Offset(cx - t.size.width / 2, barTop - t.size.height - 2.dp.toPx()))
             }
+            if (pressed in buckets.indices) drawRoundRect(press, Offset(slot * pressed, 0f), Size(slot, size.height), CornerRadius(6.dp.toPx()))
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
             buckets.forEachIndexed { i, b ->
                 val cx = slot * i + slot / 2
@@ -160,21 +195,38 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
  */
 @Composable
 fun ValueBars(values: List<Long>, labels: List<String>?, color: Color, description: String, highlight: Int? = null, height: Dp = 130.dp,
-              scaleMax: Long? = null) {
+              scaleMax: Long? = null, onBar: ((Int) -> Unit)? = null, barNames: List<String>? = labels) {
     val d = LocalDisplay.current
     val grid = MaterialTheme.colorScheme.outlineVariant
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val press = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val font = MaterialTheme.typography.labelSmall.fontFamily
     val measurer = rememberTextMeasurer()
     val max = (scaleMax ?: values.maxOrNull())?.takeIf { it > 0 } ?: 1L
+    var pressed by remember { mutableIntStateOf(-1) }
+    val tap by rememberUpdatedState(onBar)
+    val tapModifier = if (onBar == null) Modifier else Modifier
+        .semantics {
+            customActions = values.indices.map { i ->
+                CustomAccessibilityAction("Open " + (barNames?.getOrNull(i) ?: "bar ${i + 1}")) { tap?.invoke(i); true }
+            }
+        }
+        .pointerInput(values.size) {
+            val n = values.size
+            detectTapGestures(
+                onPress = { o -> pressed = ChartHit.column(o.x, size.width.toFloat(), n) ?: -1; tryAwaitRelease(); pressed = -1 },
+                onTap = { o -> ChartHit.column(o.x, size.width.toFloat(), n)?.let { tap?.invoke(it) } },
+            )
+        }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = description }) {
+        Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = description }.then(tapModifier)) {
             val top = 16.dp.toPx()
             val h = size.height - top
             val n = values.size.coerceAtLeast(1)
             val slot = size.width / n
             val barW = (slot * 0.6f).coerceAtMost(36.dp.toPx())
             val style = TextStyle(fontSize = 10.sp, color = ink, fontFamily = font, fontWeight = FontWeight.Medium)
+            if (pressed in values.indices) drawRoundRect(press, Offset(slot * pressed, 0f), Size(slot, size.height), CornerRadius(6.dp.toPx()))
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
             values.forEachIndexed { i, v ->
                 val cx = slot * i + slot / 2
@@ -254,12 +306,26 @@ fun LegendDot(color: Color) = Box(Modifier.size(10.dp).clip(CircleShape).backgro
  * With [loans], both lines leave loans out (a large loan on the same scale would flatten them).
  */
 @Composable
-fun WorthLine(points: List<WorthPoint>, loans: Boolean = false) {
+fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) -> Unit)? = null) {
     val d = LocalDisplay.current
     val line = MaterialTheme.colorScheme.primary
     val liquid = MaterialTheme.colorScheme.tertiary
     val zero = MaterialTheme.colorScheme.outlineVariant
+    val press = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    var pressed by remember { mutableIntStateOf(-1) }
+    val tap by rememberUpdatedState(onPoint)
     if (points.isEmpty()) return
+    val tapModifier = if (onPoint == null) Modifier else Modifier
+        .semantics {
+            customActions = points.mapIndexed { i, p -> CustomAccessibilityAction("Open ${d.month(p.date)}") { tap?.invoke(i); true } }
+        }
+        .pointerInput(points.size) {
+            val n = points.size
+            detectTapGestures(
+                onPress = { o -> pressed = ChartHit.nearestPoint(o.x, size.width.toFloat(), n) ?: -1; tryAwaitRelease(); pressed = -1 },
+                onTap = { o -> ChartHit.nearestPoint(o.x, size.width.toFloat(), n)?.let { tap?.invoke(it) } },
+            )
+        }
     fun WorthPoint.main() = if (loans) withoutLoans else net
     fun WorthPoint.second(): Long = main() - locked
     val values = points.flatMap { listOf(it.main(), it.second()) } + 0L
@@ -267,9 +333,10 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false) {
     val described = "Net worth${if (loans) " without loans" else ""} from ${d.money(points.first().main(), compact = true)} in ${d.month(points.first().date)} " +
         "to ${d.money(points.last().main(), compact = true)} in ${d.month(points.last().date)}"
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = described }) {
+        Canvas(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = described }.then(tapModifier)) {
             fun x(i: Int) = if (points.size == 1) size.width / 2 else size.width * i / (points.size - 1)
             fun y(v: Long) = size.height - size.height * (v - min).toFloat() / (max - min)
+            if (pressed in points.indices) drawLine(press, Offset(x(pressed), 0f), Offset(x(pressed), size.height), 24.dp.toPx())
             drawLine(zero, Offset(0f, y(0)), Offset(size.width, y(0)), 1.dp.toPx())
             val path = Path(); val area = Path()
             points.forEachIndexed { i, p ->
@@ -282,7 +349,7 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false) {
             val lp = Path()
             points.forEachIndexed { i, p -> if (i == 0) lp.moveTo(x(i), y(p.second())) else lp.lineTo(x(i), y(p.second())) }
             drawPath(lp, liquid, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
-            points.forEachIndexed { i, p -> drawCircle(line, 3.dp.toPx(), Offset(x(i), y(p.main()))) }
+            points.forEachIndexed { i, p -> drawCircle(line, if (i == pressed) 6.dp.toPx() else 3.dp.toPx(), Offset(x(i), y(p.main()))) }
         }
         Row(Modifier.fillMaxWidth()) {
             Text(d.month(points.first().date) + "\n" + barLabel(d, points.first().main()), Modifier.weight(1f),
@@ -295,10 +362,13 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false) {
 
 /** GitHub-style calendar: columns are weeks (Sunday first), cells shaded by spend quartile. */
 @Composable
-fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>) {
+fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>, onDay: ((LocalDate) -> Unit)? = null) {
     val d = LocalDisplay.current
     val base = MoneyColors.expense()
     val empty = MaterialTheme.colorScheme.surfaceVariant
+    val press = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+    var pressed by remember { mutableStateOf<LocalDate?>(null) }
+    val tap by rememberUpdatedState(onDay)
     val days = ChronoUnit.DAYS.between(start, end).toInt() + 1
     if (days > 400) return
     val sorted = daily.values.filter { it > 0 }.sorted()
@@ -321,9 +391,26 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>) 
                     textAlign = TextAlign.Center)
             }
         }
+        val tapModifier = if (onDay == null) Modifier else Modifier
+            .semantics {
+                // A long range has hundreds of days; TalkBack lists the days with spending in a calendar-sized one.
+                if (calendar) customActions = daily.keys.filter { (daily[it] ?: 0L) > 0 && !it.isBefore(start) && !it.isAfter(end) }.sorted()
+                    .map { day -> CustomAccessibilityAction("Open ${d.date(day)}") { tap?.invoke(day); true } }
+            }
+            .pointerInput(start, end, calendar) {
+                fun hit(o: Offset): LocalDate? {
+                    val cell = if (calendar) size.width / 7f else minOf(size.width.toFloat() / weeks, size.height / 7f)
+                    return ChartHit.heatmapDay(o.x, o.y, cell, calendar, weeks, firstSunday, start, end)
+                }
+                detectTapGestures(
+                    onPress = { o -> pressed = hit(o); tryAwaitRelease(); pressed = null },
+                    onTap = { o -> hit(o)?.let { tap?.invoke(it) } },
+                )
+            }
         Canvas((if (calendar) Modifier.fillMaxWidth().aspectRatio(7f / weeks) else Modifier.fillMaxWidth().height((7 * 16).dp))
-            .semantics { contentDescription = described }) {
+            .semantics { contentDescription = described }.then(tapModifier)) {
             val cell = if (calendar) size.width / 7 else minOf(size.width / weeks, size.height / 7)
+            val hit = pressed
             for (w in 0 until weeks) for (r in 0 until 7) {
                 val date = firstSunday.plusDays((w * 7 + r).toLong())
                 if (date.isBefore(start) || date.isAfter(end)) continue
@@ -338,6 +425,7 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>) 
                 val (x, y) = if (calendar) r * cell to w * cell else w * cell to r * cell
                 val gap = if (calendar) 3.dp.toPx() else 1f
                 drawRoundRect(color, Offset(x + gap, y + gap), Size(cell - 2 * gap, cell - 2 * gap), CornerRadius(if (calendar) 6.dp.toPx() else 3f))
+                if (date == hit) drawRoundRect(press, Offset(x + gap, y + gap), Size(cell - 2 * gap, cell - 2 * gap), CornerRadius(if (calendar) 6.dp.toPx() else 3f))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -361,14 +449,16 @@ fun ShareBar(fraction: Float, color: Color) {
 
 /** Cash in/out per month for a set of accounts, with the latest month's net. */
 @Composable
-fun CashFlowTrendCard(buckets: List<FlowBucket>, currency: Currency, modifier: Modifier = Modifier) {
+fun CashFlowTrendCard(buckets: List<FlowBucket>, currency: Currency, modifier: Modifier = Modifier,
+                      onBar: ((bucket: FlowBucket, income: Boolean) -> Unit)? = null) {
     if (buckets.all { it.income == 0L && it.expense == 0L }) return
     val d = LocalDisplay.current
     // Callers place this card with their own margins, so it is drawn like a KCard without KCard's outer padding.
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             KCardTitle("Cash in and out")
-            IncomeExpenseBars(buckets, buckets.map { d.month(it.period.start).take(3) }, currency = currency)
+            IncomeExpenseBars(buckets, buckets.map { d.month(it.period.start).take(3) }, currency = currency,
+                onBar = onBar?.let { open -> { i, income -> open(buckets[i], income) } })
             val last = buckets.last()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("In " + d.money(last.income, currency), color = MoneyColors.income(), style = MaterialTheme.typography.bodySmall)
