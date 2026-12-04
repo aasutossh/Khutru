@@ -1,47 +1,32 @@
 package app.khutru.ui.budgets
 
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -75,8 +59,17 @@ import app.khutru.data.db.BudgetEntity
 import app.khutru.data.db.CategoryType
 import app.khutru.data.newId
 import app.khutru.ui.components.EmptyState
+import app.khutru.ui.components.KBottomAction
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KChoiceChips
 import app.khutru.ui.components.KDatePickerDialog
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KField
 import app.khutru.ui.components.KIcons
+import app.khutru.ui.components.KMoreOptions
+import app.khutru.ui.components.KNavRow
+import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.container
@@ -110,53 +103,78 @@ fun statusColor(s: BudgetStatus): Color = when (s) {
     else -> MaterialTheme.colorScheme.primary
 }
 
+/** A budget on its own (used on Home): name, bar and a plain "44% used · Rs 22,202 left". */
 @Composable
 fun BudgetCardView(card: BudgetCard, onClick: () -> Unit) {
-    val d = LocalDisplay.current
-    val p = card.progress
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row {
-                Text(card.budget.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text(d.money(p.spent, compact = true) + " / " + d.money(p.amount, compact = true), style = MaterialTheme.typography.labelLarge)
-            }
-            LinearProgressIndicator(
-                progress = { p.usedFraction.toFloat().coerceIn(0f, 1f) },
-                color = statusColor(p.status), modifier = Modifier.fillMaxWidth().height(8.dp),
-            )
-            val line = when (p.status) {
-                BudgetStatus.OVER -> "Over by " + d.money(-p.remaining)
-                BudgetStatus.NOT_STARTED -> "Starts " + d.shortDate(p.range.start)
-                BudgetStatus.ENDED -> "Ended · " + d.money(p.remaining) + " left unspent"
-                BudgetStatus.AT_RISK -> d.money(p.remaining) + " left · on pace for " + d.money(Math.round(p.projected / 100.0) * 100, compact = true)
-                BudgetStatus.ON_TRACK -> d.money(p.remaining) + " left · " + d.money(p.dailyAllowance / 100 * 100) + " a day for ${p.daysLeft} days"
-            }
-            Text(line, style = MaterialTheme.typography.bodyMedium, color = if (p.status == BudgetStatus.OVER) MoneyColors.expense() else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(d.shortDate(p.range.start) + " – " + d.shortDate(p.range.endInclusive), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { BudgetProgressBody(card) }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BudgetProgressBody(card: BudgetCard) {
+    val d = LocalDisplay.current
+    val p = card.progress
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(card.budget.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Text(d.money(p.spent) + " of " + d.money(p.amount, compact = true), style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    LinearProgressIndicator(
+        progress = { p.usedFraction.toFloat().coerceIn(0f, 1f) },
+        color = statusColor(p.status), modifier = Modifier.fillMaxWidth().height(8.dp),
+    )
+    val used = d.percent(p.usedFraction) + " used"
+    val line = when (p.status) {
+        BudgetStatus.OVER -> "$used · over by " + d.money(-p.remaining)
+        BudgetStatus.NOT_STARTED -> "Starts " + d.shortDate(p.range.start)
+        BudgetStatus.ENDED -> "Ended · " + d.money(p.remaining) + " left unspent"
+        BudgetStatus.AT_RISK, BudgetStatus.ON_TRACK -> "$used · " + d.money(p.remaining) + " left"
+    }
+    Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+        color = if (p.status == BudgetStatus.OVER) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
+    val hint = when (p.status) {
+        BudgetStatus.AT_RISK -> "At this pace you'll spend " + d.money(Math.round(p.projected / 100.0) * 100, compact = true)
+        BudgetStatus.ON_TRACK -> "About " + d.money(p.dailyAllowance / 100 * 100) + " a day for ${p.daysLeft} days"
+        else -> null
+    }
+    Text(listOfNotNull(hint, d.shortDate(p.range.start) + " – " + d.shortDate(p.range.endInclusive)).joinToString(" · "),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
 @Composable
 fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: BudgetsViewModel = viewModel(factory = BudgetsViewModel.Factory)) {
     val cards by vm.cards.collectAsStateWithLifecycle()
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                title = { Text("Budgets") },
-            )
+    KPage(
+        title = "Budgets",
+        subtitle = if (cards.isEmpty()) null else "Tap a budget to change it",
+        onBack = onBack,
+        floatingActionButton = {
+            if (cards.isNotEmpty()) ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) },
+                text = { Text("New budget") })
         },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { onEdit(null) }, modifier = Modifier.semantics { contentDescription = "New budget" },icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New") }) },
-    ) { inner ->
-        if (cards.isEmpty()) Column(Modifier.padding(inner)) {
-            EmptyState(Icons.Filled.Savings, "No budgets yet", "Set a monthly limit, a yearly one, or a festival budget for Dashain and Tihar.")
+    ) {
+        if (cards.isEmpty()) item(key = "empty") {
+            KCard {
+                EmptyState(Icons.Filled.Savings, "No budgets yet",
+                    "A budget is a spending limit: for the month, the year, or a festival like Dashain. Khutru shows how much is left.") {
+                    Button(onClick = { onEdit(null) }) { Text("Create a budget") }
+                }
+            }
         }
-        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(cards, key = { it.budget.id }) { BudgetCardView(it) { onEdit(it.budget.id) } }
+        items(cards, key = { it.budget.id }) { c -> KCard(onClick = { onEdit(c.budget.id) }) { BudgetProgressBody(c) } }
+    }
+}
+
+/** Top-right overflow menu with one "Delete…" entry. */
+@Composable
+private fun DeleteMenu(label: String, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(text = { Text(label, color = MaterialTheme.colorScheme.error) }, onClick = { open = false; onDelete() })
         }
     }
 }
@@ -237,7 +255,7 @@ class EditBudgetViewModel(private val c: AppContainer, handle: SavedStateHandle)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditBudgetScreen(onDone: () -> Unit, vm: EditBudgetViewModel = viewModel(factory = EditBudgetViewModel.Factory)) {
     val f by vm.form.collectAsStateWithLifecycle()
@@ -246,64 +264,64 @@ fun EditBudgetScreen(onDone: () -> Unit, vm: EditBudgetViewModel = viewModel(fac
     var pickDate by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(f.saved) { if (f.saved) onDone() }
     if (!f.loaded) return
+    val event = f.period == BudgetPeriod.EVENT
+    val periodName = when (f.period) { BudgetPeriod.MONTH -> "Every month"; BudgetPeriod.FISCAL_YEAR -> "Every year"; BudgetPeriod.EVENT -> "Festival / event" }
+    val calName = if (f.calendar == CalendarMode.BS) "Nepali (BS) months" else "English (AD) months"
+    // Open the fold when this budget already uses something other than the defaults.
+    val usesOptions = !f.isNew && (f.period != BudgetPeriod.MONTH || f.calendar != d.settings.calendar)
 
-    Scaffold(topBar = {
-        TopAppBar(
-            navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            title = { Text(if (f.isNew) "New budget" else "Edit budget") },
-            actions = {
-                if (!f.isNew) IconButton(onClick = vm::delete) { Icon(Icons.Filled.Delete, "Delete") }
-                TextButton(onClick = vm::save) { Text("Save", fontWeight = FontWeight.Bold) }
-            },
-        )
-    }) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val periods = listOf(BudgetPeriod.MONTH to "Monthly", BudgetPeriod.FISCAL_YEAR to "Yearly", BudgetPeriod.EVENT to "Festival / event")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                periods.forEachIndexed { i, (p, l) ->
-                    SegmentedButton(selected = f.period == p, onClick = { vm.update { it.copy(period = p) } },
-                        shape = SegmentedButtonDefaults.itemShape(i, periods.size)) { Text(l, maxLines = 1) }
-                }
+    KPage(
+        title = if (f.isNew) "New budget" else "Edit budget",
+        onBack = onDone,
+        actions = { if (!f.isNew) DeleteMenu("Delete budget", vm::delete) },
+        bottomBar = { KBottomAction("Save budget", vm::save) },
+    ) {
+        item(key = "main") {
+            KCard {
+                KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Name",
+                    placeholder = if (event) "e.g. Dashain 2082" else "e.g. Household")
+                KField(f.amount, { v -> vm.update { it.copy(amount = v) } },
+                    when (f.period) { BudgetPeriod.MONTH -> "Limit per month"; BudgetPeriod.FISCAL_YEAR -> "Limit per year"; BudgetPeriod.EVENT -> "Total limit" },
+                    number = true)
+                f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
-            OutlinedTextField(f.name, { v -> vm.update { it.copy(name = v) } }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                label = { Text(if (f.period == BudgetPeriod.EVENT) "Name (e.g. Dashain 2082)" else "Name (e.g. Household)") })
-            OutlinedTextField(f.amount, { v -> vm.update { it.copy(amount = v) } }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Limit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-
-            if (f.period == BudgetPeriod.EVENT) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = { pickDate = "start" }) { Text("From " + d.date(f.start)) }
-                    TextButton(onClick = { pickDate = "end" }) { Text("To " + d.date(f.end)) }
-                }
-            } else {
-                val cals = listOf(CalendarMode.BS to "BS months", CalendarMode.AD to "AD months")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    cals.forEachIndexed { i, (m, l) ->
-                        SegmentedButton(selected = f.calendar == m, onClick = { vm.update { it.copy(calendar = m) } },
-                            shape = SegmentedButtonDefaults.itemShape(i, cals.size)) { Text(l) }
+        }
+        item(key = "cats") {
+            KCard {
+                KCardTitle("What it covers", if (f.categoryIds.isEmpty()) "All expenses. Pick categories to limit it." else
+                    "${f.categoryIds.size} selected, with their subcategories")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    categories.filter { it.type == CategoryType.EXPENSE && it.parentId == null && !it.archived }.sortedBy { it.sort }.forEach { cat ->
+                        FilterChip(cat.id in f.categoryIds, { vm.toggleCategory(cat.id) }, label = { Text(cat.name) },
+                            leadingIcon = { Icon(KIcons.of(cat.icon), null, Modifier.size(18.dp)) })
                     }
                 }
-                if (f.period == BudgetPeriod.FISCAL_YEAR) Text(
-                    if (f.calendar == CalendarMode.BS) "Nepal fiscal year: 1 Shrawan to end of Asar." else "Calendar year: January to December.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-
-            Text("Categories", style = MaterialTheme.typography.labelLarge)
-            Text(if (f.categoryIds.isEmpty()) "All expenses count. Pick categories to limit this budget (subcategories included)."
-                else "${f.categoryIds.size} selected (subcategories included).",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                categories.filter { it.type == CategoryType.EXPENSE && it.parentId == null && !it.archived }.sortedBy { it.sort }.forEach { cat ->
-                    FilterChip(cat.id in f.categoryIds, { vm.toggleCategory(cat.id) }, label = { Text(cat.name) },
-                        leadingIcon = { Icon(KIcons.of(cat.icon), null, Modifier.size(18.dp)) })
+        }
+        item(key = "more") {
+            KMoreOptions(
+                summary = listOf(periodName, if (event) d.shortDate(f.start) + " – " + d.shortDate(f.end) else calName).joinToString(" · "),
+                initiallyOpen = usesOptions,
+            ) {
+                Text("How often", style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(BudgetPeriod.MONTH to "Every month", BudgetPeriod.FISCAL_YEAR to "Every year", BudgetPeriod.EVENT to "Festival / event"),
+                    f.period, { p -> vm.update { it.copy(period = p) } })
+                if (event) {
+                    KNavRow("From", value = d.date(f.start)) { pickDate = "start" }
+                    KDivider()
+                    KNavRow("To", value = d.date(f.end)) { pickDate = "end" }
+                } else {
+                    Text("Months follow", style = MaterialTheme.typography.labelLarge)
+                    KChoiceChips(listOf(CalendarMode.BS to "Nepali (BS)", CalendarMode.AD to "English (AD)"), f.calendar,
+                        { m -> vm.update { it.copy(calendar = m) } })
+                    if (f.period == BudgetPeriod.FISCAL_YEAR) Text(
+                        if (f.calendar == CalendarMode.BS) "Nepal fiscal year: 1 Shrawan to end of Asar." else "Calendar year: January to December.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+                Text("Counts posted expenses in your home currency (${d.settings.homeCurrency}).",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Counts posted expenses in your home currency (${d.settings.homeCurrency}).",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            f.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Spacer(Modifier.height(24.dp))
         }
     }
     pickDate?.let { which ->

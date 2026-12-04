@@ -1,41 +1,22 @@
 package app.khutru.ui.accounts
 
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,8 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -63,7 +42,14 @@ import app.khutru.data.db.AccountEntity
 import app.khutru.data.db.AccountKind
 import app.khutru.data.db.AccountSubtype
 import app.khutru.data.newId
+import app.khutru.ui.components.KBottomAction
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KField
 import app.khutru.ui.components.KIcons
+import app.khutru.ui.components.KMoreOptions
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KToggleRow
+import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -150,96 +136,88 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditAccountScreen(onDone: () -> Unit, vm: EditAccountViewModel = viewModel(factory = EditAccountViewModel.Factory)) {
     val f by vm.form.collectAsStateWithLifecycle()
+    val d = LocalDisplay.current
     LaunchedEffect(f.saved) { if (f.saved) onDone() }
     if (!f.loaded) return
+    val card = f.kind == AccountKind.CREDIT_CARD
+    val hasDigits = f.subtype == AccountSubtype.BANK || f.subtype == AccountSubtype.WALLET || card
+    val optionsSet = listOfNotNull(
+        f.institution.takeIf { it.isNotBlank() && f.subtype != AccountSubtype.CASH },
+        f.accountHint.takeIf { it.isNotBlank() && hasDigits }?.let { "SMS ••" + it.takeLast(4) },
+        f.currency.takeIf { it != d.settings.homeCurrency },
+        f.creditLimit.takeIf { card && it.isNotBlank() }?.let { "Limit $it" },
+        f.dueDay.takeIf { card && it.isNotBlank() }?.let { "Due day $it" },
+        "Locked".takeIf { f.locked && f.kind == AccountKind.NORMAL },
+        "Someone else's money".takeIf { f.notMine },
+        "Archived".takeIf { f.archived },
+    )
 
-    Scaffold(topBar = {
-        TopAppBar(
-            navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            title = { Text(if (f.isNew) "New account" else "Edit account") },
-            actions = { TextButton(onClick = vm::save) { Text("Save", fontWeight = FontWeight.Bold) } },
-        )
-    }) { inner ->
-        Column(
-            Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            OutlinedTextField(f.name, { v -> vm.update { it.copy(name = v) } }, label = { Text("Name") },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
-
-            Text("Type", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val kinds = listOf(
-                    Triple(AccountKind.NORMAL, AccountSubtype.CASH, "Cash"),
-                    Triple(AccountKind.NORMAL, AccountSubtype.BANK, "Bank"),
-                    Triple(AccountKind.NORMAL, AccountSubtype.WALLET, "Wallet"),
-                    Triple(AccountKind.NORMAL, AccountSubtype.COOPERATIVE, "Cooperative"),
-                    Triple(AccountKind.NORMAL, AccountSubtype.RETIREMENT_FUND, "SSF / CIT / EPF"),
-                    Triple(AccountKind.NORMAL, AccountSubtype.FIXED_DEPOSIT, "Fixed deposit"),
-                    Triple(AccountKind.CREDIT_CARD, AccountSubtype.OTHER, "Credit card"),
-                    Triple(AccountKind.NORMAL, AccountSubtype.OTHER, "Other"),
-                ).filter { it.second != AccountSubtype.RETIREMENT_FUND || app.khutru.settings.LocalFeatures.current[app.khutru.settings.Feature.SALARY] || f.subtype == AccountSubtype.RETIREMENT_FUND }
-                kinds.forEach { (k, st, label) ->
-                    FilterChip(
-                        selected = f.kind == k && f.subtype == st,
-                        onClick = { vm.update { it.copy(kind = k, subtype = st,
-                            locked = st == AccountSubtype.RETIREMENT_FUND || st == AccountSubtype.FIXED_DEPOSIT || (it.locked && k == AccountKind.NORMAL)) } },
-                        label = { Text(label) },
-                        leadingIcon = { Icon(KIcons.forAccount(k, st), null, Modifier.size(18.dp)) },
-                    )
+    KPage(
+        title = if (f.isNew) "New account" else "Edit account",
+        onBack = onDone,
+        bottomBar = { KBottomAction(if (f.isNew) "Add account" else "Save account", vm::save) },
+    ) {
+        item(key = "main") {
+            KCard {
+                KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Name", placeholder = "e.g. Wallet cash, NIC Asia savings")
+                Text("Type", style = MaterialTheme.typography.labelLarge)
+                AccountTypeChips(f, vm)
+                KField(f.opening, { v -> vm.update { it.copy(opening = v) } },
+                    when { card -> "Amount currently owed"; f.isNew -> "Balance right now"; else -> "Opening balance" }, number = true,
+                    hint = when { card -> null; f.isNew -> "What it holds today; leave empty for 0"; else -> "The balance before your first entry" })
+                f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+        item(key = "more") {
+            KMoreOptions(summary = optionsSet.joinToString(" · "), initiallyOpen = !f.isNew && optionsSet.isNotEmpty()) {
+                if (f.subtype != AccountSubtype.CASH) InstitutionField(f.institution) { v -> vm.update { it.copy(institution = v) } }
+                if (hasDigits) KField(f.accountHint, { v -> vm.update { it.copy(accountHint = v) } }, "Last 4 digits of the account",
+                    hint = "Lets Khutru match bank SMS to this account", number = true)
+                CurrencyField(f.currency) { v -> vm.update { it.copy(currency = v) } }
+                if (card) {
+                    KField(f.creditLimit, { v -> vm.update { it.copy(creditLimit = v) } }, "Credit limit", number = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        KField(f.statementDay, { v -> vm.update { it.copy(statementDay = v) } }, "Statement day", Modifier.weight(1f), number = true)
+                        KField(f.dueDay, { v -> vm.update { it.copy(dueDay = v) } }, "Due day", Modifier.weight(1f), number = true)
+                    }
                 }
+                if (f.kind == AccountKind.NORMAL) KToggleRow("Locked savings", f.locked, { v -> vm.update { it.copy(locked = v) } },
+                    subtitle = "Money you don't spend from: share capital, FD, SSF, CIT")
+                KToggleRow("Someone else's money", f.notMine, { v -> vm.update { it.copy(notMine = v) } },
+                    subtitle = "Kept for a family member: left out of your spending, Home and reports")
+                if (!f.isNew) KToggleRow("Archived", f.archived, { v -> vm.update { it.copy(archived = v) } },
+                    subtitle = "Hidden from lists; history stays in reports")
             }
+        }
+    }
+}
 
-            if (f.subtype != AccountSubtype.CASH) InstitutionField(f.institution) { v -> vm.update { it.copy(institution = v) } }
-            if (f.subtype == AccountSubtype.BANK || f.subtype == AccountSubtype.WALLET || f.kind == AccountKind.CREDIT_CARD) {
-                OutlinedTextField(f.accountHint, { v -> vm.update { it.copy(accountHint = v) } },
-                    label = { Text("Last 4 digits of account (for SMS matching)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-            }
-
-            CurrencyField(f.currency) { v -> vm.update { it.copy(currency = v) } }
-
-            OutlinedTextField(f.opening, { v -> vm.update { it.copy(opening = v) } },
-                label = { Text(if (f.kind == AccountKind.CREDIT_CARD) "Amount currently owed" else "Opening balance") },
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-
-            if (f.kind == AccountKind.CREDIT_CARD) {
-                OutlinedTextField(f.creditLimit, { v -> vm.update { it.copy(creditLimit = v) } }, label = { Text("Credit limit") },
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(f.statementDay, { v -> vm.update { it.copy(statementDay = v) } }, label = { Text("Statement day") },
-                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(f.dueDay, { v -> vm.update { it.copy(dueDay = v) } }, label = { Text("Due day") },
-                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                }
-            }
-
-            if (f.kind == AccountKind.NORMAL) {
-                ListItem(
-                    modifier = Modifier.toggleable(value = f.locked, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(locked = v) } }),
-                    headlineContent = { Text("Locked savings") },
-                    supportingContent = { Text("Savings you don't spend from (share capital, FD, SSF, CIT).") },
-                    trailingContent = { Switch(f.locked, null) },
-                )
-            }
-            ListItem(
-                modifier = Modifier.toggleable(value = f.notMine, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(notMine = v) } }),
-                headlineContent = { Text("Someone else's money") },
-                supportingContent = { Text("An account you look after for a family member. Its entries stay out of your spending, Home, Reports and the forecast; it is listed under \"Held for others\".") },
-                trailingContent = { Switch(f.notMine, null) },
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountTypeChips(f: AccountForm, vm: EditAccountViewModel) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val kinds = listOf(
+            Triple(AccountKind.NORMAL, AccountSubtype.CASH, "Cash"),
+            Triple(AccountKind.NORMAL, AccountSubtype.BANK, "Bank"),
+            Triple(AccountKind.NORMAL, AccountSubtype.WALLET, "Wallet"),
+            Triple(AccountKind.NORMAL, AccountSubtype.COOPERATIVE, "Cooperative"),
+            Triple(AccountKind.NORMAL, AccountSubtype.RETIREMENT_FUND, "SSF / CIT / EPF"),
+            Triple(AccountKind.NORMAL, AccountSubtype.FIXED_DEPOSIT, "Fixed deposit"),
+            Triple(AccountKind.CREDIT_CARD, AccountSubtype.OTHER, "Credit card"),
+            Triple(AccountKind.NORMAL, AccountSubtype.OTHER, "Other"),
+        ).filter { it.second != AccountSubtype.RETIREMENT_FUND || app.khutru.settings.LocalFeatures.current[app.khutru.settings.Feature.SALARY] || f.subtype == AccountSubtype.RETIREMENT_FUND }
+        kinds.forEach { (k, st, label) ->
+            FilterChip(
+                selected = f.kind == k && f.subtype == st,
+                onClick = { vm.update { it.copy(kind = k, subtype = st,
+                    locked = st == AccountSubtype.RETIREMENT_FUND || st == AccountSubtype.FIXED_DEPOSIT || (it.locked && k == AccountKind.NORMAL)) } },
+                label = { Text(label) },
+                leadingIcon = { Icon(KIcons.forAccount(k, st), null, Modifier.size(18.dp)) },
             )
-            if (!f.isNew) ListItem(
-                modifier = Modifier.toggleable(value = f.archived, role = Role.Switch, onValueChange = { v -> vm.update { it.copy(archived = v) } }),
-                headlineContent = { Text("Archived") },
-                supportingContent = { Text("Hide from lists; history stays in reports.") },
-                trailingContent = { Switch(f.archived, null) },
-            )
-            f.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
