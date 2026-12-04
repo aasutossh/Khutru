@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -85,6 +87,8 @@ fun KPage(
     floatingActionButton: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(),
+    /** The page list's state, for pages that drag rows to reorder them. */
+    listState: LazyListState? = null,
     content: LazyListScope.() -> Unit,
 ) {
     Scaffold(
@@ -106,7 +110,7 @@ fun KPage(
     ) { inner ->
         // No imePadding here: the Scaffold already keeps content above the keyboard (contentWindowInsets below, or the
         // bottom bar, which rises with the keyboard). Adding it again left an empty keyboard-sized block over the form.
-        LazyColumn(Modifier.fillMaxSize().padding(inner), contentPadding = PaddingValues(bottom = 96.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(inner), state = listState ?: rememberLazyListState(), contentPadding = PaddingValues(bottom = 96.dp)) {
             item(key = "k-title") {
                 Row(Modifier.padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

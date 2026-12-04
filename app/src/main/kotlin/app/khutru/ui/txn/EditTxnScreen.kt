@@ -31,6 +31,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import app.khutru.ui.components.KBottomAction
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -109,7 +114,10 @@ private const val INTEREST = "interest"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditTxnViewModel = viewModel(factory = EditTxnViewModel.Factory)) {
+fun EditTxnScreen(
+    onDone: () -> Unit, onSalary: (String) -> Unit = {}, onEditSteps: () -> Unit = {},
+    vm: EditTxnViewModel = viewModel(factory = EditTxnViewModel.Factory),
+) {
     val s by vm.ui.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val loans by vm.loans.collectAsStateWithLifecycle()
@@ -137,9 +145,24 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
     val quickSaved by vm.quickSaved.collectAsStateWithLifecycle()
     var namingQuick by remember { mutableStateOf(false) }
 
+    // A plain new entry asks its questions step by step first (Settings → Quick add steps); null = the full form.
+    val stepsCfg by vm.addSteps.collectAsStateWithLifecycle()
+    var promptStep by rememberSaveable { mutableStateOf<String?>(null) }
+    var promptInit by rememberSaveable { mutableStateOf(false) }
+    var promptSaving by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
     LaunchedEffect(s.saved) { if (s.saved) onDone() }
     if (!s.loaded) return
-    if (!keypadInit) { keypadInit = true; if (s.isNew && s.expr.isEmpty()) keypadFor = MAIN }
+    if (!promptInit) {
+        if (vm.plainNew && s.isNew) {
+            val cfg = stepsCfg ?: return // read from memory: there in the same moment
+            if (cfg.enabled) promptStep = cfg.next(null) { stepApplies(it, s, features) }?.name
+        }
+        promptInit = true
+    }
+    if (!keypadInit) { keypadInit = true; if (s.isNew && s.expr.isEmpty() && promptStep == null) keypadFor = MAIN }
 
     val loanMode = s.loanMode
     val payingLoan = loans.firstOrNull { it.loan.id == s.loanId }
@@ -168,12 +191,19 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
             if (s.loanMode == null && s.type != TxnType.ADJUSTMENT && features[app.khutru.settings.Feature.QUICK]) IconButton(onClick = { namingQuick = true }) {
                 Icon(Icons.Filled.BookmarkAdd, "Save as quick entry")
             }
-            Button(onClick = vm::save, modifier = Modifier.padding(start = 4.dp, end = 8.dp)) { Text("Save", fontWeight = FontWeight.Bold) }
         },
-        // The calculator keypad sits at the bottom while an amount is being typed; the form scrolls above it.
+        // Save is one wide button at the bottom; the calculator keypad sits under it while an amount is being typed, and
+        // the form scrolls above both.
         bottomBar = {
+            val pad = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+            pad.targetState = keypadFor != null
+            Column {
+                // With the keypad up, the keypad keeps clear of the navigation bar, so the Save bar must not add it again.
+                Box(if (pad.currentState || pad.targetState) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier) {
+                    KBottomAction(if (s.isNew) "Save" else "Save changes", onClick = { vm.save() })
+                }
             AnimatedVisibility(
-                visible = keypadFor != null,
+                visibleState = pad,
                 enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
                 exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
             ) {
@@ -194,6 +224,7 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
                         },
                     )
                 }
+            }
             }
         },
     ) {
@@ -429,6 +460,35 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
         s.error?.let { e -> item(key = "error") { Text(e, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error) } }
     }
 
+    val cfg = stepsCfg
+    val current = promptStep?.let { n -> AddStep.entries.firstOrNull { it.name == n } }
+    if (cfg != null && current != null) AddPromptSheet(
+        vm, cfg, current,
+        onStep = { promptStep = it.name },
+        onFinish = {
+            if (!cfg.addImmediately) { promptStep = null; keypadFor = null }
+            else if (!promptSaving) {
+                promptSaving = true
+                val now = vm.ui.value
+                val what = listOfNotNull(now.title.ifBlank { null } ?: catById[now.categoryId]?.name,
+                    vm.amountMinor(now)?.let { d.money(it, vm.currencyOf(now.accountId)) }).joinToString(" · ")
+                scope.launch {
+                    vm.save().join()
+                    promptSaving = false
+                    val after = vm.ui.value
+                    if (after.saved) android.widget.Toast.makeText(context, "Added" + (if (what.isNotEmpty()) ": $what" else ""), android.widget.Toast.LENGTH_SHORT).show()
+                    else {
+                        // Not complete (e.g. no account yet): the full form shows what is missing.
+                        promptStep = null
+                        after.error?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
+                    }
+                }
+            }
+        },
+        onClose = { promptStep = null; if (vm.ui.value.expr.isEmpty()) openKeypad(MAIN) },
+        onChangeSteps = { promptStep = null; onEditSteps() },
+    )
+
     pickCategoryFor?.let { target ->
         CategoryPickerSheet(
             categories = categories.filter { it.type == vm.categoryTypeFor(s.type) && !it.archived },
@@ -489,7 +549,7 @@ private fun Label(text: String, modifier: Modifier = Modifier) =
 /** Clock-face time picker (switchable to typing), 12-hour like the times shown in lists. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(initial: java.time.LocalTime, onDismiss: () -> Unit, onPick: (java.time.LocalTime) -> Unit) {
+internal fun TimeDialog(initial: java.time.LocalTime, onDismiss: () -> Unit, onPick: (java.time.LocalTime) -> Unit) {
     val state = androidx.compose.material3.rememberTimePickerState(initial.hour, initial.minute, is24Hour = false)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -505,7 +565,7 @@ private fun TimeDialog(initial: java.time.LocalTime, onDismiss: () -> Unit, onPi
 }
 
 @Composable
-private fun AmountDisplay(label: String, expr: String, preview: String?, color: androidx.compose.ui.graphics.Color, focused: Boolean, onClick: () -> Unit) {
+internal fun AmountDisplay(label: String, expr: String, preview: String?, color: androidx.compose.ui.graphics.Color, focused: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick, shape = MaterialTheme.shapes.medium,
         // A soft tint of the entry's colour; a border while the keypad types into it.

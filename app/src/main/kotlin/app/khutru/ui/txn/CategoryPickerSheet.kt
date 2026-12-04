@@ -40,15 +40,24 @@ import app.khutru.ui.components.colorOf
 @Composable
 fun CategoryPickerSheet(categories: List<CategoryEntity>, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var parent by remember { mutableStateOf<CategoryEntity?>(null) }
-    val tops = categories.filter { it.parentId == null }.sortedBy { it.sort }
-    val children = categories.groupBy { it.parentId }
-
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        CategoryPickerContent(categories, onPick)
+    }
+}
+
+/** The picker itself (grid of top-level categories, then a parent's subcategories), for a sheet or a step. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) -> Unit, showTitle: Boolean = true) {
+    var parent by remember { mutableStateOf<CategoryEntity?>(null) }
+    val tops = remember(categories) { categories.filter { it.parentId == null }.sortedBy { it.sort } }
+    val children = remember(categories) { categories.groupBy { it.parentId } }
+    Column {
         val p = parent
         if (p == null) {
-            Text("Category", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+            if (showTitle) Text("Category", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
             LazyVerticalGrid(
+                modifier = Modifier.weight(1f, fill = false),
                 columns = GridCells.Adaptive(88.dp), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
