@@ -135,7 +135,11 @@ fun RecordSalarySheet(
             PayslipLine("Bonus / arrears", null, extraText, { extraText = it }, plus = true, isError = parseAmount(extraText, ccy) == null)
             pv?.transfers?.forEach { l ->
                 val t = lineTexts[l.name] ?: plain(l.amount, ccy)
-                PayslipLine(l.name, "To the fund", t, { lineTexts[l.name] = it }, minus = true, isError = parseAmount(t, ccy) == null)
+                // The employer's share is paid in on top of the gross and goes straight to the fund: it leaves the
+                // take-home as it is, so it carries no minus.
+                val employer = l.name.contains("employer", ignoreCase = true)
+                PayslipLine(l.name, if (employer) "Paid by employer, into the fund" else "To the fund", t, { lineTexts[l.name] = it },
+                    minus = !employer, isError = parseAmount(t, ccy) == null)
             }
             val tax = taxText ?: pv?.tds?.let { plain(it, ccy) }.orEmpty()
             PayslipLine("Income tax (TDS)", if (taxText == null) "Worked out from the slabs" else null, tax, { taxText = it },
