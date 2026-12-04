@@ -47,6 +47,16 @@ data class SalaryProfile(
     /** Yearly premiums, deductible up to the schedule's caps. */
     val lifeInsurance: Long = 0,
     val healthInsurance: Long = 0,
+    /** Yearly premium on insuring your own house (up to Rs 5,000 counts). */
+    val houseInsurance: Long = 0,
+    /** Donations this fiscal year to approved organisations (up to 5% of income or Rs 1 lakh counts). */
+    val donations: Long = 0,
+    /** Approved medical expenses this fiscal year: 15% comes off the tax, at most Rs 750. */
+    val medicalExpenses: Long = 0,
+    /** Workplace remote-area category "A".."E" (Rs 50,000 to 10,000 off taxable income), or null. */
+    val remoteArea: String? = null,
+    /** Couple slabs, for years that have them (FY 2082/83). */
+    val married: Boolean = false,
     /** Bonuses still expected this fiscal year (e.g. Dashain), so the tax is spread over the year, not hit at once. */
     val expectedBonus: Long = 0,
     /**
@@ -75,6 +85,8 @@ data class TaxEstimate(
     val withheldSoFar: Long,
     val result: app.khutru.core.tax.TaxResult,
     val thisMonth: Long,
+    /** Part of [thisMonth] that is tax on the bonus paid now. */
+    val bonusTax: Long = 0,
 )
 
 class SalaryException(message: String) : Exception(message)
@@ -157,24 +169,53 @@ class SalaryRepository(
         val entered = p.priorFy == fy.label && p.priorIncome != null
         val earlierIncome = if (entered) p.priorIncome!! else earlier * s.totalIncome
         val earlierRetire = if (entered) 0L else earlier * perMonthRetire
-        val result = app.khutru.core.tax.NepalTax.compute(app.khutru.core.tax.TaxInput(
-            annualIncome = income + earlierIncome + monthsLeft * s.totalIncome + extraThisMonth + bonusLeft,
-            retirementContributions = retirement + earlierRetire + monthsLeft * perMonthRetire,
-            lifeInsurancePremium = p.lifeInsurance, healthInsurancePremium = p.healthInsurance,
-            ssfContributor = p.ssf, female = p.female,
-        ), schedule)
+        val retireTotal = retirement + earlierRetire + monthsLeft * perMonthRetire
+        val result = app.khutru.core.tax.NepalTax.compute(taxInput(p, income + earlierIncome + monthsLeft * s.totalIncome + extraThisMonth + bonusLeft, retireTotal), schedule)
         // Tax on a bonus paid now is withheld now; the rest of the year's tax is spread over the months left.
         val bonusShare = if (extraThisMonth > 0 && result.annualIncome > 0) {
-            val without = app.khutru.core.tax.NepalTax.compute(app.khutru.core.tax.TaxInput(
-                annualIncome = result.annualIncome - extraThisMonth, retirementContributions = retirement + earlierRetire + monthsLeft * perMonthRetire,
-                lifeInsurancePremium = p.lifeInsurance, healthInsurancePremium = p.healthInsurance, ssfContributor = p.ssf, female = p.female,
-            ), schedule).annualTax
+            val without = app.khutru.core.tax.NepalTax.compute(taxInput(p, result.annualIncome - extraThisMonth, retireTotal), schedule).annualTax
             (result.annualTax - without).coerceAtLeast(0)
         } else 0L
         val earlierTds = if (entered) p.priorTds ?: 0 else (result.annualTax - bonusShare) * earlier / 12
         val regular = app.khutru.core.tax.NepalTax.monthlyWithholding(result.annualTax - bonusShare, withheld + earlierTds, monthsLeft)
-        return TaxEstimate(schedule, months, earlier, entered, monthsLeft, income + earlierIncome, withheld + earlierTds, result, regular + bonusShare)
+        return TaxEstimate(schedule, months, earlier, entered, monthsLeft, income + earlierIncome, withheld + earlierTds, result, regular + bonusShare, bonusShare)
     }
+
+    /** Everything in the profile that changes the tax, for a year's [income] and [retirement] contributions. */
+    private fun taxInput(p: SalaryProfile, income: Long, retirement: Long) = app.khutru.core.tax.TaxInput(
+        annualIncome = income, retirementContributions = retirement,
+        lifeInsurancePremium = p.lifeInsurance, healthInsurancePremium = p.healthInsurance, houseInsurancePremium = p.houseInsurance,
+        ssfContributor = p.ssf, female = p.female, remoteArea = p.remoteArea?.firstOrNull(), donations = p.donations,
+        medicalExpenses = p.medicalExpenses, married = p.married,
+    )
+
+    /**
+     * A bonus paid on its own day (Dashain bonus, incentive): income into [accountId] and the tax on it withheld at
+     * once, as employers do. [tax] overrides the worked-out amount (e.g. from the payslip). Returns the tax recorded.
+     */
+    suspend fun recordBonus(p: SalaryProfile, date: LocalDate, amount: Long, accountId: String, title: String = "Bonus", tax: Long? = null): Long {
+        require(amount > 0)
+        val tds = tax ?: if (p.autoTax) estimate(p, date, amount)?.bonusTax ?: 0 else 0
+        if (tds > amount) throw SalaryException("Tax is larger than the bonus")
+        val ms = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val cats = db.categories().all()
+        val salaryCat = cats.firstOrNull { it.type == CategoryType.INCOME && it.parentId == null && it.name.equals("Salary", true) }?.id
+        val taxCat = cats.firstOrNull { it.type == CategoryType.EXPENSE && it.name.equals("Taxes", true) }?.id
+        // "salary:bonus:…" so the year's tax counts it as income and its TDS as withheld, but not as a month of salary.
+        val ref = "salary:bonus:${newId()}"
+        db.withTransaction {
+            txns.save(TxnDraft(type = TxnType.INCOME, accountId = accountId, amount = amount, date = ms, title = title.ifBlank { "Bonus" },
+                lines = listOf(LineDraft(salaryCat, amount)), source = TxnSource.RECURRING, sourceRef = ref))
+            if (tds > 0) txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = accountId, amount = tds, date = ms, title = "Income tax on bonus (TDS)",
+                lines = listOf(LineDraft(taxCat, tds)), source = TxnSource.RECURRING, sourceRef = "$ref:tds"))
+        }
+        if (p.expectedBonus > 0) save(p.copy(expectedBonus = (p.expectedBonus - amount).coerceAtLeast(0)))
+        return tds
+    }
+
+    /** The tax a bonus of [amount] paid on [date] would have withheld (for the form, before recording). */
+    suspend fun bonusTax(p: SalaryProfile, date: LocalDate, amount: Long): Long =
+        if (amount <= 0 || !p.autoTax) 0 else estimate(p, date, amount)?.bonusTax ?: 0
 
     /** The tax to withhold for [date]'s salary: from the slabs, or the manual amount. */
     suspend fun taxFor(p: SalaryProfile, date: LocalDate, extra: Long = 0): Long =

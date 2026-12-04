@@ -1,5 +1,7 @@
 package app.khutru.ui.settings
 
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -104,6 +106,16 @@ class SalaryViewModel(private val c: AppContainer) : ViewModel() {
     suspend fun alreadyRecorded(date: LocalDate) = c.salary.alreadyRecorded(date, profile.value?.payCalendar ?: "BS")
     suspend fun taxFor(date: LocalDate, extra: Long) = profile.value?.let { c.salary.taxFor(it, date, extra) } ?: 0
 
+    suspend fun bonusTax(amount: Long) = profile.value?.let { c.salary.bonusTax(it, LocalDate.now(), amount) } ?: 0
+    fun recordBonus(amount: Long, accountId: String, title: String, tax: Long?) = viewModelScope.launch {
+        val p = profile.value ?: return@launch
+        message.value = try {
+            val t = c.salary.recordBonus(p, LocalDate.now(), amount, accountId, title, tax)
+            profile.value = c.salary.profile.first()
+            "Bonus recorded" + if (t > 0) " with tax withheld." else "."
+        } catch (e: Exception) { e.message }
+    }
+
     fun record(date: LocalDate, extra: Long) = viewModelScope.launch {
         val p = profile.value ?: return@launch
         message.value = try { c.salary.record(p, date, extra); profile.value = c.salary.profile.first(); "Salary recorded." } catch (e: SalaryException) { e.message }
@@ -125,6 +137,7 @@ fun SalaryScreen(onBack: () -> Unit, vm: SalaryViewModel = viewModel(factory = S
     var pick by remember { mutableStateOf(false) }
     var recordFor by remember { mutableStateOf<LocalDate?>(null) }
     var newFund by remember { mutableStateOf<Boolean?>(null) } // true = SSF, false = CIT
+    var bonusOpen by remember { mutableStateOf(false) }
 
     Scaffold(topBar = {
         TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Salary, SSF & CIT") })
@@ -169,9 +182,29 @@ fun SalaryScreen(onBack: () -> Unit, vm: SalaryViewModel = viewModel(factory = S
             if (p.autoTax) {
                 ListItem(headlineContent = { Text("Woman with salary income only") }, supportingContent = { Text("10% tax rebate") },
                     trailingContent = { Switch(p.female, { on -> vm.update { it.copy(female = on) } }) })
-                MoneyField("Life insurance premium per year (up to 40,000)", p.lifeInsurance) { v -> vm.update { it.copy(lifeInsurance = v) } }
-                MoneyField("Health insurance premium per year (up to 20,000)", p.healthInsurance) { v -> vm.update { it.copy(healthInsurance = v) } }
+                if (est?.schedule?.marriedBands != null) ListItem(headlineContent = { Text("Married (couple slabs)") },
+                    supportingContent = { Text("FY ${est?.schedule?.fiscalYear} taxes couples on separate slabs") },
+                    trailingContent = { Switch(p.married, { on -> vm.update { it.copy(married = on) } }) })
+                Text("Lowers your tax", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Text("Amounts for this fiscal year. Donations count only to approved (tax-exempt) organisations. The tax below updates as you type.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MoneyField("Life insurance a year (max 40,000)", p.lifeInsurance) { v -> vm.update { it.copy(lifeInsurance = v) } }
+                MoneyField("Health insurance a year (max 20,000)", p.healthInsurance) { v -> vm.update { it.copy(healthInsurance = v) } }
+                MoneyField("Own house insurance (max 5,000)", p.houseInsurance) { v -> vm.update { it.copy(houseInsurance = v) } }
+                MoneyField("Donations (max 5% or 1 lakh)", p.donations) { v -> vm.update { it.copy(donations = v) } }
+                MoneyField("Medical bills (15% off tax, max 750)", p.medicalExpenses) { v -> vm.update { it.copy(medicalExpenses = v) } }
+                Text("Remote area workplace", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(p.remoteArea == null, { vm.update { it.copy(remoteArea = null) } }, label = { Text("No") })
+                    listOf("A" to "50k", "B" to "40k", "C" to "30k", "D" to "20k", "E" to "10k").forEach { (c, amt) ->
+                        FilterChip(p.remoteArea == c, { vm.update { it.copy(remoteArea = c) } }, label = { Text("$c · $amt") })
+                    }
+                }
+                Text("Bonuses", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 MoneyField("Bonuses still expected this fiscal year", p.expectedBonus) { v -> vm.update { it.copy(expectedBonus = v) } }
+                Text("Expected bonuses spread their tax over the year. When one is paid, record it below.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { bonusOpen = true }) { Text("Record a bonus paid") }
                 if ((est?.monthsEarlier ?: 0) > 0) {
                     val fy = est!!.schedule.fiscalYear
                     Text("Started mid-year? For exact tax, enter this year's figures before Khutru from your last payslip (blank = assume same salary).",
@@ -218,6 +251,7 @@ fun SalaryScreen(onBack: () -> Unit, vm: SalaryViewModel = viewModel(factory = S
     }
     if (pick) KDatePickerDialog(LocalDate.now(), onDismiss = { pick = false }) { date -> pick = false; recordFor = date }
     recordFor?.let { date -> RecordSalaryDialog(vm, date, ccy, onDismiss = { recordFor = null }) }
+    if (bonusOpen) BonusDialog(vm, p?.bankAccountId, accounts, ccy, onDismiss = { bonusOpen = false })
     newFund?.let { ssf -> NewFundDialog(if (ssf) "SSF" else "CIT", onDismiss = { newFund = null }) { name -> vm.createFund(ssf, name); newFund = null } }
 }
 
@@ -240,6 +274,8 @@ private fun TaxCard(e: app.khutru.data.TaxEstimate, ccy: app.khutru.core.money.C
             ).joinToString(" + "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (r.retirementDeduction > 0) line("  − SSF / CIT (max 5 lakh or ⅓)", -r.retirementDeduction)
             if (r.insuranceDeduction > 0) line("  − Insurance", -r.insuranceDeduction)
+            if (r.remoteDeduction > 0) line("  − Remote area", -r.remoteDeduction)
+            if (r.donationDeduction > 0) line("  − Donations", -r.donationDeduction)
             line("Taxable income", r.taxableIncome, bold = true)
             r.bands.forEach { b ->
                 val pct = b.band.bp / 100.0
@@ -247,6 +283,7 @@ private fun TaxCard(e: app.khutru.data.TaxEstimate, ccy: app.khutru.core.money.C
                 line("  $pctText% on ${d.money(b.taxable, ccy, compact = true)}" + (if (b.tax == 0L && b.taxable > 0) " (SSF: waived)" else ""), b.tax)
             }
             if (r.rebate > 0) line("  − Women's rebate", -r.rebate)
+            if (r.medicalCredit > 0) line("  − Medical tax credit", -r.medicalCredit)
             line("Tax for the year", r.annualTax, bold = true)
             if (e.withheldSoFar > 0) line("Already withheld", -e.withheldSoFar)
             line("This month's TDS", e.thisMonth, bold = true)
@@ -333,3 +370,47 @@ private fun PayDayPicker(p: SalaryProfile, update: ((SalaryProfile) -> SalaryPro
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
+
+/** A bonus paid on its own day: amount, account and the tax withheld on it (worked out, editable to match the payslip). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BonusDialog(vm: SalaryViewModel, defaultAccount: String?, accounts: List<app.khutru.data.db.AccountEntity>,
+                        ccy: app.khutru.core.money.Currency, onDismiss: () -> Unit) {
+    val d = LocalDisplay.current
+    var amountText by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("Dashain bonus") }
+    var account by remember { mutableStateOf(defaultAccount ?: accounts.firstOrNull()?.id) }
+    var taxText by remember { mutableStateOf<String?>(null) } // null = use the worked-out tax
+    val amount = app.khutru.core.money.MoneyParser.parse(amountText, ccy) ?: 0
+    val worked by androidx.compose.runtime.produceState(0L, amount) { value = vm.bonusTax(amount) }
+    val tax = taxText?.let { app.khutru.core.money.MoneyParser.parse(it, ccy) } ?: worked
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record a bonus") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("What") }, singleLine = true)
+                OutlinedTextField(amountText, { amountText = it; taxText = null }, label = { Text("Bonus amount (before tax)") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+                Text("Paid into", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    accounts.forEach { a -> FilterChip(account == a.id, { account = a.id }, label = { Text(a.name) }) }
+                }
+                OutlinedTextField(taxText ?: if (worked > 0) worked.toMajorUnitsPlain(ccy) else "", { taxText = it },
+                    label = { Text("Tax withheld on it") }, singleLine = true,
+                    supportingText = { Text("Worked out from your slabs: ${d.money(worked, ccy)}. Change it to match the payslip.") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+                if (amount > 0) Text("You receive ${d.money(amount - tax, ccy)}", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = amount > 0 && account != null && tax in 0..amount, onClick = {
+                vm.recordBonus(amount, account!!, title, tax); onDismiss()
+            }) { Text("Record") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+private fun Long.toMajorUnitsPlain(ccy: app.khutru.core.money.Currency): String =
+    java.math.BigDecimal(this).movePointLeft(ccy.decimals).stripTrailingZeros().toPlainString()

@@ -62,6 +62,29 @@ class SalaryRecordTest {
         assertEquals(40_000_00L, salary.taxFor(p, LocalDate.of(2026, 9, 1), extra = 100_000_00))
     }
 
+    @Test fun bonusOnItsOwnDayIsTaxedThenCountedForTheRestOfTheYear() = runBlocking {
+        val bank = accounts.save(AccountEntity(id = "bank", ownerId = "", name = "Bank", createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")).id
+        val p = SalaryProfile(gross = 150_000_00, bankAccountId = bank, expectedBonus = 100_000_00)
+        // With the 1 lakh bonus expected, the year is 19 lakh: 1,40,000 tax spread over 12 months.
+        assertEquals(11_666_67L, salary.record(p, LocalDate.of(2026, 8, 1)))
+        // Dashain bonus paid on its own day in Ashwin: tax on it at the 20% band, withheld at once.
+        val tax = salary.recordBonus(p, LocalDate.of(2026, 10, 10), 100_000_00, bank)
+        assertEquals(20_000_00L, tax)
+        // The bonus is income and its TDS counts as withheld; it is not a month of salary, and nothing is expected any more.
+        val e = salary.estimate(p.copy(expectedBonus = 0), LocalDate.of(2026, 11, 1))!!
+        assertEquals(1, e.monthsReceived)
+        assertEquals(150_000_00L + 100_000_00L + e.monthsEarlier * 150_000_00L, e.incomeSoFar)
+        assertEquals(19 * 100_000_00L, e.result.annualIncome)
+    }
+
+    @Test fun lifeAndHouseInsuranceAndRemoteAreaLowerTheTax() = runBlocking {
+        val p = SalaryProfile(gross = 150_000_00, bankAccountId = "bank")
+        val base = salary.estimate(p, LocalDate.of(2026, 8, 1))!!.result.annualTax
+        val less = salary.estimate(p.copy(lifeInsurance = 40_000_00, houseInsurance = 5_000_00, remoteArea = "A"), LocalDate.of(2026, 8, 1))!!.result
+        // 18 lakh income sits in the 20% band: 95,000 off taxable income saves 19,000.
+        assertEquals(base - 19_000_00L, less.annualTax)
+    }
+
     @Test fun startingMidYearAssumesEarlierMonthsOrUsesPayslipFigures() = runBlocking {
         val p = SalaryProfile(gross = 150_000_00, bankAccountId = "bank")
         val mangsir = LocalDate.of(2026, 12, 3) // 8 months left, 4 earlier with nothing recorded

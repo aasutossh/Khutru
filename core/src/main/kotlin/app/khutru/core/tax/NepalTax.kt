@@ -17,6 +17,18 @@ data class TaxSchedule(
     /** Rebate on tax for women with only salary income, in basis points of the tax. */
     val femaleRebateBp: Int,
     val note: String,
+    /** Couple (married, "joint") slabs where the year has them; null = one schedule for everyone. */
+    val marriedBands: List<TaxBand>? = null,
+    /** Premium on insurance of one's own private house: deductible up to this. */
+    val houseInsuranceCap: Long = 5_000L * 100,
+    /** Extra deduction for working in a remote area, by category A (most remote) to E. */
+    val remoteArea: Map<Char, Long> = mapOf('A' to 50_000L * 100, 'B' to 40_000L * 100, 'C' to 30_000L * 100, 'D' to 20_000L * 100, 'E' to 10_000L * 100),
+    /** Donations to approved (tax-exempt) organisations: the lowest of actual, this cap and [donationShareBp] of income. */
+    val donationCap: Long = 100_000L * 100,
+    val donationShareBp: Int = 500,
+    /** Medical tax credit: this share of approved medical expenses, at most [medicalCreditCap]. */
+    val medicalCreditBp: Int = 1500,
+    val medicalCreditCap: Long = 750L * 100,
 )
 
 object NepalTaxSchedules {
@@ -35,7 +47,9 @@ object NepalTaxSchedules {
         fiscalYear = "2082/83",
         bands = listOf(TaxBand(5 * LAKH, 100), TaxBand(7 * LAKH, 1000), TaxBand(10 * LAKH, 2000), TaxBand(20 * LAKH, 3000), TaxBand(50 * LAKH, 3600), TaxBand(null, 3900)),
         retirementCap = 5 * LAKH, lifeInsuranceCap = 40_000L * 100, healthInsuranceCap = 20_000L * 100, femaleRebateBp = 1000,
-        note = "Single: 1% up to 5 lakh, 10% to 7 lakh, 20% to 10 lakh, 30% to 20 lakh, 36% to 50 lakh, 39% above.",
+        note = "Single: 1% up to 5 lakh, 10% to 7 lakh, 20% to 10 lakh, 30% to 20 lakh, 36% to 50 lakh, 39% above. " +
+            "Married: 1% up to 6 lakh, 10% to 8 lakh, 20% to 11 lakh, 30% to 20 lakh, 36% to 50 lakh, 39% above.",
+        marriedBands = listOf(TaxBand(6 * LAKH, 100), TaxBand(8 * LAKH, 1000), TaxBand(11 * LAKH, 2000), TaxBand(20 * LAKH, 3000), TaxBand(50 * LAKH, 3600), TaxBand(null, 3900)),
     )
 
     val all = listOf(FY_2083_84, FY_2082_83)
@@ -53,6 +67,16 @@ data class TaxInput(
     val healthInsurancePremium: Long = 0,
     val ssfContributor: Boolean = false,
     val female: Boolean = false,
+    /** Yearly premium on insuring one's own house. */
+    val houseInsurancePremium: Long = 0,
+    /** Remote-area category of the workplace, 'A' (most remote) to 'E', or null. */
+    val remoteArea: Char? = null,
+    /** Donations to approved organisations in the year. */
+    val donations: Long = 0,
+    /** Approved medical expenses in the year (for the medical tax credit). */
+    val medicalExpenses: Long = 0,
+    /** Use the couple slabs where the year has them. */
+    val married: Boolean = false,
 )
 
 data class TaxBandResult(val band: TaxBand, val from: Long, val taxable: Long, val tax: Long)
@@ -65,6 +89,9 @@ data class TaxResult(
     val bands: List<TaxBandResult>,
     val rebate: Long,
     val annualTax: Long,
+    val remoteDeduction: Long = 0,
+    val donationDeduction: Long = 0,
+    val medicalCredit: Long = 0,
 )
 
 object NepalTax {
@@ -72,10 +99,16 @@ object NepalTax {
         val income = input.annualIncome.coerceAtLeast(0)
         val retirement = minOf(input.retirementContributions.coerceAtLeast(0), s.retirementCap, income / 3)
         val insurance = minOf(input.lifeInsurancePremium.coerceAtLeast(0), s.lifeInsuranceCap) +
-            minOf(input.healthInsurancePremium.coerceAtLeast(0), s.healthInsuranceCap)
-        val taxable = (income - retirement - insurance).coerceAtLeast(0)
+            minOf(input.healthInsurancePremium.coerceAtLeast(0), s.healthInsuranceCap) +
+            minOf(input.houseInsurancePremium.coerceAtLeast(0), s.houseInsuranceCap)
+        val remote = input.remoteArea?.let { s.remoteArea[it.uppercaseChar()] } ?: 0
+        val adjusted = (income - retirement - insurance - remote).coerceAtLeast(0)
+        // Donations: the lowest of what was given, the cap, and a share of income after the other deductions.
+        val donation = minOf(input.donations.coerceAtLeast(0), s.donationCap, adjusted * s.donationShareBp / 10_000)
+        val taxable = (adjusted - donation).coerceAtLeast(0)
         var from = 0L
-        val rows = s.bands.mapIndexed { i, b ->
+        val bands = if (input.married) s.marriedBands ?: s.bands else s.bands
+        val rows = bands.mapIndexed { i, b ->
             val top = b.upTo ?: Long.MAX_VALUE
             val inBand = (minOf(taxable, top) - from).coerceAtLeast(0)
             val waived = i == 0 && input.ssfContributor
@@ -84,7 +117,9 @@ object NepalTax {
         }.filter { it.taxable > 0 }
         val gross = rows.sumOf { it.tax }
         val rebate = if (input.female) Math.round(gross * s.femaleRebateBp / 10_000.0) else 0
-        return TaxResult(income, retirement, insurance, taxable, rows, rebate, gross - rebate)
+        // Medical tax credit comes off the tax itself, never below zero.
+        val medical = minOf(input.medicalExpenses.coerceAtLeast(0) * s.medicalCreditBp / 10_000, s.medicalCreditCap, gross - rebate)
+        return TaxResult(income, retirement, insurance, taxable, rows, rebate, gross - rebate - medical, remote, donation, medical)
     }
 
     /**
