@@ -76,6 +76,26 @@ class BackupRoundTripTest {
         }
     }
 
+    @Test fun passwordProtectedBackupRoundTrips() = runBlocking {
+        seed(a)
+        val out = ByteArrayOutputStream()
+        BackupManager(a).write(BackupCrypto.encrypting(out, "correct horse".toCharArray()))
+        val bytes = out.toByteArray()
+        assertTrue("no plain text in the file", !String(bytes, Charsets.ISO_8859_1).contains("Momo"))
+        assertTrue(BackupCrypto.isEncrypted(ByteArrayInputStream(bytes).buffered()))
+        val info = BackupManager(b).inspect(BackupCrypto.decrypting(ByteArrayInputStream(bytes), "correct horse".toCharArray()))
+        assertEquals(1, info.rows["txn"])
+        BackupManager(b).restore(BackupCrypto.decrypting(ByteArrayInputStream(bytes), "correct horse".toCharArray()))
+        assertEquals("Momo, tea", b.txns().get("t1")?.txn?.title)
+
+        try { BackupCrypto.decrypting(ByteArrayInputStream(bytes), "wrong".toCharArray()); fail("wrong password accepted") }
+        catch (e: BackupException) { assertTrue(e.message!!.startsWith("Wrong password")) }
+        val tampered = bytes.copyOf().also { it[it.size - 20] = (it[it.size - 20].toInt() xor 1).toByte() }
+        try { BackupCrypto.decrypting(ByteArrayInputStream(tampered), "correct horse".toCharArray()); fail("tampered file accepted") }
+        catch (_: BackupException) {}
+        assertTrue(!BackupCrypto.isEncrypted(ByteArrayInputStream(backup(a)).buffered()))
+    }
+
     @Test fun newerSchemaIsRefusedAndRolledBack() = runBlocking {
         seed(a); seed(b)
         val newer = String(backup(a)).replace(Regex("\"schemaVersion\":\\d+"), "\"schemaVersion\":99")

@@ -25,6 +25,64 @@ data class BackupInfo(val schemaVersion: Int, val createdAt: Long, val rows: Map
 class BackupException(message: String) : Exception(message)
 
 /**
+ * Password protection for backup files: "KHUTRUENC1", a 16-byte salt and a 12-byte nonce, then the gzipped JSON
+ * sealed with AES-256-GCM under a key stretched from the password (PBKDF2-HMAC-SHA256, 310,000 rounds). A wrong
+ * password or a changed byte fails the GCM check, so a damaged file is never half-restored.
+ */
+object BackupCrypto {
+    private val MAGIC = "KHUTRUENC1".toByteArray(Charsets.US_ASCII)
+    private const val ROUNDS = 310_000
+
+    private fun key(password: CharArray, salt: ByteArray): javax.crypto.SecretKey {
+        val spec = javax.crypto.spec.PBEKeySpec(password, salt, ROUNDS, 256)
+        try {
+            val raw = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            return javax.crypto.spec.SecretKeySpec(raw, "AES")
+        } finally { spec.clearPassword() }
+    }
+
+    /** Wraps [out] so what is written is compressed and encrypted; close the result to finish the file. */
+    fun encrypting(out: OutputStream, password: CharArray): OutputStream {
+        val rnd = java.security.SecureRandom()
+        val salt = ByteArray(16).also(rnd::nextBytes); val nonce = ByteArray(12).also(rnd::nextBytes)
+        out.write(MAGIC); out.write(salt); out.write(nonce)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key(password, salt), javax.crypto.spec.GCMParameterSpec(128, nonce))
+        cipher.updateAAD(MAGIC)
+        // Large buffers on both sides: the JSON writer makes many tiny writes, and each one through the cipher is slow.
+        return java.io.BufferedOutputStream(
+            java.util.zip.GZIPOutputStream(java.io.BufferedOutputStream(javax.crypto.CipherOutputStream(out, cipher), 1 shl 16), 1 shl 16), 1 shl 16)
+    }
+
+    /** True when [input] (which must support mark) starts with the encrypted-backup header; the stream is not consumed. */
+    fun isEncrypted(input: InputStream): Boolean {
+        input.mark(MAGIC.size)
+        val head = ByteArray(MAGIC.size)
+        var n = 0
+        while (n < head.size) { val r = input.read(head, n, head.size - n); if (r < 0) break; n += r }
+        input.reset()
+        return n == MAGIC.size && head.contentEquals(MAGIC)
+    }
+
+    /** The decrypted, decompressed JSON of an encrypted backup; throws [BackupException] for a wrong password. */
+    fun decrypting(input: InputStream, password: CharArray): InputStream {
+        val head = ByteArray(MAGIC.size + 28)
+        var n = 0
+        while (n < head.size) { val r = input.read(head, n, head.size - n); if (r < 0) break; n += r }
+        if (n < head.size || !head.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) throw BackupException("This is not a Khutru backup.")
+        val salt = head.copyOfRange(MAGIC.size, MAGIC.size + 16); val nonce = head.copyOfRange(MAGIC.size + 16, head.size)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key(password, salt), javax.crypto.spec.GCMParameterSpec(128, nonce))
+        cipher.updateAAD(MAGIC)
+        // GCM only releases data once the tag checks out, so decrypt fully before parsing anything.
+        val plain = try { cipher.doFinal(input.readBytes()) } catch (e: javax.crypto.AEADBadTagException) {
+            throw BackupException("Wrong password, or the file is damaged.")
+        }
+        return java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(plain))
+    }
+}
+
+/**
  * Full JSON backup of every table, schema-agnostic: `{"app":"khutru","format":1,"schemaVersion":N,"createdAt":ms,
  * "tables":{"name":[{"col":value,...}]}}`. Blobs are `{"b64":"..."}`. Receipts, app settings and the SMS inbox
  * ([EXCLUDED]: raw bank SMS with balances and account digits) are not included, because backups often go to cloud drives.
@@ -47,7 +105,7 @@ class BackupManager(private val db: KhutruDatabase) {
         val now = System.currentTimeMillis()
         // A read transaction keeps the snapshot consistent across tables.
         db.withTransaction {
-            JsonWriter(OutputStreamWriter(out, Charsets.UTF_8)).use { w ->
+            JsonWriter(java.io.BufferedWriter(OutputStreamWriter(out, Charsets.UTF_8), 1 shl 16)).use { w ->
                 w.beginObject()
                 w.name("app").value("khutru")
                 w.name("format").value(FORMAT)

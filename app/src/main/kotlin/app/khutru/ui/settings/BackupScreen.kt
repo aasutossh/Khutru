@@ -1,5 +1,12 @@
 package app.khutru.ui.settings
 
+import app.khutru.perf
+import app.khutru.data.BackupCrypto
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Row
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,8 +61,11 @@ data class BackupUi(
     val busy: Boolean = false,
     val message: String? = null,
     val error: String? = null,
-    /** File picked for restore, waiting for confirmation. */
+    /** File picked for restore, waiting for confirmation (with its password when encrypted). */
     val pending: Pair<Uri, BackupInfo>? = null,
+    val pendingPassword: String? = null,
+    /** An encrypted backup picked for restore, waiting for its password. */
+    val needsPassword: Uri? = null,
 )
 
 class BackupViewModel(private val c: AppContainer, private val app: android.app.Application) : ViewModel() {
@@ -69,27 +79,47 @@ class BackupViewModel(private val c: AppContainer, private val app: android.app.
         catch (e: Exception) { _ui.update { it.copy(busy = false, error = "Failed: ${e.message ?: e.javaClass.simpleName}") } }
     }
 
+    /** Password for the next save (null = plain JSON). */
+    private var savePassword: String? = null
+    fun prepareSave(password: String?) { savePassword = password }
+
     fun save(uri: Uri) = run {
-        val info = app.contentResolver.openOutputStream(uri, "wt")?.use { c.backup.write(it) } ?: throw BackupException("Could not open the file.")
-        "Saved ${info.total} records (${info.rows["txn"] ?: 0} entries, ${info.rows["account"] ?: 0} accounts)."
+        val pw = savePassword; savePassword = null
+        val t0 = System.nanoTime()
+        val info = app.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+            if (pw != null) c.backup.write(BackupCrypto.encrypting(out, pw.toCharArray())) else c.backup.write(out)
+        } ?: throw BackupException("Could not open the file.")
+        perf("backup saved (encrypted=${pw != null}) in ${(System.nanoTime() - t0) / 1_000_000} ms") {}
+        "Saved ${info.total} records (${info.rows["txn"] ?: 0} entries, ${info.rows["account"] ?: 0} accounts)" +
+            if (pw != null) ", protected with your password. Keep the password safe: without it the file cannot be opened." else "."
     }
 
-    fun inspect(uri: Uri) = run {
-        val info = app.contentResolver.openInputStream(uri)?.use { c.backup.inspect(it) } ?: throw BackupException("Could not open the file.")
-        _ui.update { it.copy(pending = uri to info) }
+    private fun <T> open(uri: Uri, password: String?, block: suspend (java.io.InputStream) -> T): suspend () -> T = {
+        val raw = app.contentResolver.openInputStream(uri)?.buffered() ?: throw BackupException("Could not open the file.")
+        raw.use { s -> block(if (password != null) BackupCrypto.decrypting(s, password.toCharArray()) else s) }
+    }
+
+    fun inspect(uri: Uri, password: String? = null) = run {
+        if (password == null) {
+            val encrypted = app.contentResolver.openInputStream(uri)?.buffered()?.use { BackupCrypto.isEncrypted(it) } ?: false
+            if (encrypted) { _ui.update { it.copy(needsPassword = uri) }; return@run "" }
+        }
+        val info = open(uri, password) { c.backup.inspect(it) }()
+        _ui.update { it.copy(pending = uri to info, pendingPassword = password, needsPassword = null) }
         ""
     }
 
     fun confirmRestore() {
         val (uri, _) = _ui.value.pending ?: return
-        _ui.update { it.copy(pending = null) }
+        val pw = _ui.value.pendingPassword
+        _ui.update { it.copy(pending = null, pendingPassword = null) }
         run {
-            val info = app.contentResolver.openInputStream(uri)?.use { c.backup.restore(it) } ?: throw BackupException("Could not open the file.")
+            val info = open(uri, pw) { c.backup.restore(it) }()
             "Restored ${info.total} records."
         }
     }
 
-    fun cancelRestore() = _ui.update { it.copy(pending = null) }
+    fun cancelRestore() = _ui.update { it.copy(pending = null, pendingPassword = null, needsPassword = null) }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
@@ -107,6 +137,9 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
     val ui by vm.ui.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::save) }
+    val createProtected = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { it?.let(vm::save) }
+    var protect by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var askingPassword by remember { mutableStateOf(false) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::inspect) }
 
     Scaffold(topBar = {
@@ -117,10 +150,21 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Save a backup", style = MaterialTheme.typography.titleMedium)
-                    Text("One JSON file with all accounts, entries, categories, budgets, loans, recurring payments and rules. " +
-                        "Save it to Downloads or Google Drive. Receipt photos, app settings and unreviewed bank SMS are not included. " +
-                        "The file is not encrypted: anyone who gets it can read your entries.")
-                    Button(enabled = !ui.busy, onClick = { create.launch("khutru-backup-${LocalDate.now()}.json") }) { Text("Save backup") }
+                    Text("One file with all accounts, entries, categories, budgets, loans, recurring payments, rules and tags. " +
+                        "Save it to Downloads or Google Drive. Receipt photos, app settings and unreviewed bank SMS are not included.")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Protect with a password")
+                            Text(if (protect) "Encrypted: unreadable without the password, which cannot be recovered"
+                                else "Plain file: anyone who gets it can read your entries",
+                                style = MaterialTheme.typography.bodySmall, color = if (protect) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                        }
+                        androidx.compose.material3.Switch(protect, { protect = it })
+                    }
+                    Button(enabled = !ui.busy, onClick = {
+                        if (protect) askingPassword = true
+                        else { vm.prepareSave(null); create.launch("khutru-backup-${LocalDate.now()}.json") }
+                    }) { Text("Save backup") }
                 }
             }
             Card {
@@ -137,6 +181,45 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
         }
     }
 
+    if (askingPassword) {
+        var pw by remember { mutableStateOf("") }
+        var again by remember { mutableStateOf("") }
+        val ok = pw.length >= 8 && pw == again
+        AlertDialog(
+            onDismissRequest = { askingPassword = false },
+            title = { Text("Backup password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("At least 8 characters. Write it down somewhere safe: without it this backup cannot be restored.",
+                        style = MaterialTheme.typography.bodySmall)
+                    PasswordField(pw, { pw = it }, "Password")
+                    PasswordField(again, { again = it }, "Repeat password", isError = again.isNotEmpty() && again != pw)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = ok, onClick = {
+                    askingPassword = false; vm.prepareSave(pw); createProtected.launch("khutru-backup-${LocalDate.now()}.khutru")
+                }) { Text("Choose where to save") }
+            },
+            dismissButton = { TextButton(onClick = { askingPassword = false }) { Text("Cancel") } },
+        )
+    }
+    ui.needsPassword?.let { uri ->
+        var pw by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = vm::cancelRestore,
+            title = { Text("Password for this backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This backup is protected. Enter the password used when it was saved.")
+                    PasswordField(pw, { pw = it }, "Password")
+                    ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = { TextButton(enabled = pw.isNotEmpty() && !ui.busy, onClick = { vm.inspect(uri, pw) }) { Text("Open") } },
+            dismissButton = { TextButton(onClick = vm::cancelRestore) { Text("Cancel") } },
+        )
+    }
     ui.pending?.let { (_, info) ->
         val created = Instant.ofEpochMilli(info.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
         AlertDialog(
@@ -151,4 +234,14 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
             dismissButton = { TextButton(onClick = vm::cancelRestore) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun PasswordField(value: String, onChange: (String) -> Unit, label: String, isError: Boolean = false) {
+    var show by remember { mutableStateOf(false) }
+    androidx.compose.material3.OutlinedTextField(value, onChange, singleLine = true, label = { Text(label) }, isError = isError,
+        visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+        trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } },
+        modifier = Modifier.fillMaxWidth())
 }
