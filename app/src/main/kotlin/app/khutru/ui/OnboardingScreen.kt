@@ -54,6 +54,17 @@ import app.khutru.data.db.AccountKind
 import app.khutru.data.db.AccountSubtype
 import app.khutru.settings.Feature
 import app.khutru.settings.LocalFeatures
+import app.khutru.ui.components.KBottomAction
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KNavRow
+import app.khutru.ui.components.KSectionLabel
+import app.khutru.ui.components.KToggleRow
+import app.khutru.ui.settings.featureGroups
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -95,90 +106,109 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
         step = 3
     }
 
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(24.dp)) {
-            if (step > 0) LinearProgressIndicator(progress = { step / 3f }, Modifier.fillMaxWidth())
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val saveAccounts = {
+        busy = true
+        scope.launch {
+            val ccy = Currencies.find(c.settings.display.first().homeCurrency) ?: Currencies.NPR
+            suggested.filter { it.picked && it.name.isNotBlank() }.forEachIndexed { i, a ->
+                val bal = a.balance.takeIf { it.isNotBlank() }?.let { MoneyParser.parse(it, ccy) } ?: 0
+                c.accounts.save(AccountEntity(id = app.khutru.data.newId(), ownerId = "", name = a.name.trim(), kind = a.kind, subtype = a.subtype,
+                    currency = ccy.code, openingBalance = if (a.kind == AccountKind.CREDIT_CARD) -kotlin.math.abs(bal) else bal, sort = i,
+                    createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = ""))
+            }
+            busy = false; step = 2
+        }
+        Unit
+    }
+    val allowSms = {
+        val perms = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+        if (perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) step = 3
+        else smsLauncher.launch(perms)
+    }
+
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            if (step > 0) Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 20.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { step -= 1 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                LinearProgressIndicator(progress = { step / 3f }, Modifier.weight(1f))
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = if (step == 0) 48.dp else 12.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (step) {
                     0 -> {
-                        Text("Khutru", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Text("Your family's cashbook", style = MaterialTheme.typography.headlineSmall)
-                        Text("Write down what comes in and goes out, see where the money goes, and let bank SMS fill in entries for you. " +
-                            "Everything stays on this phone unless you choose to sync.", style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = { step = 1 }, Modifier.fillMaxWidth()) { Text("Set up in a minute") }
-                        OutlinedButton(onClick = { finish(SetupEnd.CASHEW) }, Modifier.fillMaxWidth()) { Text("I use Cashew: import my data") }
-                        TextButton(onClick = {
-                            busy = true
-                            scope.launch { app.khutru.data.SampleData(c).load(); busy = false; finish(SetupEnd.HOME) }
-                        }, Modifier.fillMaxWidth(), enabled = !busy) { Text(if (busy) "Adding sample data…" else "Just look around with sample data") }
+                        StepTitle("Khutru", "Your family's cashbook")
+                        KCard {
+                            Text("Write down what comes in and goes out, and see where the money goes. Bank SMS can fill in entries for you.",
+                                style = MaterialTheme.typography.bodyLarge)
+                            Text("Everything stays on this phone unless you choose to sync.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        KCard {
+                            KNavRow("I use Cashew", "Import my data") { finish(SetupEnd.CASHEW) }
+                            KDivider()
+                            KNavRow(if (busy) "Adding sample data…" else "Just look around", "Try it with a made-up household") {
+                                if (!busy) {
+                                    busy = true
+                                    scope.launch { app.khutru.data.SampleData(c).load(); busy = false; finish(SetupEnd.HOME) }
+                                }
+                            }
+                        }
                     }
                     1 -> {
-                        Text("Where do you keep money?", style = MaterialTheme.typography.headlineSmall)
-                        Text("Pick what you have and type today's balance (you can leave it blank). More can be added any time.",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        suggested.forEach { a ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(a.picked, { a.picked = it })
-                                OutlinedTextField(a.name, { a.name = it }, Modifier.weight(1f), singleLine = true, enabled = a.picked)
-                                Spacer(Modifier.width(8.dp))
-                                OutlinedTextField(a.balance, { a.balance = it }, Modifier.width(120.dp), singleLine = true, enabled = a.picked,
-                                    placeholder = { Text(if (a.kind == AccountKind.CREDIT_CARD) "Owed" else "Balance") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                        StepTitle("Where do you keep money?", "Pick what you have. Balance is optional; add more any time.")
+                        KCard {
+                            suggested.forEachIndexed { i, a ->
+                                if (i > 0) KDivider()
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(a.picked, { a.picked = it })
+                                    OutlinedTextField(a.name, { a.name = it }, Modifier.weight(1f), singleLine = true, enabled = a.picked,
+                                        shape = MaterialTheme.shapes.small)
+                                    Spacer(Modifier.width(8.dp))
+                                    OutlinedTextField(a.balance, { a.balance = it }, Modifier.width(112.dp), singleLine = true, enabled = a.picked,
+                                        shape = MaterialTheme.shapes.small,
+                                        placeholder = { Text(if (a.kind == AccountKind.CREDIT_CARD) "Owed" else "Balance") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                                }
                             }
                         }
                     }
                     2 -> {
-                        Text("Let bank SMS add entries?", style = MaterialTheme.typography.headlineSmall)
-                        Text("When your bank or wallet sends an SMS, Khutru reads the amount and account and puts it in a list for you to " +
-                            "confirm with one tap. Only bank messages are kept; nothing leaves your phone.", style = MaterialTheme.typography.bodyLarge)
-                        Text("If Android says the setting is restricted (apps installed from a file), open App info → ⋮ → Allow restricted settings, then try again.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        StepTitle("Let bank SMS add entries?", "Khutru reads the amount from bank and wallet SMS; you confirm each with one tap.")
+                        KCard {
+                            Text("Only bank messages are kept. Nothing leaves your phone.", style = MaterialTheme.typography.bodyLarge)
+                            Text("Android says the setting is restricted? Open App info → ⋮ → Allow restricted settings, then try again.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     else -> {
-                        Text("What do you need?", style = MaterialTheme.typography.headlineSmall)
-                        Text("Switch off what your household doesn't use; it disappears from the app. Change it any time in More → Features.",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Feature.entries.forEach { f ->
-                            Row(Modifier.toggleable(value = features[f], role = Role.Switch, onValueChange = { on -> scope.launch { c.settings.setFeature(f, on) } }), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(f.title)
-                                    Text(f.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        StepTitle("What do you need?", "Switch off what you don't use. Change it any time in More → Features.")
+                        featureGroups.forEach { (label, list) ->
+                            KSectionLabel(label)
+                            KCard {
+                                list.forEachIndexed { i, f ->
+                                    if (i > 0) KDivider()
+                                    KToggleRow(f.title, features[f], { on -> scope.launch { c.settings.setFeature(f, on) } }, subtitle = f.description)
                                 }
-                                Switch(features[f], null)
                             }
                         }
                     }
                 }
             }
-            if (step > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { step -= 1 }) { Text("Back") }
-                Spacer(Modifier.weight(1f))
-                when (step) {
-                    1 -> Button(enabled = !busy, onClick = {
-                        busy = true
-                        scope.launch {
-                            val ccy = Currencies.find(c.settings.display.first().homeCurrency) ?: Currencies.NPR
-                            suggested.filter { it.picked && it.name.isNotBlank() }.forEachIndexed { i, a ->
-                                val bal = a.balance.takeIf { it.isNotBlank() }?.let { MoneyParser.parse(it, ccy) } ?: 0
-                                c.accounts.save(AccountEntity(id = app.khutru.data.newId(), ownerId = "", name = a.name.trim(), kind = a.kind, subtype = a.subtype,
-                                    currency = ccy.code, openingBalance = if (a.kind == AccountKind.CREDIT_CARD) -kotlin.math.abs(bal) else bal, sort = i,
-                                    createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = ""))
-                            }
-                            busy = false; step = 2
-                        }
-                    }) { Text("Next") }
-                    2 -> {
-                        TextButton(onClick = { step = 3 }) { Text("Not now") }
-                        Button(onClick = {
-                            val perms = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
-                            if (perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) step = 3
-                            else smsLauncher.launch(perms)
-                        }) { Text("Allow SMS") }
-                    }
-                    else -> Button(onClick = { finish(SetupEnd.HOME) }) { Text("Start") }
-                }
+            when (step) {
+                0 -> KBottomAction("Set up in a minute", onClick = { step = 1 })
+                1 -> KBottomAction("Next", enabled = !busy, onClick = saveAccounts)
+                2 -> KBottomAction("Allow SMS", onClick = allowSms, secondary = "Not now" to { step = 3 })
+                else -> KBottomAction("Start", onClick = { finish(SetupEnd.HOME) })
             }
         }
+    }
+}
+
+/** A step's big title and one line under it, aligned with the cards. */
+@Composable
+private fun StepTitle(title: String, subtitle: String) {
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineLarge)
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

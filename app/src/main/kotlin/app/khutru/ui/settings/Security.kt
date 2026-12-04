@@ -46,8 +46,17 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import app.khutru.settings.SecuritySettings
 import app.khutru.KhutruApp
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KNavRow
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KSectionLabel
+import app.khutru.ui.components.KToggleRow
 import kotlinx.coroutines.launch
 
 private const val AUTHENTICATORS = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
@@ -271,12 +280,10 @@ fun SecurityScreen(onBack: () -> Unit) {
         if (s.usesPin) pinThen = title to then
         else authenticate(activity, title) { ok, msg -> if (ok) then() else msg?.let { error = it } }
     }
-    Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Security") })
-    }) { inner ->
-        Column(Modifier.padding(inner)) {
-            ListItem(
-                modifier = Modifier.toggleable(value = s.appLock, role = Role.Switch, onValueChange = { on ->
+    KPage(title = "Security", onBack = onBack) {
+        item(key = "lock") {
+            KCard {
+                KToggleRow("App lock", s.appLock, { on ->
                     error = null
                     when {
                         on && available -> authenticate(activity, "Turn on app lock") { ok, msg ->
@@ -284,49 +291,39 @@ fun SecurityScreen(onBack: () -> Unit) {
                         on -> settingPin = true // no phone lock: a Khutru PIN is the only way
                         else -> confirm("Turn off app lock") { scope.launch { c.settings.setAppLock(false); c.settings.clearPin() } }
                     }
-                }),
-                headlineContent = { Text("App lock") },
-                supportingContent = { Text("Asked when opening Khutru, and after a minute away.") },
-                trailingContent = {
-                    Switch(s.appLock, null)
-                },
-            )
-            if (s.appLock) {
-                Text("Unlock with", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary)
-                ListItem(
-                    modifier = Modifier.selectable(selected = !s.usesPin, enabled = available && s.usesPin, role = Role.RadioButton) { confirm("Use phone lock") { scope.launch { c.settings.clearPin() } } },
-                    leadingContent = { androidx.compose.material3.RadioButton(!s.usesPin, null, enabled = available) },
-                    headlineContent = { Text("Phone lock") },
-                    supportingContent = { Text(if (available) "Fingerprint, face or your phone's PIN" else "Your phone has no screen lock set") },
-                )
-                ListItem(
-                    modifier = Modifier.selectable(selected = s.usesPin, enabled = !s.usesPin, role = Role.RadioButton) { settingPin = true },
-                    leadingContent = { androidx.compose.material3.RadioButton(s.usesPin, null) },
-                    headlineContent = { Text("Khutru PIN") },
-                    supportingContent = { Text("A separate PIN, useful when family members know the phone's PIN") },
-                )
-                if (s.usesPin) {
-                    ListItem(
-                        modifier = Modifier.clickable { confirm("Change PIN") { settingPin = true } },
-                        headlineContent = { Text("Change PIN") },
-                    )
-                    if (bioAvailable) ListItem(
-                        modifier = Modifier.toggleable(value = s.pinBiometric, role = Role.Switch, onValueChange = { on -> scope.launch { c.settings.setPinBiometric(on) } }),
-                        headlineContent = { Text("Fingerprint or face too") },
-                        supportingContent = { Text("Unlock with a fingerprint or face; the PIN still works") },
-                        trailingContent = { Switch(s.pinBiometric, null) },
-                    )
-                }
-                androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                }, subtitle = "Asked when opening Khutru, and after a minute away")
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
-            ListItem(
-                modifier = Modifier.toggleable(value = s.hideInRecents, role = Role.Switch, onValueChange = { on -> scope.launch { c.settings.setHideInRecents(on) } }),
-                headlineContent = { Text("Hide in recent apps") },
-                supportingContent = { Text("Blank preview in the app switcher. Also blocks screenshots.") },
-                trailingContent = { Switch(s.hideInRecents, null) },
-            )
-            error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+        }
+        if (s.appLock) {
+            item(key = "unlock-label") { KSectionLabel("Unlock with") }
+            item(key = "unlock") {
+                KCard {
+                    UnlockOption("Phone lock", if (available) "Fingerprint, face or your phone's PIN" else "Your phone has no screen lock set",
+                        selected = !s.usesPin, enabled = available && s.usesPin, radioEnabled = available) {
+                        confirm("Use phone lock") { scope.launch { c.settings.clearPin() } }
+                    }
+                    KDivider()
+                    UnlockOption("Khutru PIN", "A separate PIN, for when family know the phone's PIN",
+                        selected = s.usesPin, enabled = !s.usesPin) { settingPin = true }
+                    if (s.usesPin) {
+                        KDivider()
+                        KNavRow("Change PIN") { confirm("Change PIN") { settingPin = true } }
+                        if (bioAvailable) {
+                            KDivider()
+                            KToggleRow("Fingerprint or face too", s.pinBiometric, { on -> scope.launch { c.settings.setPinBiometric(on) } },
+                                subtitle = "The PIN still works")
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "privacy-label") { KSectionLabel("Privacy") }
+        item(key = "privacy") {
+            KCard {
+                KToggleRow("Hide in recent apps", s.hideInRecents, { on -> scope.launch { c.settings.setHideInRecents(on) } },
+                    subtitle = "Blank preview in the app switcher. Also blocks screenshots.")
+            }
         }
     }
     if (settingPin) SetPinDialog(onDismiss = { settingPin = false }) { pin ->
@@ -334,4 +331,17 @@ fun SecurityScreen(onBack: () -> Unit) {
         scope.launch { c.settings.setPin(pin); c.settings.setAppLock(true) }
     }
     pinThen?.let { (title, then) -> CheckPinDialog(title, onDismiss = { pinThen = null }) { pinThen = null; then() } }
+}
+
+/** One way to unlock, as a whole-row radio choice. */
+@Composable
+private fun UnlockOption(title: String, subtitle: String, selected: Boolean, enabled: Boolean, radioEnabled: Boolean = true, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.RadioButton(selected, null, enabled = radioEnabled)
+    }
 }

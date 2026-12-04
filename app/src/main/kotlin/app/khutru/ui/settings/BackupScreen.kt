@@ -49,6 +49,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.khutru.AppContainer
 import app.khutru.data.BackupException
 import app.khutru.data.BackupInfo
+import app.khutru.ui.components.KBottomAction
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KNavRow
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -144,42 +150,43 @@ fun BackupScreen(onBack: () -> Unit, vm: BackupViewModel = viewModel(factory = B
     var askingPassword by remember { mutableStateOf(false) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::inspect) }
 
-    Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Backup & restore") })
-    }) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Save a backup", style = MaterialTheme.typography.titleMedium)
-                    Text("One file with all accounts, entries, categories, budgets, loans, recurring payments, rules and tags. " +
-                        "Save it to Downloads or Google Drive. Receipt photos, app settings and unreviewed bank SMS are not included.")
-                    Row(Modifier.toggleable(value = protect, role = Role.Switch, onValueChange = { protect = it }), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Protect with a password")
-                            Text(if (protect) "Encrypted: unreadable without the password, which cannot be recovered"
-                                else "Plain file: anyone who gets it can read your entries",
-                                style = MaterialTheme.typography.bodySmall, color = if (protect) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
-                        }
-                        androidx.compose.material3.Switch(protect, null)
-                    }
-                    Button(enabled = !ui.busy, onClick = {
-                        if (protect) askingPassword = true
-                        else { vm.prepareSave(null); create.launch("khutru-backup-${LocalDate.now()}.json") }
-                    }) { Text("Save backup") }
+    KPage(
+        title = "Backup & restore", onBack = onBack,
+        subtitle = "Everything in one file, saved where you choose",
+        bottomBar = {
+            KBottomAction("Back up now", enabled = !ui.busy, onClick = {
+                if (protect) askingPassword = true
+                else { vm.prepareSave(null); create.launch("khutru-backup-${LocalDate.now()}.json") }
+            })
+        },
+    ) {
+        if (ui.busy) item(key = "busy") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
+        val status = ui.message?.takeIf { it.isNotEmpty() } ?: ui.error
+        status?.let { m ->
+            item(key = "status") {
+                KCard {
+                    Text(m, color = if (ui.message.isNullOrEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold)
                 }
             }
-            Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Restore", style = MaterialTheme.typography.titleMedium)
-                    Text("Replaces everything on this phone with the backup. You will see what the file contains before anything changes.")
-                    OutlinedButton(enabled = !ui.busy, onClick = { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) {
-                        Text("Restore from file")
-                    }
+        }
+        item(key = "save") {
+            KCard {
+                KCardTitle("Back up", "Accounts, entries, categories, budgets, loans, bills, rules and tags. Save it to Downloads or Google Drive.")
+                KToggleRow("Protect with a password", protect, { protect = it },
+                    subtitle = if (protect) "Unreadable without the password, which cannot be recovered"
+                        else "Plain file: anyone who gets it can read your entries")
+                if (!protect) Text("Not protected", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text("Not included: receipt photos, app settings and unreviewed bank SMS.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item(key = "restore") {
+            KCard {
+                KNavRow("Restore from a file", "Replaces everything on this phone. You see what's in the file first.") {
+                    if (!ui.busy) open.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
                 }
             }
-            ui.message?.takeIf { it.isNotEmpty() }?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
-            ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
 
