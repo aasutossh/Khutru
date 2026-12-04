@@ -75,6 +75,7 @@ data class EditTxnUi(
     val recurringId: String? = null,
     val occurrence: LocalDate? = null,
     /** A bank charge recorded with this entry as its own expense (e.g. the Rs 8 on a connectIPS transfer). */
+    val tagIds: List<String> = emptyList(),
     val chargeOn: Boolean = false,
     val chargeExpr: String = "",
     val chargeKind: app.khutru.core.sms.ChargeKind = app.khutru.core.sms.ChargeKind.TRANSFER,
@@ -156,6 +157,15 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     suspend fun receiptFile(a: app.khutru.data.db.AttachmentEntity): java.io.File? =
         c.receipts.fileFor(a).takeIf { it.exists() } ?: c.sync.downloadReceipt(a)
 
+    val allTags: StateFlow<List<app.khutru.data.db.TagEntity>> = c.tags.tags.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val activeTagId: StateFlow<String?> = c.tags.activeTagId.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    fun toggleTag(id: String) = _ui.update { it.copy(tagIds = if (id in it.tagIds) it.tagIds - id else it.tagIds + id) }
+    fun addTag(name: String) = viewModelScope.launch {
+        if (name.isBlank()) return@launch
+        val id = c.tags.findOrCreate(name)
+        _ui.update { if (id in it.tagIds) it else it.copy(tagIds = it.tagIds + id) }
+    }
+
     val recurringRules: StateFlow<List<app.khutru.data.db.RecurringRuleEntity>> =
         c.recurring.rules.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -227,6 +237,13 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private var learner = CategoryLearner()
 
     init {
+        val born = System.nanoTime()
+        // A trip or event tag that is switched on goes onto every new entry.
+        viewModelScope.launch {
+            val st = _ui.first { it.loaded }
+            if (st.isNew) c.tags.activeTagId.first()?.let { id -> if (c.tags.get(id)?.deleted == false) _ui.update { if (id in it.tagIds) it else it.copy(tagIds = it.tagIds + id) } }
+        }
+        viewModelScope.launch { _ui.first { it.loaded }; app.khutru.perf("editor ready ${(System.nanoTime() - born) / 1_000_000} ms after open") {} }
         viewModelScope.launch {
             myUserId.value = c.session.userId()
             mePersonId = c.people.me()?.id
@@ -283,6 +300,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                     lines = if (live.size > 1) live.map { SplitLineUi(it.id, it.categoryId, fmt(it.amount), it.note ?: "") } else emptyList(),
                 )
                 linkedAtOpen = t.recurringId to t.occurrence?.let(LocalDate::ofEpochDay)
+                c.tags.tagIdsFor(t.id).takeIf { it.isNotEmpty() }?.let { ids -> _ui.update { it.copy(tagIds = ids) } }
                 c.txns.chargeFor(t.id)?.let { fee ->
                     val kinds = c.categories.chargeCategories().entries.associate { (k, v) -> v to k }
                     _ui.update { it.copy(chargeOn = true, chargeExpr = fmt(fee.txn.amount),
@@ -461,7 +479,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 title = s.title, note = s.note, lines = lines,
                 spentBy = s.spentBy.takeIf { s.type == TxnType.EXPENSE },
                 source = inboxId?.let { c.capture.get(it)?.source } ?: app.khutru.data.db.TxnSource.MANUAL,
-                sourceRef = inboxId,
+                sourceRef = inboxId, tagIds = s.tagIds,
             ))
             if (s.recurringId to s.occurrence != linkedAtOpen)
                 c.txns.linkRecurring(s.id, s.recurringId, s.occurrence?.toEpochDay())

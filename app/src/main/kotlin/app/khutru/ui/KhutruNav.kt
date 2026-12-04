@@ -116,6 +116,9 @@ object Routes {
     fun editRule(id: String?, contains: String? = null) = "rule/edit?" + listOfNotNull(id?.let { "id=$it" },
         contains?.let { "contains=" + android.net.Uri.encode(it) }).joinToString("&")
     const val QUICK = "quick-entries"
+    const val TAGS = "tags"
+    const val TAG = "tag/{id}"
+    fun tag(id: String) = "tag/$id"
 
     /** [payTo] opens a transfer into that account (e.g. paying a card bill), prefilled with [amount] in minor units. */
     fun editTxn(id: String? = null, accountId: String? = null, inboxId: String? = null, payTo: String? = null, amount: Long? = null, loanId: String? = null,
@@ -197,7 +200,7 @@ fun KhutruNav(
                 )
             }
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }
-            composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }) }
+            composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, onOpenTag = { nav.navigate(Routes.tag(it)) }) }
             composable(Routes.MORE) { MoreScreen(onNavigate = { nav.navigate(it) }, contentPadding = tabPadding) }
             composable(
                 Routes.EDIT_TXN,
@@ -256,6 +259,8 @@ fun KhutruNav(
                     onOpenEntry = { nav.navigate(Routes.editTxn(id = it)) })
             }
             composable(Routes.APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.TAGS) { app.khutru.ui.tags.TagsScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.tag(it)) }) }
+            composable(Routes.TAG) { app.khutru.ui.tags.TagDetailScreen(onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }) }
             composable(Routes.QUICK) { app.khutru.ui.rules.QuickEntriesScreen(onBack = { nav.popBackStack() }, onUse = { nav.navigate(Routes.editTxn()) }) }
             composable(Routes.RULES) { app.khutru.ui.rules.RulesScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editRule(it)) }) }
             composable(Routes.EDIT_RULE, arguments = listOf(

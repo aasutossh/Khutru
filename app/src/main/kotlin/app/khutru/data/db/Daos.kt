@@ -135,7 +135,46 @@ interface TagDao {
     @Query("SELECT * FROM tag WHERE deleted = 0 ORDER BY name") fun observeAll(): Flow<List<TagEntity>>
     @Upsert suspend fun upsert(tag: TagEntity)
     @Query("SELECT tagId FROM txn_tag WHERE txnId = :txnId AND deleted = 0") suspend fun tagIdsFor(txnId: String): List<String>
+    @Query("SELECT * FROM tag WHERE id = :id") suspend fun get(id: String): TagEntity?
+    @Query("UPDATE txn_tag SET deleted = 1, dirty = 1, updatedAt = :now WHERE tagId = :tagId AND deleted = 0")
+    suspend fun unlinkAll(tagId: String, now: Long)
+
+    /** Each tag with its posted entries' totals (all time), most recently used first. */
+    @Query(
+        """SELECT g.id AS tagId, g.name AS name, COUNT(t.id) AS count,
+                  COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0 END), 0) AS spent,
+                  COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE 0 END), 0) AS received,
+                  MIN(t.date) AS firstDate, MAX(t.date) AS lastDate
+           FROM tag g
+           LEFT JOIN txn_tag x ON x.tagId = g.id AND x.deleted = 0
+           LEFT JOIN txn t ON t.id = x.txnId AND t.deleted = 0 AND t.status = 'POSTED'
+           WHERE g.deleted = 0 GROUP BY g.id ORDER BY COALESCE(MAX(t.date), g.createdAt) DESC"""
+    )
+    fun observeSummaries(): Flow<List<TagSummary>>
+
+    /** Tag totals for entries dated in [from]..[to] (Reports). */
+    @Query(
+        """SELECT g.id AS tagId, g.name AS name, COUNT(t.id) AS count,
+                  COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0 END), 0) AS spent,
+                  COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE 0 END), 0) AS received,
+                  MIN(t.date) AS firstDate, MAX(t.date) AS lastDate
+           FROM tag g JOIN txn_tag x ON x.tagId = g.id AND x.deleted = 0
+           JOIN txn t ON t.id = x.txnId AND t.deleted = 0 AND t.status = 'POSTED' AND t.date BETWEEN :from AND :to
+           WHERE g.deleted = 0 GROUP BY g.id ORDER BY spent DESC"""
+    )
+    fun observeTotalsIn(from: Long, to: Long): Flow<List<TagSummary>>
+
+    /** Entries carrying [tagId], newest first. */
+    @Transaction
+    @Query(
+        """SELECT t.* FROM txn t JOIN txn_tag x ON x.txnId = t.id AND x.deleted = 0 AND x.tagId = :tagId
+           WHERE t.deleted = 0 AND t.status = 'POSTED' ORDER BY t.date DESC, t.createdAt DESC"""
+    )
+    fun observeEntries(tagId: String): Flow<List<TxnWithLines>>
 }
+
+data class TagSummary(val tagId: String, val name: String, val count: Int, val spent: Long, val received: Long,
+    val firstDate: Long?, val lastDate: Long?)
 
 data class TxnWithLines(
     @androidx.room.Embedded val txn: TxnEntity,
@@ -164,7 +203,8 @@ interface TxnDao {
              t.title LIKE :like OR t.note LIKE :like
              OR EXISTS (SELECT 1 FROM txn_line l JOIN category c ON c.id = l.categoryId WHERE l.txnId = t.id AND l.deleted = 0 AND c.name LIKE :like)
              OR EXISTS (SELECT 1 FROM account a WHERE a.id = t.accountId AND a.name LIKE :like)
-             OR EXISTS (SELECT 1 FROM person p WHERE p.id = t.spentBy AND p.name LIKE :like))
+             OR EXISTS (SELECT 1 FROM person p WHERE p.id = t.spentBy AND p.name LIKE :like)
+             OR EXISTS (SELECT 1 FROM txn_tag x JOIN tag g ON g.id = x.tagId WHERE x.txnId = t.id AND x.deleted = 0 AND g.deleted = 0 AND g.name LIKE :like))
            ORDER BY t.date DESC, t.createdAt DESC LIMIT :limit"""
     )
     fun observeSearch(like: String, limit: Int): Flow<List<TxnWithLines>>
@@ -206,14 +246,20 @@ interface TxnDao {
 
     @Query("UPDATE txn_line SET deleted = 1, dirty = 1, updatedAt = :now WHERE txnId = :txnId AND id NOT IN (:keep)")
     suspend fun softDeleteLinesExcept(txnId: String, keep: List<String>, now: Long)
+    @Query("UPDATE txn_tag SET deleted = 1, dirty = 1, updatedAt = :now WHERE txnId = :txnId AND deleted = 0 AND tagId NOT IN (:keep)")
+    suspend fun softDeleteTagsExcept(txnId: String, keep: List<String>, now: Long)
 
     /** Saves header + lines atomically; lines must sum to the header amount (checked by the repository). */
     @Transaction
-    suspend fun save(txn: TxnEntity, lines: List<TxnLineEntity>, tags: List<TxnTagEntity> = emptyList()) {
+    suspend fun save(txn: TxnEntity, lines: List<TxnLineEntity>, tags: List<TxnTagEntity>? = null) {
         upsertTxn(txn)
         softDeleteLinesExcept(txn.id, lines.map { it.id }, txn.updatedAt)
         upsertLines(lines)
-        if (tags.isNotEmpty()) upsertTags(tags)
+        // null: tags not edited here (kept as they are); a list: exactly these tags.
+        if (tags != null) {
+            softDeleteTagsExcept(txn.id, tags.map { it.tagId }, txn.updatedAt)
+            if (tags.isNotEmpty()) upsertTags(tags)
+        }
     }
 
     @Query("UPDATE txn SET deleted = 1, dirty = 1, updatedAt = :now, updatedBy = :user WHERE id = :id")

@@ -9,6 +9,7 @@ import app.khutru.data.LoanRepository
 import app.khutru.data.SalaryRepository
 import app.khutru.data.ReconcileRepository
 import app.khutru.data.RuleRepository
+import app.khutru.data.TagRepository
 import app.khutru.data.ReceiptRepository
 import app.khutru.data.TemplateRepository
 import app.khutru.data.BackupManager
@@ -87,6 +88,7 @@ class AppContainer(app: Application) {
     val reconcile = ReconcileRepository(db, session, capture, txns)
     val rules = RuleRepository(db, session)
     val templates = TemplateRepository(db, session)
+    val tags = TagRepository(db, session, settings)
     val cashew = CashewImporter(app, db, accounts, categories, txns, settings, session)
     val receipts = ReceiptRepository(app, db, session)
     val sync = SyncRepository(settings, session, db, receipts::fileFor)

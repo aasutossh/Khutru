@@ -167,7 +167,8 @@ data class TxnDraft(
     /** Scheduled payment (epoch day) of [recurringId] this entry pays (new entries only; use linkRecurring to change). */
     val occurrence: Long? = null,
     val status: TxnStatus = TxnStatus.POSTED,
-    val tagIds: List<String> = emptyList(),
+    /** null keeps the entry's tags as they are; a list sets exactly these. */
+    val tagIds: List<String>? = null,
     val lines: List<LineDraft> = emptyList(),
     /** Where a NEW entry came from; ignored when editing (the original source is kept). */
     val source: app.khutru.data.db.TxnSource = app.khutru.data.db.TxnSource.MANUAL,
@@ -213,7 +214,7 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
         val lineRows = lines.mapIndexed { i, l ->
             TxnLineEntity(l.id, draft.id, l.categoryId, l.amount, l.note, null, i, t, t, user, user)
         }
-        val tagRows = draft.tagIds.map { TxnTagEntity(draft.id, it, t, t, user, user) }
+        val tagRows = draft.tagIds?.distinct()?.map { TxnTagEntity(draft.id, it, t, t, user, user) }
         db.withTransaction {
             db.txns().save(txn, lineRows, tagRows)
             audit(draft.id, existing?.let { EntrySnapshot.of(it.txn, it.lines) }, EntrySnapshot.of(txn, lineRows), user, t)

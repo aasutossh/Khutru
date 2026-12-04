@@ -177,6 +177,14 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             }
         }
 
+    /** Tags with entries in the range (trips, events), most spent first. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val tags: StateFlow<List<app.khutru.data.db.TagSummary>> = combine(inputs, c.settings.display) { inp, disp ->
+        rangeFor(inp.choice, inp.custom, PeriodCalculator(disp.calendar), LocalDate.now(zone))
+    }.distinctUntilChanged().flatMapLatest { r ->
+        c.tags.totalsIn(r.start.atStartOfDay(zone).toInstant().toEpochMilli(), r.endInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val state: StateFlow<ReportsState> = combine(
         c.accounts.accounts, c.categories.categories, window, c.settings.display, inputs,
     ) { accsAll, cats, win, disp, inp ->
@@ -270,8 +278,10 @@ fun exportTables(s: ReportsState, d: Display): List<ReportTable> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {}, vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
+fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {}, onOpenTag: (String) -> Unit = {},
+                  vm: ReportsViewModel = viewModel(factory = ReportsViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
+    val tagTotals by vm.tags.collectAsStateWithLifecycle()
     val choice by vm.choice.collectAsStateWithLifecycle()
     val custom by vm.custom.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
@@ -360,6 +370,13 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                     }
                 }
             } }
+            if (tagTotals.any { it.spent > 0 || it.received > 0 }) item {
+                Section("Tags") {
+                    tagTotals.filter { it.spent > 0 || it.received > 0 }.forEach { t ->
+                        CheckRow("#" + t.name, "${t.count} ${if (t.count == 1) "entry" else "entries"}", d.money(t.spent)) { onOpenTag(t.tagId) }
+                    }
+                }
+            }
             if (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty()) item {
                 Section("Bank charges") {
                     if (s.charges.isEmpty()) Text("None in this range.", color = MaterialTheme.colorScheme.onSurfaceVariant)

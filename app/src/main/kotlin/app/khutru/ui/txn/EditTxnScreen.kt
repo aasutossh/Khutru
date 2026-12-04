@@ -1,5 +1,6 @@
 package app.khutru.ui.txn
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.asImageBitmap
@@ -328,6 +329,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                 }
                 if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
                     modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2)
+                if (loanMode == null) TagsRow(s, vm, onFocus = { keypadFor = null })
                 if (loanMode == null) ReceiptsRow(vm, onClose = { keypadFor = null })
 
                 s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -763,5 +765,58 @@ private fun ChargeRow(s: EditTxnUi, vm: EditTxnViewModel, ccy: app.khutru.core.m
                     fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+/** Tags on this entry (a trip, an event); "Add tag" picks one or creates it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagsRow(s: EditTxnUi, vm: EditTxnViewModel, onFocus: () -> Unit) {
+    val all by vm.allTags.collectAsStateWithLifecycle()
+    val active by vm.activeTagId.collectAsStateWithLifecycle()
+    var picking by remember { mutableStateOf(false) }
+    val byId = all.associateBy { it.id }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Tags", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            s.tagIds.forEach { id ->
+                val name = byId[id]?.name ?: return@forEach
+                androidx.compose.material3.InputChip(selected = true, onClick = { vm.toggleTag(id) },
+                    label = { Text("#" + name) },
+                    trailingIcon = { Icon(Icons.Filled.Close, "Remove $name", Modifier.size(16.dp)) })
+            }
+            androidx.compose.material3.AssistChip(onClick = { onFocus(); picking = true }, label = { Text(if (s.tagIds.isEmpty()) "Add tag" else "Tag") },
+                leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
+        }
+        active?.let { id -> byId[id]?.takeIf { id in s.tagIds && s.isNew }?.let {
+            Text("Added because \"${it.name}\" is on for new entries (More → Tags).", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } }
+    }
+    if (picking) {
+        var q by remember { mutableStateOf("") }
+        val matches = all.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) }
+        val exact = all.any { it.name.equals(q.trim(), ignoreCase = true) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { picking = false },
+            title = { Text("Tags") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("Find or create, e.g. Pokhara trip") },
+                        modifier = Modifier.fillMaxWidth())
+                    if (q.isNotBlank() && !exact) androidx.compose.material3.TextButton(onClick = { vm.addTag(q); q = "" }) {
+                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Create \"${q.trim()}\"")
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                        matches.forEach { t ->
+                            FilterChip(selected = t.id in s.tagIds, onClick = { vm.toggleTag(t.id) }, label = { Text("#" + t.name) })
+                        }
+                    }
+                    if (all.isEmpty() && q.isBlank()) Text("Tags group entries across categories: a trip, a wedding, a project. Type a name to make one.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { picking = false }) { Text("Done") } },
+        )
     }
 }
