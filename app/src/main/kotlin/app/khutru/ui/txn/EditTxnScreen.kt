@@ -23,6 +23,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -273,10 +275,10 @@ fun EditTxnScreen(
             }
         }
 
-        // The form reads in the same order as the steps sheet: kind › what (title, category, note) › how much › when › extras.
-        // 1. What kind of entry; salary/bonus and the loan choices sit with it.
+        // Laid out like Cashew: kind › category beside the amount (and the account) › when › title and note › extras.
+        // 1. What kind of entry; salary/bonus and the loan choices sit with it. No card: it is a switch, not content.
         if (s.type != TxnType.ADJUSTMENT) Column {
-            KCard {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // "Loan" starts a loan or pays one; only for new entries (saved loan entries edit as transfers).
                 val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer") +
                     (if (s.isNew && features[app.khutru.settings.Feature.LOANS]) listOf(null to "Loan") else emptyList())
@@ -322,67 +324,39 @@ fun EditTxnScreen(
             }
         }
 
-        // 2. What: title, then its category (or, for a transfer, the two accounts), then a note. Loans name the other side.
         val plain = loanMode == null && (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)
         val transfer = loanMode == null && s.type == TxnType.TRANSFER
-        if (loanMode != LoanMode.REPAY) Column {
+
+        // 2. How much: the category sits on the amount's left (as in Cashew), then the account it left or came into.
+        Column {
             KCard {
-                OutlinedTextField(
-                    value = s.title, onValueChange = vm::setTitle,
-                    label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title (e.g. Momo, Groceries, Rent)" }) },
-                    singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).then(closesKeypad), shape = MaterialTheme.shapes.small,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
-                // The category the title points to (a rule or past entries), right where the title was typed.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (plain && !s.split) CategoryTile(catById[s.categoryId], catById) { pickCategoryFor = "main"; keypadFor = null }
+                    // Amount display: tap to bring up the calculator keypad.
+                    Box(Modifier.weight(1f)) {
+                        AmountDisplay(
+                            label = when (loanMode) {
+                                LoanMode.BORROW -> "Amount borrowed (${ccy.code})"
+                                LoanMode.LEND -> "Amount lent (${ccy.code})"
+                                LoanMode.REPAY -> "Principal" + (if (lentSide) " received back" else "") + " (${ccy.code})"
+                                null -> if (crossCurrency) "Sent (${ccy.code})" else ccy.code
+                            },
+                            expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
+                            color = typeColor, focused = keypadFor == MAIN,
+                            onClick = { openKeypad(MAIN) },
+                        )
+                    }
+                }
+                // The category the title points to (a rule or past entries). Hidden while a prompt is open: it shows its own.
                 val suggestion = s.suggestedCategoryId?.takeIf { it != s.categoryId }?.let { catById[it] }
-                // Hidden while a prompt is open: the prompt shows its own.
                 if (suggestion != null && plain && !s.split && promptStep == null) {
                     SuggestedCategoryPill("Use ${suggestion.name}") { vm.setCategory(suggestion.id) }
                 }
-                if (plain) {
-                    if (!s.split) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                CategoryField(catById[s.categoryId], catById) { pickCategoryFor = "main"; keypadFor = null }
-                            }
-                            TextButton(onClick = vm::toggleSplit, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.CallSplit, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Split")
-                            }
-                        }
-                    } else {
-                        SplitEditor(s, vm, catById, ccy, typeColor, keypadFor, onFocusLine = { openKeypad(it) },
-                            onRemoveLine = { id -> if (keypadFor == id) keypadFor = null; vm.removeLine(id) },
-                        ) { lineId -> pickCategoryFor = lineId; keypadFor = null }
-                    }
+                if (plain && s.split) {
+                    SplitEditor(s, vm, catById, ccy, typeColor, keypadFor, onFocusLine = { openKeypad(it) },
+                        onRemoveLine = { id -> if (keypadFor == id) keypadFor = null; vm.removeLine(id) },
+                    ) { lineId -> pickCategoryFor = lineId; keypadFor = null }
                 }
-                if (transfer) {
-                    Label("From")
-                    AccountChips(active, s.accountId, onPick = vm::setAccount)
-                    Label("To")
-                    AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
-                }
-                // Loans keep no note (the loan's own page holds the details).
-                if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note (optional)") },
-                    modifier = Modifier.fillMaxWidth().then(closesKeypad), shape = MaterialTheme.shapes.small,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-            }
-        }
-
-        // 3. How much, and from or into which account.
-        Column {
-            KCard {
-                // Amount display: tap to bring up the calculator keypad.
-                AmountDisplay(
-                    label = when (loanMode) {
-                        LoanMode.BORROW -> "Amount borrowed (${ccy.code})"
-                        LoanMode.LEND -> "Amount lent (${ccy.code})"
-                        LoanMode.REPAY -> "Principal" + (if (lentSide) " received back" else "") + " (${ccy.code})"
-                        null -> if (crossCurrency) "Sent (${ccy.code})" else ccy.code
-                    },
-                    expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
-                    color = typeColor, focused = keypadFor == MAIN,
-                    onClick = { openKeypad(MAIN) },
-                )
                 if (crossCurrency) {
                     AmountDisplay(
                         label = "Received (${toCcy.code})", expr = s.toExpr,
@@ -410,8 +384,13 @@ fun EditTxnScreen(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
-                // The account the money left or came into (a transfer's two accounts sit under "What").
-                if (!transfer) {
+                // The account the money left or came into; a transfer shows both.
+                if (transfer) {
+                    Label("From")
+                    AccountChips(active, s.accountId, onPick = vm::setAccount)
+                    Label("To")
+                    AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
+                } else {
                     Label(when {
                         loanMode != null -> if (lentSide) (if (loanMode == LoanMode.LEND) "Paid from" else "Received into") else (if (loanMode == LoanMode.BORROW) "Received into" else "Paid from")
                         s.type == TxnType.EXPENSE -> "Paid from"
@@ -445,6 +424,21 @@ fun EditTxnScreen(
             }
         }
 
+        // 4. Title and note. Loans name the other side and keep no note (the loan's own page holds the details).
+        if (loanMode != LoanMode.REPAY) Column {
+            KCard {
+                OutlinedTextField(
+                    value = s.title, onValueChange = vm::setTitle,
+                    label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title (e.g. Momo, Groceries, Rent)" }) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).then(closesKeypad), shape = MaterialTheme.shapes.small,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note (optional)") },
+                    modifier = Modifier.fillMaxWidth().then(closesKeypad), shape = MaterialTheme.shapes.small,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            }
+        }
+
         // 5. Extras, shown only when wanted: "Spent by" stays in view (most family entries need it); tags, receipt, bank
         // charge and the bill link each appear when their "+" button is tapped, or when they already hold something.
         if (loanMode == null && s.type != TxnType.ADJUSTMENT) Column {
@@ -464,6 +458,7 @@ fun EditTxnScreen(
                 if (receiptAllowed && !receiptOn) add("Receipt" to { showReceipt = true; keypadFor = null })
                 if (chargeAllowed && !s.chargeOn) add("Bank charge" to { vm.setChargeOn(true); keypadFor = null })
                 if (billAllowed && s.recurringId == null) add("Bill it pays" to { pickRecurring = true; keypadFor = null })
+                if (plain && !s.split) add("Split" to { vm.toggleSplit() })
             }
             val anyShown = tagsOn || receiptOn || (s.chargeOn && chargeAllowed) || (billAllowed && s.recurringId != null)
             if (spentBy || anyShown || adds.isNotEmpty()) KCard {
@@ -619,8 +614,11 @@ internal fun AmountDisplay(label: String, expr: String, preview: String?, color:
     ) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.End) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Shrinks to fit beside the category tile, so long amounts and sums stay on one line.
             Text(expr.ifEmpty { "0" }, style = MaterialTheme.typography.displayMedium, color = color,
-                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 2)
+                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 1,
+                modifier = Modifier.fillMaxWidth(),
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 45.sp))
             val isExpression = CalcInput.isExpression(expr)
             if (isExpression && preview != null) Text("= $preview", style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -645,6 +643,25 @@ internal fun AccountChips(accounts: List<AccountEntity>, selected: String?, onPi
                 leadingIcon = { Icon(KIcons.forAccount(a.kind, a.subtype), null, Modifier.size(18.dp)) },
             )
         }
+    }
+}
+
+@Composable
+internal fun CategoryTile(cat: CategoryEntity?, all: Map<String, CategoryEntity>, onClick: () -> Unit) {
+    val parent = cat?.parentId?.let { all[it] }
+    val tint = colorOf(cat?.color ?: parent?.color, MaterialTheme.colorScheme.outline)
+    // Foundation only (no Surface): see the crash note on the form's list item.
+    Column(
+        Modifier.width(84.dp).clip(MaterialTheme.shapes.medium).background(tint.copy(alpha = 0.10f))
+            .clickable(onClickLabel = "Choose category", onClick = onClick).padding(vertical = 12.dp, horizontal = 6.dp)
+            .semantics { contentDescription = "Category, " + (cat?.name ?: "not chosen") },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        IconBadge(KIcons.of(cat?.icon), tint, size = 44.dp)
+        Spacer(Modifier.height(6.dp))
+        Text(cat?.name ?: "Category", style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = TextAlign.Center,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            color = if (cat == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
     }
 }
 
