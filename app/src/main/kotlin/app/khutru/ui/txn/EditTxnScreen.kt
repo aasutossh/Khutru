@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
@@ -124,6 +125,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
     val closesKeypad = Modifier.onFocusChanged { if (it.isFocused) keypadFor = null }
     var pickCategoryFor by remember { mutableStateOf<String?>(null) } // "main" or split line id
     var showDate by remember { mutableStateOf(false) }
+    var showTime by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val features = app.khutru.settings.LocalFeatures.current
     val quick by vm.quickEntries.collectAsStateWithLifecycle()
@@ -303,10 +305,13 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.CalendarMonth, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(12.dp))
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(d.date(s.date), style = MaterialTheme.typography.titleMedium)
                         Text(d.altDate(s.date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    AssistChip(onClick = { showTime = true; keypadFor = null }, label = { Text(d.time(s.time)) },
+                        leadingIcon = { Icon(Icons.Filled.Schedule, null, Modifier.size(18.dp)) },
+                        modifier = Modifier.semantics { contentDescription = "Time, " + d.time(s.time) })
                 }
 
                 // Everything optional sits under "More details", which opens by itself when something there is set.
@@ -432,6 +437,7 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
         )
     }
     if (showDate) KDatePickerDialog(s.date, onDismiss = { showDate = false }) { vm.setDate(it); showDate = false }
+    if (showTime) TimeDialog(s.time, onDismiss = { showTime = false }) { vm.setTime(it); showTime = false }
     if (namingQuick) {
         var name by remember { mutableStateOf(s.title.ifBlank { catById[s.categoryId]?.name.orEmpty() }) }
         androidx.compose.material3.AlertDialog(
@@ -460,6 +466,24 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
 @Composable
 private fun Label(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** Clock-face time picker (switchable to typing), 12-hour like the times shown in lists. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeDialog(initial: java.time.LocalTime, onDismiss: () -> Unit, onPick: (java.time.LocalTime) -> Unit) {
+    val state = androidx.compose.material3.rememberTimePickerState(initial.hour, initial.minute, is24Hour = false)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = { onPick(java.time.LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onPick(java.time.LocalTime.now().withSecond(0).withNano(0)) }) { Text("Now") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+        text = { androidx.compose.material3.TimePicker(state) },
+    )
+}
 
 @Composable
 private fun AmountDisplay(label: String, expr: String, preview: String?, color: androidx.compose.ui.graphics.Color, focused: Boolean, onClick: () -> Unit) {

@@ -53,6 +53,14 @@ class Display(val settings: DisplaySettings) {
         return if (digits) app.khutru.core.calendar.Devanagari.toDevanagariDigits(s) else s
     }
 
+    /** Clock time, e.g. "2:05 PM" (in the app's digits). */
+    fun time(t: java.time.LocalTime): String {
+        val s = t.format(timeFmt)
+        return if (digits) app.khutru.core.calendar.Devanagari.toDevanagariDigits(s) else s
+    }
+    fun time(epochMs: Long): String = time(Instant.ofEpochMilli(epochMs).atZone(zone).toLocalTime())
+    private val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+
     fun localDate(epochMs: Long): LocalDate = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
 
     fun date(epochMs: Long): String = date(localDate(epochMs))

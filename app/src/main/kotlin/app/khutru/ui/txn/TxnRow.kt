@@ -81,6 +81,12 @@ fun TxnRow(
         },
         headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingContent = { AmountText(shownAmount, x.type, ccy, perspectiveAccountIsDestination = isDest) },
+        trailingContent = {
+            // Time under the amount: the subtitle is already full, and it explains the order within a day.
+            androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                AmountText(shownAmount, x.type, ccy, perspectiveAccountIsDestination = isDest)
+                Text(d.time(x.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
     )
 }

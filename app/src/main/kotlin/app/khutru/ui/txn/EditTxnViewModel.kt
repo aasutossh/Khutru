@@ -60,6 +60,8 @@ data class EditTxnUi(
     val title: String = "",
     val note: String = "",
     val date: LocalDate = LocalDate.now(),
+    /** Time of day: now for a new entry, the saved time when editing, the SMS time for a bank message. */
+    val time: LocalTime = LocalTime.now().withSecond(0).withNano(0),
     val split: Boolean = false,
     val lines: List<SplitLineUi> = emptyList(),
     val suggestedCategoryId: String? = null,
@@ -296,6 +298,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                     title = t.title, note = t.note ?: "", spentBy = t.spentBy,
                     recurringId = t.recurringId, occurrence = t.occurrence?.let(LocalDate::ofEpochDay),
                     date = java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate(),
+                    time = java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalTime().withSecond(0).withNano(0),
                     split = live.size > 1,
                     lines = if (live.size > 1) live.map { SplitLineUi(it.id, it.categoryId, fmt(it.amount), it.note ?: "") } else emptyList(),
                 )
@@ -359,6 +362,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             title = r.title ?: chargeMsg?.label ?: title, categoryId = ruleCategory,
             note = listOfNotNull(p.remarks, p.ref?.let { "Ref $it" }).joinToString(" · "),
             date = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalDate(),
+            time = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalTime().withSecond(0).withNano(0),
         )
     }
 
@@ -413,6 +417,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         return cat?.defaultSpentBy ?: cat?.parentId?.let { p -> all.firstOrNull { it.id == p }?.defaultSpentBy } ?: mePersonId
     }
     fun setDate(d: LocalDate) = _ui.update { it.copy(date = d) }
+    fun setTime(t: LocalTime) = _ui.update { it.copy(time = t) }
     fun setNote(n: String) = _ui.update { it.copy(note = n) }
     /** Tapping the selected person again clears it. */
     fun toggleSpentBy(id: String) { spentByTouched = true; _ui.update { it.copy(spentBy = if (it.spentBy == id) null else id) } }
@@ -471,7 +476,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             s.split -> s.lines.map { l -> LineDraft(l.categoryId, lineMinor(l) ?: return@launch fail("Fix the split amounts"), l.note.ifBlank { null }, l.id) }
             else -> listOf(LineDraft(s.categoryId, amount))
         }
-        val time = if (s.date == LocalDate.now(zone)) LocalTime.now(zone) else LocalTime.NOON
+        val time = s.time
         val charge = if (s.chargeOn && chargeAllowed(s)) evalMinor(s.chargeExpr, fromCcy)?.takeIf { it > 0 } ?: return@launch fail("Enter the bank charge, or remove it") else null
         try {
             c.txns.save(TxnDraft(
@@ -498,7 +503,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         val account = s.accountId ?: return fail("Choose an account")
         val ccy = currencyOf(account)
         val entered = amountMinor(s) ?: if (s.loanMode == LoanMode.REPAY && s.expr.isBlank()) 0L else return fail("Enter the amount")
-        val noon = s.date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val noon = s.date.atTime(s.time).atZone(zone).toInstant().toEpochMilli()
         try {
             when (s.loanMode) {
                 LoanMode.BORROW, LoanMode.LEND -> {

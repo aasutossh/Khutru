@@ -35,6 +35,9 @@ class SampleData(private val c: AppContainer) {
         val cats = db.categories().all()
         fun cat(name: String): String? = cats.firstOrNull { it.name == name }?.id
         fun ms(d: LocalDate, h: Int = 12, m: Int = 0) = d.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+        // Entries never sit later than now, so today's sample dinner does not sort above what the user adds this morning.
+        val latest = System.currentTimeMillis() - 60_000
+        fun past(d: LocalDate, h: Int = 12, m: Int = 0) = ms(d, h, m).coerceAtMost(latest)
         fun rs(x: Int) = x * 100L
         fun acc(id: String, name: String, subtype: AccountSubtype, opening: Long, kind: AccountKind = AccountKind.NORMAL, inst: String? = null,
                 hint: String? = null, locked: Boolean = false, limit: Long? = null, statementDay: Int? = null, dueDay: Int? = null) =
@@ -56,13 +59,13 @@ class SampleData(private val c: AppContainer) {
             db.people().upsert(PersonEntity(SPOUSE, user, "Sita", 1, null, 0, 0, user, user))
 
             suspend fun spend(d: LocalDate, account: String, amount: Long, title: String, category: String?, by: String? = null, h: Int = 12) =
-                c.txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = account, amount = amount, date = ms(d, h, r.nextInt(60)), title = title,
+                c.txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = account, amount = amount, date = past(d, h, r.nextInt(60)), title = title,
                     lines = listOf(LineDraft(cat(category ?: ""), amount)), spentBy = by, source = TxnSource.MANUAL, sourceRef = REF))
             suspend fun earn(d: LocalDate, account: String, amount: Long, title: String, category: String, ref: String = REF) =
-                c.txns.save(TxnDraft(type = TxnType.INCOME, accountId = account, amount = amount, date = ms(d, 10), title = title,
+                c.txns.save(TxnDraft(type = TxnType.INCOME, accountId = account, amount = amount, date = past(d, 10), title = title,
                     lines = listOf(LineDraft(cat(category), amount)), source = TxnSource.MANUAL, sourceRef = ref))
             suspend fun move(d: LocalDate, from: String, to: String, amount: Long, title: String, ref: String = REF) =
-                c.txns.save(TxnDraft(type = TxnType.TRANSFER, accountId = from, toAccountId = to, amount = amount, date = ms(d, 11), title = title,
+                c.txns.save(TxnDraft(type = TxnType.TRANSFER, accountId = from, toAccountId = to, amount = amount, date = past(d, 11), title = title,
                     source = TxnSource.MANUAL, sourceRef = ref))
 
             var d = start
@@ -74,7 +77,7 @@ class SampleData(private val c: AppContainer) {
                     val ref = c.salary.refFor(d)
                     earn(d, BANK, rs(125_000), "Salary", "Salary", ref)
                     move(d, BANK, SSF, rs(13_750), "SSF contribution", "$ref:SSF")
-                    c.txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = BANK, amount = rs(4_200), date = ms(d, 11), title = "Income tax (TDS)",
+                    c.txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = BANK, amount = rs(4_200), date = past(d, 11), title = "Income tax (TDS)",
                         lines = listOf(LineDraft(cat("Taxes"), rs(4_200))), sourceRef = "$ref:tds"))
                 }
                 if (bs.day == 3) spend(d, WALLET, rs(1_100 + r.nextInt(1_300)), "NEA electricity", "Electricity (NEA)")
@@ -113,7 +116,7 @@ class SampleData(private val c: AppContainer) {
                 val dates = app.khutru.core.recurrence.Recurrence.occurrences(c.recurring.ruleOf(db.recurring().get(id)!!), anchor, today.minusDays(1))
                 dates.forEachIndexed { i, x ->
                     if (i == 1 && id == RENT) return@forEachIndexed // one missing payment, to show the flag
-                    val t = c.txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = account, amount = amount, date = ms(x.plusDays(r.nextLong(0, 3))),
+                    val t = c.txns.save(TxnDraft(type = TxnType.EXPENSE, accountId = account, amount = amount, date = past(x.plusDays(r.nextLong(0, 3))),
                         title = name, lines = listOf(LineDraft(cat(category), amount)), source = TxnSource.MANUAL, sourceRef = REF))
                     c.txns.linkRecurring(t, id, x.toEpochDay())
                 }
