@@ -63,7 +63,16 @@ import app.khutru.data.SalaryException
 import app.khutru.data.SalaryProfile
 import app.khutru.data.db.AccountKind
 import app.khutru.data.db.AccountSubtype
+import app.khutru.ui.components.KBottomAction
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KChoiceChips
 import app.khutru.ui.components.KDatePickerDialog
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KField
+import app.khutru.ui.components.KMoreOptions
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
 import app.khutru.ui.txn.AccountChips
@@ -158,124 +167,111 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
         if (p.gross > 0 && p.bankAccountId != null) when (open) { "record" -> recordFor = LocalDate.now(); "bonus" -> bonusOpen = true }
     }
 
-    Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Salary, SSF & CIT") })
-    }) { inner ->
-        if (p == null) return@Scaffold
-        // imePadding: the keyboard pushes the form up, so the last fields and buttons stay reachable.
-        Column(Modifier.fillMaxSize().padding(inner).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            @Composable
-            fun MoneyField(label: String, value: Long, onChange: (Long) -> Unit) {
-                var text by remember(label) { mutableStateOf(if (value > 0) value.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else "") }
-                OutlinedTextField(text, { t -> text = t; onChange(if (t.isBlank()) 0 else MoneyParser.parse(t, ccy) ?: return@OutlinedTextField) },
-                    label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            }
-            val funds = accounts.filter { it.subtype == AccountSubtype.RETIREMENT_FUND }
-            val split = vm.split(p)
-            val tax = if (p.autoTax) est?.thisMonth ?: 0 else p.tds
-            if (p.gross > 0) Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("This month", style = MaterialTheme.typography.titleSmall)
-                    split.onSuccess { s ->
-                        s.lines.filter { it.kind != SalaryLineKind.TAKE_HOME }.forEach { l ->
-                            Row {
-                                Text((if (l.kind == SalaryLineKind.TRANSFER) "  → " else "") + l.name, Modifier.weight(1f),
-                                    fontWeight = if (l.kind == SalaryLineKind.TRANSFER) FontWeight.Normal else FontWeight.SemiBold)
-                                Text(d.money(if (l.kind == SalaryLineKind.TRANSFER) -l.amount else l.amount, ccy))
-                            }
-                        }
-                        if (tax > 0) Row { Text("  Income tax (TDS)", Modifier.weight(1f)); Text(d.money(-tax, ccy)) }
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        Row {
-                            Text("Take-home", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                            Text(d.money(s.netTakeHome - tax, ccy), fontWeight = FontWeight.Bold)
-                        }
-                        vm.missing(p)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                        Text("Fund contributions go to locked accounts and count in net worth.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }.onFailure { Text(it.message ?: "Incomplete", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-            }
-            if (p.gross > 0) Button(enabled = split.isSuccess && vm.missing(p) == null && p.bankAccountId != null, onClick = { pick = true }) { Text("Record salary…") }
-            msg?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
-            val setUp = p.gross > 0
-            FoldSection("Salary and account", if (setUp) "${d.money(p.gross, ccy)} a month · pay day" else "Start here", !setUp) {
-                MoneyField("Gross monthly salary ($code)", p.gross) { v -> vm.update { it.copy(gross = v) } }
-                MoneyField("Basic salary (for SSF %, blank = gross)", p.basic) { v -> vm.update { it.copy(basic = v) } }
-                Text("Salary comes into", style = MaterialTheme.typography.labelLarge)
-                AccountChips(accounts.filter { it.subtype != AccountSubtype.RETIREMENT_FUND && it.currency == code }, p.bankAccountId) { id -> vm.update { it.copy(bankAccountId = id) } }
+    val canRecord = p != null && p.gross > 0 && vm.split(p).isSuccess && vm.missing(p) == null && p.bankAccountId != null
+    KPage(
+        title = "Salary & tax", onBack = onBack,
+        subtitle = "Record payday in one tap: funds and tax split out for you",
+        bottomBar = {
+            if (p != null && p.gross > 0) KBottomAction("Record salary", enabled = canRecord, onClick = { pick = true },
+                secondary = "Bonus" to { bonusOpen = true })
+        },
+    ) {
+        if (p == null) return@KPage
+        val funds = accounts.filter { it.subtype == AccountSubtype.RETIREMENT_FUND }
+        val fy = est?.schedule?.fiscalYear
+        msg?.let { m -> item(key = "msg") { KCard { Text(m, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) } } }
 
+        if (p.gross > 0) item(key = "split") { SplitCard(vm, p, if (p.autoTax) est?.thisMonth ?: 0 else p.tds, ccy) }
+
+        // Required: what you earn, where it lands, and when.
+        item(key = "salary") {
+            KCard {
+                KCardTitle("Your salary", if (p.gross > 0) null else "Start here: three things and you're set")
+                MoneyField("Gross monthly salary ($code)", p.gross, ccy) { v -> vm.update { it.copy(gross = v) } }
+                Text("Comes into", style = MaterialTheme.typography.labelLarge)
+                AccountChips(accounts.filter { it.subtype != AccountSubtype.RETIREMENT_FUND && it.currency == code }, p.bankAccountId) { id -> vm.update { it.copy(bankAccountId = id) } }
                 PayDayPicker(p) { f -> vm.update(f) }
             }
-            FoldSection("SSF & CIT", listOfNotNull("SSF".takeIf { p.ssf }, "CIT".takeIf { p.citAmount > 0 }).joinToString(" · ").ifEmpty { "None" }, false) {
-                ListItem(headlineContent = { Text("Social Security Fund (SSF)") }, supportingContent = { Text("Employee 11% + employer 20% of basic") },
-                    modifier = Modifier.toggleable(value = p.ssf, role = Role.Switch, onValueChange = { on -> vm.update { it.copy(ssf = on) } }),
-                    trailingContent = { Switch(p.ssf, null) })
+        }
+
+        item(key = "funds") {
+            val set = p.ssf || p.citAmount > 0 || p.basic > 0
+            KMoreOptions("SSF & CIT", summary = listOfNotNull(
+                "SSF".takeIf { p.ssf }, "CIT ${d.money(p.citAmount, ccy)} a month".takeIf { p.citAmount > 0 },
+                "Basic ${d.money(p.basic, ccy)}".takeIf { p.basic > 0 },
+            ).joinToString(" · ").ifEmpty { "Not used" }, initiallyOpen = set) {
+                KToggleRow("Social Security Fund (SSF)", p.ssf, { on -> vm.update { it.copy(ssf = on) } },
+                    subtitle = "You 11% + employer 20% of basic salary")
                 if (p.ssf) {
-                    val modes = listOf(EmployerShareMode.ON_TOP to "Employer 20% paid on top", EmployerShareMode.INCLUDED_IN_GROSS to "Included in my gross")
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        modes.forEachIndexed { i, (m, l) ->
-                            SegmentedButton(p.employerMode == m.name, { vm.update { it.copy(employerMode = m.name) } }, SegmentedButtonDefaults.itemShape(i, modes.size)) {
-                                Text(l, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
+                    MoneyField("Basic salary (blank = gross)", p.basic, ccy) { v -> vm.update { it.copy(basic = v) } }
+                    Text("Employer's 20%", style = MaterialTheme.typography.labelLarge)
+                    KChoiceChips(listOf(EmployerShareMode.ON_TOP.name to "Paid on top", EmployerShareMode.INCLUDED_IN_GROSS.name to "Included in my gross"),
+                        p.employerMode, { m -> vm.update { it.copy(employerMode = m) } })
                     FundPicker("SSF account", p.ssfAccountId, funds, { id -> vm.update { it.copy(ssfAccountId = id) } }) { newFund = true }
                 }
-                MoneyField("CIT per month (0 = none)", p.citAmount) { v -> vm.update { it.copy(citAmount = v) } }
+                KDivider()
+                MoneyField("CIT per month (0 = none)", p.citAmount, ccy) { v -> vm.update { it.copy(citAmount = v) } }
                 if (p.citAmount > 0) FundPicker("CIT account", p.citAccountId, funds, { id -> vm.update { it.copy(citAccountId = id) } }) { newFund = false }
-
+                if (!p.ssf && p.basic > 0) MoneyField("Basic salary (blank = gross)", p.basic, ccy) { v -> vm.update { it.copy(basic = v) } }
             }
-            FoldSection("Income tax", if (p.autoTax) "Worked out from the slabs" + (est?.let { " · ${d.money(it.result.annualTax, ccy)} this year" } ?: "") else "Fixed amount", false) {
-                ListItem(
-                    modifier = Modifier.toggleable(value = p.autoTax, role = Role.Switch, onValueChange = { on -> vm.update { it.copy(autoTax = on) } }),
-                    headlineContent = { Text("Work out tax (TDS) for me") },
-                    supportingContent = { Text("Nepal slabs for FY ${est?.schedule?.fiscalYear ?: "2083/84"}. Re-worked every month, so raises and bonuses spread over the rest of the year.") },
-                    trailingContent = { Switch(p.autoTax, null) },
+        }
+
+        item(key = "tax") {
+            KMoreOptions("Income tax", summary = if (p.autoTax) "Worked out for me" + (est?.let { " · ${d.money(it.result.annualTax, ccy)} this year" } ?: "")
+                else "Fixed: ${d.money(p.tds, ccy)} a month", initiallyOpen = !p.autoTax) {
+                KToggleRow("Work out tax (TDS) for me", p.autoTax, { on -> vm.update { it.copy(autoTax = on) } },
+                    subtitle = "Nepal slabs for FY ${fy ?: "2083/84"}, re-worked every month")
+                if (!p.autoTax) MoneyField("Income tax withheld (TDS) per month", p.tds, ccy) { v -> vm.update { it.copy(tds = v) } }
+            }
+        }
+
+        if (p.autoTax) {
+            item(key = "savings") {
+                val insurance = p.lifeInsurance + p.healthInsurance + p.houseInsurance
+                val summary = listOfNotNull(
+                    "Women's rebate".takeIf { p.female }, "Married".takeIf { p.married && est?.schedule?.marriedBands != null },
+                    "Insurance ${d.money(insurance, ccy)}".takeIf { insurance > 0 }, "Donations".takeIf { p.donations > 0 },
+                    "Medical".takeIf { p.medicalExpenses > 0 }, p.remoteArea?.let { "Remote area $it" },
                 )
-                if (p.autoTax) {
-                    ListItem(headlineContent = { Text("Woman with salary income only") }, supportingContent = { Text("10% tax rebate") },
-                        modifier = Modifier.toggleable(value = p.female, role = Role.Switch, onValueChange = { on -> vm.update { it.copy(female = on) } }),
-                        trailingContent = { Switch(p.female, null) })
-                    if (est?.schedule?.marriedBands != null) ListItem(headlineContent = { Text("Married (couple slabs)") },
-                        supportingContent = { Text("FY ${est?.schedule?.fiscalYear} taxes couples on separate slabs") },
-                        modifier = Modifier.toggleable(value = p.married, role = Role.Switch, onValueChange = { on -> vm.update { it.copy(married = on) } }),
-                        trailingContent = { Switch(p.married, null) })
-                    Text("Lowers your tax", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    Text("Amounts for this fiscal year. Donations count only to approved (tax-exempt) organisations. The tax below updates as you type.",
+                KMoreOptions("Tax savings", summary = summary.joinToString(" · ").ifEmpty { "Insurance, donations, rebates" }, initiallyOpen = summary.isNotEmpty()) {
+                    Text("Amounts for this fiscal year. The tax updates as you type.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    MoneyField("Life insurance a year (max 40,000)", p.lifeInsurance) { v -> vm.update { it.copy(lifeInsurance = v) } }
-                    MoneyField("Health insurance a year (max 20,000)", p.healthInsurance) { v -> vm.update { it.copy(healthInsurance = v) } }
-                    MoneyField("Own house insurance (max 5,000)", p.houseInsurance) { v -> vm.update { it.copy(houseInsurance = v) } }
-                    MoneyField("Donations (max 5% or 1 lakh)", p.donations) { v -> vm.update { it.copy(donations = v) } }
-                    MoneyField("Medical bills (15% off tax, max 750)", p.medicalExpenses) { v -> vm.update { it.copy(medicalExpenses = v) } }
+                    KToggleRow("Woman with salary income only", p.female, { on -> vm.update { it.copy(female = on) } }, subtitle = "10% tax rebate")
+                    if (est?.schedule?.marriedBands != null) KToggleRow("Married (couple slabs)", p.married, { on -> vm.update { it.copy(married = on) } },
+                        subtitle = "FY $fy taxes couples on separate slabs")
+                    MoneyField("Life insurance a year (max 40,000)", p.lifeInsurance, ccy) { v -> vm.update { it.copy(lifeInsurance = v) } }
+                    MoneyField("Health insurance a year (max 20,000)", p.healthInsurance, ccy) { v -> vm.update { it.copy(healthInsurance = v) } }
+                    MoneyField("Own house insurance (max 5,000)", p.houseInsurance, ccy) { v -> vm.update { it.copy(houseInsurance = v) } }
+                    MoneyField("Donations (max 5% or 1 lakh)", p.donations, ccy, hint = "Only to approved (tax-exempt) organisations") { v -> vm.update { it.copy(donations = v) } }
+                    MoneyField("Medical bills (15% off tax, max 750)", p.medicalExpenses, ccy) { v -> vm.update { it.copy(medicalExpenses = v) } }
                     Text("Remote area workplace", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(p.remoteArea == null, { vm.update { it.copy(remoteArea = null) } }, label = { Text("No") })
-                        listOf("A" to "50k", "B" to "40k", "C" to "30k", "D" to "20k", "E" to "10k").forEach { (c, amt) ->
-                            FilterChip(p.remoteArea == c, { vm.update { it.copy(remoteArea = c) } }, label = { Text("$c · $amt") })
-                        }
-                    }
-                    Text("Bonuses", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    MoneyField("Bonuses still expected this fiscal year", p.expectedBonus) { v -> vm.update { it.copy(expectedBonus = v) } }
-                    Text("Expected bonuses spread their tax over the year. When one is paid, record it below.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { bonusOpen = true }) { Text("Record a bonus paid") }
-                    if ((est?.monthsEarlier ?: 0) > 0) {
-                        val fy = est!!.schedule.fiscalYear
-                        Text("Started mid-year? For exact tax, enter this year's figures before Khutru from your last payslip (blank = assume same salary).",
+                    KChoiceChips(listOf<Pair<String?, String>>(null to "No") +
+                        listOf("A" to "50k", "B" to "40k", "C" to "30k", "D" to "20k", "E" to "10k").map { (c, amt) -> c to "$c · $amt" },
+                        p.remoteArea, { c -> vm.update { it.copy(remoteArea = c) } })
+                }
+            }
+            item(key = "earlier") {
+                val earlier = (est?.monthsEarlier ?: 0) > 0 && fy != null
+                val priorSet = fy != null && p.priorFy == fy && (p.priorIncome != null || (p.priorTds ?: 0) > 0)
+                val summary = listOfNotNull(
+                    "Bonus expected ${d.money(p.expectedBonus, ccy)}".takeIf { p.expectedBonus > 0 },
+                    "Earlier payslips entered".takeIf { priorSet },
+                )
+                KMoreOptions("Bonuses & earlier this year", summary = summary.joinToString(" · ").ifEmpty { "Expected bonus, payslips before Khutru" },
+                    initiallyOpen = summary.isNotEmpty()) {
+                    MoneyField("Bonuses still expected this fiscal year", p.expectedBonus, ccy,
+                        hint = "Spreads their tax over the year. Record each one with Bonus when paid.") { v -> vm.update { it.copy(expectedBonus = v) } }
+                    if (earlier) {
+                        Text("Started mid-year? Enter this year's figures before Khutru from your last payslip (blank = assume same salary).",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        MoneyField("Salary received earlier this year", if (p.priorFy == fy) p.priorIncome ?: 0 else 0) { v ->
+                        MoneyField("Salary received earlier this year", if (p.priorFy == fy) p.priorIncome ?: 0 else 0, ccy) { v ->
                             vm.update { it.copy(priorFy = fy, priorIncome = v.takeIf { x -> x > 0 }) } }
-                        MoneyField("Tax (TDS) deducted earlier this year", if (p.priorFy == fy) p.priorTds ?: 0 else 0) { v ->
+                        MoneyField("Tax (TDS) deducted earlier this year", if (p.priorFy == fy) p.priorTds ?: 0 else 0, ccy) { v ->
                             vm.update { it.copy(priorFy = fy, priorTds = v) } }
                     }
-                    est?.let { e -> TaxCard(e, ccy) }
-                } else {
-                    MoneyField("Income tax withheld (TDS) per month", p.tds) { v -> vm.update { it.copy(tds = v) } }
                 }
-
             }
+            est?.let { e -> item(key = "taxcard") { TaxCard(e, ccy) } }
         }
     }
     if (pick) KDatePickerDialog(LocalDate.now(), onDismiss = { pick = false }) { date -> pick = false; recordFor = date }
@@ -284,13 +280,49 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
     newFund?.let { ssf -> NewFundDialog(if (ssf) "SSF" else "CIT", onDismiss = { newFund = null }) { name -> vm.createFund(ssf, name); newFund = null } }
 }
 
+/** An amount field in [ccy]; blank means 0. Keeps what was typed while it does not parse yet. */
+@Composable
+private fun MoneyField(label: String, value: Long, ccy: app.khutru.core.money.Currency, hint: String? = null, onChange: (Long) -> Unit) {
+    var text by remember(label) { mutableStateOf(if (value > 0) value.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else "") }
+    KField(text, { t -> text = t; onChange(if (t.isBlank()) 0 else MoneyParser.parse(t, ccy) ?: return@KField) }, label, hint = hint, number = true)
+}
+
+/** This month's payslip at a glance: gross, fund transfers, tax and what reaches the bank. */
+@Composable
+private fun SplitCard(vm: SalaryViewModel, p: SalaryProfile, tax: Long, ccy: app.khutru.core.money.Currency) {
+    val d = LocalDisplay.current
+    KCard {
+        KCardTitle("This month")
+        vm.split(p).onSuccess { s ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                s.lines.filter { it.kind != SalaryLineKind.TAKE_HOME }.forEach { l ->
+                    Row {
+                        Text((if (l.kind == SalaryLineKind.TRANSFER) "  → " else "") + l.name, Modifier.weight(1f),
+                            fontWeight = if (l.kind == SalaryLineKind.TRANSFER) FontWeight.Normal else FontWeight.SemiBold)
+                        Text(d.money(if (l.kind == SalaryLineKind.TRANSFER) -l.amount else l.amount, ccy))
+                    }
+                }
+                if (tax > 0) Row { Text("  Income tax (TDS)", Modifier.weight(1f)); Text(d.money(-tax, ccy)) }
+                KDivider()
+                Row {
+                    Text("Take-home", Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(d.money(s.netTakeHome - tax, ccy), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            vm.missing(p)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Text("Fund contributions go to locked accounts and count in net worth.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }.onFailure { Text(it.message ?: "Incomplete", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
 @Composable
 private fun TaxCard(e: app.khutru.data.TaxEstimate, ccy: app.khutru.core.money.Currency) {
     val d = LocalDisplay.current
     val r = e.result
-    Card {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Tax for FY ${e.schedule.fiscalYear}", style = MaterialTheme.typography.titleSmall)
+    KCard {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Tax for FY ${e.schedule.fiscalYear}", style = MaterialTheme.typography.titleMedium)
             @Composable fun line(label: String, v: Long, bold: Boolean = false) = Row {
                 Text(label, Modifier.weight(1f), fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium)
                 Text(d.money(v, ccy), fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium)
@@ -410,13 +442,8 @@ private fun FundPicker(label: String, selected: String?, funds: List<app.khutru.
 /** When the salary comes: a day of each Nepali or English month, or the month's last day. */
 @Composable
 private fun PayDayPicker(p: SalaryProfile, update: ((SalaryProfile) -> SalaryProfile) -> Unit) {
-    Text("Salary comes on", style = MaterialTheme.typography.labelLarge)
-    val cals = listOf("BS" to "Nepali month", "AD" to "English month")
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        cals.forEachIndexed { i, (k, l) ->
-            SegmentedButton(p.payCalendar == k, { update { it.copy(payCalendar = k) } }, SegmentedButtonDefaults.itemShape(i, cals.size)) { Text(l) }
-        }
-    }
+    Text("Pay day", style = MaterialTheme.typography.labelLarge)
+    KChoiceChips(listOf("BS" to "Nepali month", "AD" to "English month"), p.payCalendar, { k -> update { it.copy(payCalendar = k) } })
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         var dayText by remember(p.payDay) { mutableStateOf(if (p.payDay > 0) p.payDay.toString() else "") }
         OutlinedTextField(dayText, { t ->
@@ -476,24 +503,3 @@ private fun BonusDialog(vm: SalaryViewModel, defaultAccount: String?, accounts: 
 
 private fun Long.toMajorUnitsPlain(ccy: app.khutru.core.money.Currency): String =
     java.math.BigDecimal(this).movePointLeft(ccy.decimals).stripTrailingZeros().toPlainString()
-
-/** A titled card whose body opens and closes, with a one-line summary; keeps long forms short. */
-@Composable
-private fun FoldSection(title: String, summary: String, startOpen: Boolean, content: @Composable () -> Unit) {
-    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(startOpen) }
-    Card {
-        Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Icon(if (open) androidx.compose.material.icons.Icons.Filled.ExpandLess else androidx.compose.material.icons.Icons.Filled.ExpandMore,
-                    if (open) "Close $title" else "Open $title")
-            }
-            androidx.compose.animation.AnimatedVisibility(open) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
-            }
-        }
-    }
-}

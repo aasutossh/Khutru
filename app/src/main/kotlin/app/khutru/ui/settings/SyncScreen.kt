@@ -42,6 +42,14 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.khutru.AppContainer
 import app.khutru.sync.SyncState
+import app.khutru.ui.components.KBottomAction
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KField
+import app.khutru.ui.components.KNavRow
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.container
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -93,59 +101,75 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
     var email by remember(s.email) { mutableStateOf(s.email.orEmpty()) }
     var code by remember { mutableStateOf("") }
 
-    Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Sync") })
-    }) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Khutru works fully offline. To use it on several phones or share accounts with family, connect your own free " +
-                "Supabase project (see the setup guide in the source repository).", style = MaterialTheme.typography.bodyMedium)
-
+    KPage(
+        title = "Sync", onBack = onBack,
+        subtitle = "Use Khutru on several phones or share with family, through your own free Supabase project",
+        bottomBar = {
             when {
-                !s.configured -> Card {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("1. Connect your project", style = MaterialTheme.typography.titleMedium)
-                        OutlinedButton(onClick = { vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k } }) { Text("Paste an invite") }
-                        Text("Got an invite from family? Copy the whole message, then tap Paste an invite. Or enter your own project:",
-                            style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(url, { url = it }, label = { Text("Project URL (https://….supabase.co)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                !s.configured -> KBottomAction("Connect", enabled = !busy && url.isNotBlank() && key.isNotBlank(), onClick = { vm.connect(url, key) })
+                !s.signedIn && !codeSent -> KBottomAction("Email me a code", enabled = !busy && email.contains('@'), onClick = { vm.sendCode(email) })
+                !s.signedIn -> KBottomAction("Sign in", enabled = !busy && code.length >= 6, onClick = { vm.verify(code) },
+                    secondary = "Send again" to { if (!busy && email.contains('@')) vm.sendCode(email) })
+                else -> KBottomAction("Sync now", enabled = !busy, onClick = vm::syncNow)
+            }
+        },
+    ) {
+        if (busy) item(key = "busy") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
+        msg?.let { m -> item(key = "msg") { KCard { Text(m, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) } } }
+        when {
+            !s.configured -> {
+                item(key = "invite") {
+                    KCard {
+                        KNavRow("Paste an invite", "Got one from family? Copy the whole message first.") {
+                            vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
+                        }
+                    }
+                }
+                item(key = "project-label") { KSectionLabel("Or your own project") }
+                item(key = "project") {
+                    KCard {
+                        OutlinedTextField(url, { url = it }, label = { Text("Project URL") }, placeholder = { Text("https://….supabase.co") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                        OutlinedTextField(key, { key = it }, label = { Text("anon public key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        KField(key, { key = it }, "anon public key")
                         Text("Use the anon key only. Never paste the service_role key into an app.", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error)
-                        Button(enabled = !busy && url.isNotBlank() && key.isNotBlank(), onClick = { vm.connect(url, key) }) { Text("Connect") }
-                    }
-                }
-                !s.signedIn -> Card {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("2. Sign in", style = MaterialTheme.typography.titleMedium)
-                        Text(s.url, style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-                        OutlinedButton(enabled = !busy && email.contains('@'), onClick = { vm.sendCode(email) }) { Text(if (codeSent) "Send again" else "Email me a code") }
-                        if (codeSent) {
-                            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(10) }, label = { Text("Code from the email") }, singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                            Button(enabled = !busy && code.length >= 6, onClick = { vm.verify(code) }) { Text("Sign in") }
-                        }
-                        TextButton(onClick = vm::disconnect) { Text("Use a different project") }
-                    }
-                }
-                else -> Card {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Signed in as ${s.email}", style = MaterialTheme.typography.titleMedium)
-                        Text(if (s.lastSyncAt > 0) "Last sync " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt)) else "Not synced yet")
-                        s.lastError?.let { Text("Last error: $it", color = MaterialTheme.colorScheme.error) }
-                        Text("Syncs every hour and shortly after you change something.", style = MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = !busy, onClick = vm::syncNow) { Text("Sync now") }
-                            OutlinedButton(onClick = onFamily) { Text("Family") }
-                            TextButton(enabled = !busy, onClick = vm::signOut) { Text("Sign out") }
-                        }
+                        Text("Setup guide: see the source repository.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-            msg?.let { Text(it, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) }
+            !s.signedIn -> {
+                item(key = "signin") {
+                    KCard {
+                        KCardTitle("Sign in", s.url)
+                        OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.small, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                        if (codeSent) OutlinedTextField(code, { code = it.filter(Char::isDigit).take(10) }, label = { Text("Code from the email") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                    }
+                }
+                item(key = "other") { KCard { KNavRow("Use a different project", onClick = vm::disconnect) } }
+            }
+            else -> {
+                item(key = "status") {
+                    KCard {
+                        KCardTitle("Signed in as ${s.email}",
+                            if (s.lastSyncAt > 0) "Last sync " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt)) else "Not synced yet")
+                        s.lastError?.let { Text("Last error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        Text("Syncs every hour and shortly after you change something.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item(key = "more") {
+                    KCard {
+                        KNavRow("Family", "Share chosen accounts with family", onClick = onFamily)
+                        KDivider()
+                        KNavRow("Sign out", "Your data stays on this phone") { if (!busy) vm.signOut() }
+                    }
+                }
+            }
         }
     }
 }

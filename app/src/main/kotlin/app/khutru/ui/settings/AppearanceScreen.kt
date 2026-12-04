@@ -1,7 +1,6 @@
 package app.khutru.ui.settings
 
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -9,40 +8,25 @@ import androidx.compose.ui.semantics.semantics
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,13 +47,19 @@ import app.khutru.settings.AppearanceSettings
 import app.khutru.settings.DisplaySettings
 import app.khutru.settings.PaletteSource
 import app.khutru.settings.ThemeMode
+import app.khutru.ui.accounts.CurrencyField
+import app.khutru.ui.components.KCard
+import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KChoiceChips
+import app.khutru.ui.components.KDivider
+import app.khutru.ui.components.KPage
+import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.components.LocalDisplay
-import app.khutru.ui.components.SectionHeader
 import app.khutru.ui.theme.PresetSeeds
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceScreen(onBack: () -> Unit) {
     val settings = (LocalContext.current.applicationContext as KhutruApp).container.settings
@@ -79,88 +69,63 @@ fun AppearanceScreen(onBack: () -> Unit) {
     var customOpen by remember { mutableStateOf(false) }
     val d = LocalDisplay.current
 
-    Scaffold(topBar = {
-        TopAppBar(
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            title = { Text("Appearance") },
-        )
-    }) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState())) {
-            SectionHeader("Theme")
-            val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                modes.forEachIndexed { i, (m, label) ->
-                    SegmentedButton(selected = a.themeMode == m, onClick = { scope.launch { settings.setThemeMode(m) } },
-                        shape = SegmentedButtonDefaults.itemShape(i, modes.size)) { Text(label) }
-                }
+    KPage(title = "Appearance", onBack = onBack) {
+        item(key = "theme") {
+            KCard {
+                KCardTitle("Theme")
+                KChoiceChips(listOf(ThemeMode.SYSTEM to "Same as phone", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark"),
+                    a.themeMode, { m -> scope.launch { settings.setThemeMode(m) } })
+                KToggleRow("Pure black dark mode", a.amoledBlack, { v -> scope.launch { settings.setAmoledBlack(v) } },
+                    subtitle = "Saves battery on AMOLED screens")
             }
-            ListItem(
-                modifier = Modifier.toggleable(value = a.amoledBlack, role = Role.Switch, onValueChange = { v -> scope.launch { settings.setAmoledBlack(v) } }),
-                headlineContent = { Text("Pure black dark mode") },
-                supportingContent = { Text("Saves battery on AMOLED screens") },
-                trailingContent = { Switch(a.amoledBlack, null) },
-            )
-
-            SectionHeader("Colours")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ListItem(
-                modifier = Modifier.toggleable(value = a.paletteSource == PaletteSource.DYNAMIC, role = Role.Switch, onValueChange = { v ->
-                    scope.launch { settings.setPaletteSource(if (v) PaletteSource.DYNAMIC else PaletteSource.SEED) }
-                }),
-                headlineContent = { Text("Match wallpaper") },
-                supportingContent = { Text("Use Material You colours from your wallpaper") },
-                trailingContent = {
-                    Switch(a.paletteSource == PaletteSource.DYNAMIC, null)
-                },
-            )
-            FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PresetSeeds.forEach { (name, color) ->
-                    Swatch(color, name, selected = a.paletteSource == PaletteSource.SEED && a.seedColor == color.toArgb()) {
-                        scope.launch { settings.setPaletteSource(PaletteSource.SEED); settings.setSeedColor(color.toArgb()) }
+        }
+        item(key = "colours") {
+            KCard {
+                KCardTitle("Colour")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    KToggleRow("Match wallpaper", a.paletteSource == PaletteSource.DYNAMIC, { v ->
+                        scope.launch { settings.setPaletteSource(if (v) PaletteSource.DYNAMIC else PaletteSource.SEED) }
+                    }, subtitle = "Colours from your wallpaper")
+                    KDivider()
+                }
+                FlowRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PresetSeeds.forEach { (name, color) ->
+                        Swatch(color, name, selected = a.paletteSource == PaletteSource.SEED && a.seedColor == color.toArgb()) {
+                            scope.launch { settings.setPaletteSource(PaletteSource.SEED); settings.setSeedColor(color.toArgb()) }
+                        }
+                    }
+                    val isCustom = a.paletteSource == PaletteSource.SEED && PresetSeeds.none { it.second.toArgb() == a.seedColor }
+                    Swatch(if (isCustom) Color(a.seedColor) else MaterialTheme.colorScheme.surfaceVariant, "Custom", selected = isCustom, label = "+") {
+                        customOpen = true
                     }
                 }
-                val isCustom = a.paletteSource == PaletteSource.SEED && PresetSeeds.none { it.second.toArgb() == a.seedColor }
-                Swatch(if (isCustom) Color(a.seedColor) else MaterialTheme.colorScheme.surfaceVariant, "Custom", selected = isCustom, label = "+") {
-                    customOpen = true
+            }
+        }
+        item(key = "dates") {
+            KCard {
+                KCardTitle("Dates", "Today: " + d.date(LocalDate.now()) + "  ·  " + d.altDate(LocalDate.now()))
+                KChoiceChips(listOf(CalendarMode.BS to "Nepali (BS)", CalendarMode.AD to "English (AD)"),
+                    disp.calendar, { m -> scope.launch { settings.setCalendar(m) } })
+                KToggleRow("Nepali month names", disp.nepaliLanguage, { v -> scope.launch { settings.setNepaliLanguage(v) } },
+                    subtitle = "साउन instead of Shrawan")
+                KDivider()
+                KToggleRow("Devanagari digits", disp.devanagariDigits, { v -> scope.launch { settings.setDevanagariDigits(v) } },
+                    subtitle = "रु. १,२३,४५६ instead of Rs. 1,23,456")
+            }
+        }
+        item(key = "money") {
+            KCard {
+                KCardTitle("Money")
+                CurrencyField(disp.homeCurrency, "Home currency", Modifier.fillMaxWidth()) { code ->
+                    scope.launch { settings.setHomeCurrency(code) }
                 }
+                Text("Totals, budgets and reports count accounts in this currency.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                KDivider()
+                KToggleRow("Privacy mode", disp.privacyMode, { v -> scope.launch { settings.setPrivacyMode(v) } },
+                    subtitle = "Hide amounts on screen")
             }
-
-            SectionHeader("Dates & numbers")
-            val cals = listOf(CalendarMode.BS to "Bikram Sambat (BS)", CalendarMode.AD to "Gregorian (AD)")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                cals.forEachIndexed { i, (m, label) ->
-                    SegmentedButton(selected = disp.calendar == m, onClick = { scope.launch { settings.setCalendar(m) } },
-                        shape = SegmentedButtonDefaults.itemShape(i, cals.size)) { Text(label) }
-                }
-            }
-            Text("Today: " + d.date(LocalDate.now()) + "  ·  " + d.altDate(LocalDate.now()),
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            app.khutru.ui.accounts.CurrencyField(disp.homeCurrency, "Home currency", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { code ->
-                scope.launch { settings.setHomeCurrency(code) }
-            }
-            Text("Totals, budgets and reports count accounts in this currency.",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ListItem(
-                modifier = Modifier.toggleable(value = disp.nepaliLanguage, role = Role.Switch, onValueChange = { v -> scope.launch { settings.setNepaliLanguage(v) } }),
-                headlineContent = { Text("Nepali month names") },
-                supportingContent = { Text("साउन instead of Shrawan") },
-                trailingContent = { Switch(disp.nepaliLanguage, null) },
-            )
-            ListItem(
-                modifier = Modifier.toggleable(value = disp.devanagariDigits, role = Role.Switch, onValueChange = { v -> scope.launch { settings.setDevanagariDigits(v) } }),
-                headlineContent = { Text("Devanagari digits") },
-                supportingContent = { Text("रु. १,२३,४५६ instead of Rs. 1,23,456") },
-                trailingContent = { Switch(disp.devanagariDigits, null) },
-            )
-            ListItem(
-                modifier = Modifier.toggleable(value = disp.privacyMode, role = Role.Switch, onValueChange = { v -> scope.launch { settings.setPrivacyMode(v) } }),
-                headlineContent = { Text("Privacy mode") },
-                supportingContent = { Text("Hide amounts on screen") },
-                trailingContent = { Switch(disp.privacyMode, null) },
-            )
-            Spacer(Modifier.height(32.dp))
         }
     }
 
