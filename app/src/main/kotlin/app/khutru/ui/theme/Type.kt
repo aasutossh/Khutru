@@ -2,26 +2,40 @@ package app.khutru.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import app.khutru.R
+
+/** DM Sans (variable font, SIL Open Font License: licenses/DM-Sans-OFL.txt), one instance per weight used. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun dmSans(weight: Int) = Font(R.font.dm_sans, FontWeight(weight),
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+val DmSans = FontFamily(dmSans(400), dmSans(500), dmSans(600), dmSans(700))
 
 private val base = Typography()
 
-/** Tabular figures everywhere so amounts line up in lists and tables. */
-private fun TextStyle.tabular() = copy(fontFeatureSettings = "tnum")
+/** DM Sans with tabular figures everywhere, so amounts line up in lists and tables. */
+private fun TextStyle.k() = copy(fontFamily = DmSans, fontFeatureSettings = "tnum")
 
 val KhutruTypography = Typography(
-    displayLarge = base.displayLarge.tabular(),
-    displayMedium = base.displayMedium.tabular(),
-    displaySmall = base.displaySmall.tabular(),
-    headlineLarge = base.headlineLarge.tabular(),
-    headlineMedium = base.headlineMedium.tabular(),
-    headlineSmall = base.headlineSmall.tabular(),
-    titleLarge = base.titleLarge.tabular(),
-    titleMedium = base.titleMedium.tabular(),
-    titleSmall = base.titleSmall.tabular(),
-    bodyLarge = base.bodyLarge.tabular(),
-    bodyMedium = base.bodyMedium.tabular(),
-    bodySmall = base.bodySmall.tabular(),
-    labelLarge = base.labelLarge.tabular(),
-    labelMedium = base.labelMedium.tabular(),
-    labelSmall = base.labelSmall.tabular(),
+    displayLarge = base.displayLarge.k(),
+    displayMedium = base.displayMedium.k(),
+    displaySmall = base.displaySmall.k().copy(fontWeight = FontWeight.Bold),
+    // Page titles ("Activity", "Reports"): large and bold, like the design.
+    headlineLarge = base.headlineLarge.k().copy(fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    headlineMedium = base.headlineMedium.k().copy(fontWeight = FontWeight.Bold),
+    headlineSmall = base.headlineSmall.k().copy(fontWeight = FontWeight.SemiBold),
+    titleLarge = base.titleLarge.k().copy(fontWeight = FontWeight.SemiBold),
+    titleMedium = base.titleMedium.k().copy(fontWeight = FontWeight.SemiBold),
+    titleSmall = base.titleSmall.k(),
+    bodyLarge = base.bodyLarge.k(),
+    bodyMedium = base.bodyMedium.k(),
+    bodySmall = base.bodySmall.k(),
+    labelLarge = base.labelLarge.k(),
+    labelMedium = base.labelMedium.k(),
+    labelSmall = base.labelSmall.k(),
 )

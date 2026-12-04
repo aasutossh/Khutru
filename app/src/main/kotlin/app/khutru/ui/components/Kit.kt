@@ -1,0 +1,256 @@
+package app.khutru.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/*
+ * Khutru's building blocks (style A: soft and rounded). Every screen is made of these, so pages look and behave
+ * alike: a big title, white cards on a light page, one main action, and anything optional folded under
+ * "More options". Guidelines: docs/ui-guidelines.md.
+ */
+
+/**
+ * A page: back arrow and actions on top, a large [title] (and optional [subtitle]) as the first item, then [content]
+ * in a scrolling list on the page background. [bottomBar] holds the page's main action (e.g. [KBottomAction]).
+ */
+@Composable
+fun KPage(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    subtitle: String? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    floatingActionButton: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
+    contentPadding: PaddingValues = PaddingValues(),
+    content: LazyListScope.() -> Unit,
+) {
+    Scaffold(
+        modifier = Modifier.padding(contentPadding),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Row(Modifier.fillMaxWidth().padding(top = 36.dp, start = 4.dp, end = 4.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                Spacer(Modifier.weight(1f))
+                actions()
+            }
+        },
+        floatingActionButton = floatingActionButton,
+        bottomBar = bottomBar,
+    ) { inner ->
+        LazyColumn(Modifier.fillMaxSize().padding(inner).imePadding(), contentPadding = PaddingValues(bottom = 96.dp)) {
+            item(key = "k-title") {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
+                    Text(title, style = MaterialTheme.typography.headlineLarge)
+                    subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+            content()
+        }
+    }
+}
+
+/** A white rounded card with 16 dp inside; clickable and long-pressable when given handlers. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun KCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    padding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val click = if (onClick != null || onLongClick != null)
+        Modifier.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick) else Modifier
+    Surface(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    ) {
+        Column(click.padding(padding), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+/** A card's heading: title, an optional one-line explanation, and an optional action on the right (e.g. "See all"). */
+@Composable
+fun KCardTitle(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        action?.invoke()
+    }
+}
+
+/** A small capital label above a group of cards: "SETTINGS", "ON YOUR HOME". */
+@Composable
+fun KSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** A row inside a card that opens something: optional icon, title, one-line subtitle, value, chevron. */
+@Composable
+fun KNavRow(title: String, subtitle: String? = null, icon: ImageVector? = null, value: String? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).combinedClickableCompat(onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        icon?.let { IconBadge(it, MaterialTheme.colorScheme.primary, size = 36.dp) }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2) }
+        }
+        value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = this.combinedClickable(onClick = onClick)
+
+/** A whole-row switch: tapping the text toggles it too, and TalkBack reads title and state together. */
+@Composable
+fun KToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null, enabled: Boolean = true) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked, null, enabled = enabled)
+    }
+}
+
+/** Thin line between rows inside a card. */
+@Composable
+fun KDivider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+/** A full-width text field with its label; [hint] is one short line under it. */
+@Composable
+fun KField(
+    value: String, onChange: (String) -> Unit, label: String,
+    modifier: Modifier = Modifier, placeholder: String? = null, hint: String? = null, error: String? = null,
+    number: Boolean = false, singleLine: Boolean = true,
+) {
+    OutlinedTextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } }, singleLine = singleLine, shape = MaterialTheme.shapes.small,
+        isError = error != null,
+        supportingText = (error ?: hint)?.let { { Text(it) } },
+        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default)
+}
+
+/** One choice from a few: chips that wrap. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> KChoiceChips(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.forEach { (v, label) -> FilterChip(v == selected, { onSelect(v) }, label = { Text(label) }) }
+    }
+}
+
+/**
+ * Optional settings of a form, folded away so the form shows only what is needed. The closed fold says what is set
+ * inside ([summary], e.g. "Account: NIC Asia · Amount over Rs 500"), so nothing is hidden by surprise. Opens by
+ * itself when [initiallyOpen] (e.g. editing something that already uses an option).
+ */
+@Composable
+fun KMoreOptions(
+    title: String = "More options",
+    summary: String? = null,
+    initiallyOpen: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(initiallyOpen) }
+    KCard(onClick = { open = !open }, padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Tune, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                if (!open) Text(summary?.takeIf { it.isNotBlank() } ?: "Optional", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Hide options" else "Show options")
+        }
+        AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            // Taps inside the fold must not close it: the content sits outside the card's click area.
+            Box(Modifier.combinedClickableCompat {}) {
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            }
+        }
+    }
+}
+
+/** The page's main action, pinned to the bottom: one wide button (and an optional quiet second one). */
+@Composable
+fun KBottomAction(text: String, onClick: () -> Unit, enabled: Boolean = true, secondary: Pair<String, () -> Unit>? = null) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            secondary?.let { (label, act) ->
+                androidx.compose.material3.OutlinedButton(onClick = act, Modifier.heightIn(min = 52.dp)) { Text(label) }
+            }
+            Button(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                Text(text, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}

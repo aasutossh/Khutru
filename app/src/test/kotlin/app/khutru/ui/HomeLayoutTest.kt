@@ -1,0 +1,43 @@
+package app.khutru.ui
+
+import app.khutru.settings.Feature
+import app.khutru.settings.Features
+import app.khutru.ui.home.HomeLayout
+import app.khutru.ui.home.HomeWidget
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HomeLayoutTest {
+    private val all = Features()
+
+    @Test fun newUsersGetTheDefaultsAndUnknownOrLaterWidgetsAreHandled() {
+        assertEquals(HomeLayout.DEFAULT, HomeLayout.parse(null))
+        // Saved by an older version: only two widgets, one unknown. The rest come after, at their defaults.
+        val l = HomeLayout.parse("RECENT:1,GONE:1,FLOW:0")
+        assertEquals(listOf(HomeWidget.RECENT, HomeWidget.FLOW), l.items.take(2).map { it.first })
+        assertFalse(l.items[1].second)
+        assertEquals(HomeWidget.entries.size, l.items.size)
+        assertEquals(l, HomeLayout.parse(l.encode()))
+    }
+
+    @Test fun hideShowAndMoveAmongShownWidgets() {
+        var l = HomeLayout.DEFAULT
+        assertTrue(HomeWidget.NET_WORTH in l.addable(all))
+        l = l.toggle(HomeWidget.NET_WORTH)
+        assertTrue(HomeWidget.NET_WORTH in l.shown(all))
+        // CATEGORIES moves above FLOW.
+        l = l.move(HomeWidget.CATEGORIES, -1, all)
+        val shown = l.shown(all)
+        assertEquals(shown.indexOf(HomeWidget.FLOW) - 1, shown.indexOf(HomeWidget.CATEGORIES))
+        // The first shown widget cannot move up.
+        assertEquals(l, l.move(shown.first(), -1, all))
+    }
+
+    @Test fun aSwitchedOffFeatureHidesItsWidgetEverywhere() {
+        val noBudgets = Features(setOf(Feature.BUDGETS))
+        assertFalse(HomeWidget.BUDGETS in HomeLayout.DEFAULT.shown(noBudgets))
+        assertFalse(HomeWidget.BUDGETS in HomeLayout.DEFAULT.toggle(HomeWidget.BUDGETS).addable(noBudgets))
+    }
+}

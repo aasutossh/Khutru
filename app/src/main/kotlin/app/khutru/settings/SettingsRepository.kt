@@ -27,7 +27,7 @@ data class AppearanceSettings(
 ) {
     companion object {
         /** Terracotta, the colour of a clay khutruke. */
-        const val DEFAULT_SEED: Int = 0xFFC8642D.toInt()
+        const val DEFAULT_SEED: Int = 0xFF4B57C8.toInt() // Indigo
     }
 }
 
@@ -71,6 +71,7 @@ class SettingsRepository(private val context: Context) {
         val pendingInvite = stringPreferencesKey("pending_invite")
         val onboarded = booleanPreferencesKey("onboarded")
         val featuresOff = androidx.datastore.preferences.core.stringSetPreferencesKey("features_off")
+        val homeLayout = stringPreferencesKey("home_layout")
         val pinHash = stringPreferencesKey("pin_hash")
         val pinSalt = stringPreferencesKey("pin_salt")
         val pinLength = androidx.datastore.preferences.core.intPreferencesKey("pin_length")
@@ -186,6 +187,10 @@ class SettingsRepository(private val context: Context) {
         val now = it[Keys.featuresOff].orEmpty()
         it[Keys.featuresOff] = if (on) now - f.name else now + f.name
     }
+
+    /** Home's widgets in order, each with on/off ("FLOW:1,BUDGETS:0,…"); null until the user edits Home. */
+    val homeLayout: Flow<String?> = context.dataStore.data.map { it[Keys.homeLayout] }
+    suspend fun setHomeLayout(layout: String) = context.dataStore.edit { it[Keys.homeLayout] = layout }
 
     /** Family invite code read from a pasted invite, kept until the user has signed in and joined. */
     val pendingInvite: Flow<String?> = context.dataStore.data.map { it[Keys.pendingInvite] }

@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import app.khutru.settings.AppearanceSettings
 import app.khutru.settings.PaletteSource
 import app.khutru.settings.ThemeMode
@@ -15,6 +16,7 @@ import com.materialkolor.rememberDynamicColorScheme
 
 /** Preset seed colours offered in Settings → Appearance; any custom colour is also allowed. */
 val PresetSeeds: List<Pair<String, Color>> = listOf(
+    "Indigo" to Color(0xFF4B57C8),
     "Terracotta" to Color(0xFFC8642D),
     "Himalaya" to Color(0xFF2F6FB0),
     "Rhododendron" to Color(0xFFC62E4A),
@@ -43,5 +45,22 @@ fun KhutruTheme(settings: AppearanceSettings, content: @Composable () -> Unit) {
             isAmoled = dark && settings.amoledBlack,
         )
     }
-    MaterialTheme(colorScheme = scheme, typography = KhutruTypography, content = content)
+    // Soft style: a warm light-grey page with white cards on it (in light mode), and big rounded corners.
+    val soft = if (dark) scheme else scheme.copy(
+        background = Page, surface = Page,
+        surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFFBFAF8),
+        surfaceContainerHigh = Color.White, surfaceContainerHighest = Color.White,
+    )
+    MaterialTheme(colorScheme = soft, typography = KhutruTypography, shapes = KhutruShapes, content = content)
 }
+
+/** The page behind the cards in light mode. */
+val Page = Color(0xFFF5F3F0)
+
+val KhutruShapes = androidx.compose.material3.Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+)
