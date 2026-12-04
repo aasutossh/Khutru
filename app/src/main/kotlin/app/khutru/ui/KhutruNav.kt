@@ -162,7 +162,7 @@ fun KhutruNav(
         if (openRoute != null) {
             // Debug builds accept any route, so screens can be opened directly when testing; release keeps the short list.
             if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW) || app.khutru.BuildConfig.TEST_TOOLS)
-                runCatching { nav.navigate(openRoute) { launchSingleTop = true } }
+                runCatching { if (tabs.any { it.route == openRoute }) nav.switchTab(openRoute) else nav.navigate(openRoute) { launchSingleTop = true } }
             else if (openRoute == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
             onRouteOpened()
         }
@@ -203,7 +203,7 @@ fun KhutruNav(
                     onAddAccount = { nav.navigate(Routes.editAccount()) },
                     onOpenAccount = { nav.navigate(Routes.account(it)) },
                     onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
-                    onSeeAllActivity = { nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } },
+                    onSeeAllActivity = { nav.switchTab(Routes.ACTIVITY) },
                     onTogglePrivacy = onTogglePrivacy,
                     contentPadding = tabPadding,
                     onOpenInbox = { nav.navigate(Routes.INBOX) },
@@ -211,7 +211,7 @@ fun KhutruNav(
                     onOpenSalary = { nav.navigate(Routes.SALARY) },
                     onOpenBudget = { nav.navigate(Routes.editBudget(it)) },
                     onOpenFocus = { k, id -> nav.navigate(Routes.focus(k, id)) },
-                    onOpenReports = { nav.navigate(Routes.REPORTS) { launchSingleTop = true } },
+                    onOpenReports = { nav.switchTab(Routes.REPORTS) },
                     onAddEntry = { nav.navigate(Routes.editTxn()) },
                     onOpenTag = { nav.navigate(Routes.tag(it)) },
                     onOpenBills = { nav.navigate(Routes.RECURRING) },
@@ -319,12 +319,7 @@ fun KhutruNav(
                         tabs.forEach { t ->
                             NavigationBarItem(
                                 selected = route == t.route,
-                                onClick = {
-                                    nav.navigate(t.route) {
-                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true; restoreState = true
-                                    }
-                                },
+                                onClick = { nav.switchTab(t.route) },
                                 icon = { Icon(t.icon, null) }, label = { Text(t.label) },
                             )
                         }
@@ -350,4 +345,14 @@ fun KhutruNav(
 }
 
 private val NavBarHeight = 80.dp
+
+/**
+ * Goes to a bottom-bar tab the way the bar does: each tab keeps its own history, and the tab opens on top of Home's
+ * start, never on top of another tab. Opening a tab with a plain navigate() (e.g. from a Home widget) would put it
+ * inside Home's history, and tapping Home would then bring that tab back instead of Home.
+ */
+fun androidx.navigation.NavController.switchTab(route: String) = navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true; restoreState = true
+}
 private fun NavBackStackEntry.isTab() = tabs.any { it.route == destination.route }
