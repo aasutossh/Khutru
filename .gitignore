@@ -12,3 +12,4 @@ private/
 .omc/
 **/.omc/
 graphify-out/
+.claude/worktrees/
