@@ -118,6 +118,7 @@ object Routes {
     const val QUICK = "quick-entries"
     const val TAGS = "tags"
     const val YEAR = "year-review"
+    const val FAMILY = "family"
     const val TAG = "tag/{id}"
     fun tag(id: String) = "tag/$id"
 
@@ -274,7 +275,8 @@ fun KhutruNav(
             )) { app.khutru.ui.rules.EditRuleScreen(onDone = { nav.popBackStack() }) }
             composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.PEOPLE) { PeopleScreen(onBack = { nav.popBackStack() }) }
-            composable(Routes.SYNC) { SyncScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.SYNC) { SyncScreen(onBack = { nav.popBackStack() }, onFamily = { nav.navigate(Routes.FAMILY) }) }
+            composable(Routes.FAMILY) { app.khutru.ui.settings.FamilyScreen(onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }) }
             composable(Routes.SALARY) { SalaryScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.FORECAST) { ForecastScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.SECURITY) { SecurityScreen(onBack = { nav.popBackStack() }) }

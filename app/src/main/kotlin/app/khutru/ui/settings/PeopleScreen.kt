@@ -245,7 +245,7 @@ private fun LinkDialog(p: PersonEntity, me: String, vm: PeopleViewModel, onDismi
                 when (val m = members) {
                     null -> Text("Looking for family members…", style = MaterialTheme.typography.bodySmall)
                     else -> {
-                        if (m.isEmpty()) Text("No family members found. Invite them from More → Sync & family; once they join, link them here.",
+                        if (m.isEmpty()) Text("No family members found. Invite them from More → Family; once they join, link them here.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         m.forEach { fm ->
                             TextButton(onClick = { vm.link(p.id, fm.userId); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text(fm.name, Modifier.fillMaxWidth()) }

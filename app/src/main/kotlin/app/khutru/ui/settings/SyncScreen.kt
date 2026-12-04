@@ -68,13 +68,21 @@ class SyncViewModel(private val c: AppContainer) : ViewModel() {
     fun syncNow() = run { val r = c.sync.syncNow(); "Sent ${r.pushed}, received ${r.pulled}." }
     fun signOut() = run { c.sync.signOut(); "Signed out. Your data stays on this phone." }
     fun disconnect() = run { c.sync.disconnect(); "Disconnected." }
+    /** Fills the project from a pasted family invite and remembers its code for after sign-in. */
+    fun pasteInvite(text: String?, fill: (String, String) -> Unit) = run {
+        val inv = text?.let(app.khutru.data.Invite::parse) ?: return@run "No Khutru invite found. Copy the whole invite message first."
+        fill(inv.url, inv.anonKey)
+        c.settings.setPendingInvite(inv.code)
+        "Invite read. Tap Connect, then sign in; you can join the family after that."
+    }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { SyncViewModel(container()) } } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SyncScreen(onBack: () -> Unit, vm: SyncViewModel = viewModel(factory = SyncViewModel.Factory)) {
+fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel = viewModel(factory = SyncViewModel.Factory)) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val s by vm.state.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val msg by vm.message.collectAsStateWithLifecycle()
@@ -85,7 +93,7 @@ fun SyncScreen(onBack: () -> Unit, vm: SyncViewModel = viewModel(factory = SyncV
     var code by remember { mutableStateOf("") }
 
     Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Sync & family") })
+        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Sync") })
     }) { inner ->
         Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -96,6 +104,9 @@ fun SyncScreen(onBack: () -> Unit, vm: SyncViewModel = viewModel(factory = SyncV
                 !s.configured -> Card {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("1. Connect your project", style = MaterialTheme.typography.titleMedium)
+                        OutlinedButton(onClick = { vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k } }) { Text("Paste an invite") }
+                        Text("Got an invite from family? Copy the whole message, then tap Paste an invite. Or enter your own project:",
+                            style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(url, { url = it }, label = { Text("Project URL (https://….supabase.co)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                         OutlinedTextField(key, { key = it }, label = { Text("anon public key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -127,6 +138,7 @@ fun SyncScreen(onBack: () -> Unit, vm: SyncViewModel = viewModel(factory = SyncV
                         Text("Syncs every hour and shortly after you change something.", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(enabled = !busy, onClick = vm::syncNow) { Text("Sync now") }
+                            OutlinedButton(onClick = onFamily) { Text("Family") }
                             TextButton(enabled = !busy, onClick = vm::signOut) { Text("Sign out") }
                         }
                     }

@@ -10,6 +10,7 @@ import app.khutru.data.SalaryRepository
 import app.khutru.data.ReconcileRepository
 import app.khutru.data.RuleRepository
 import app.khutru.data.TagRepository
+import app.khutru.data.FamilyRepository
 import app.khutru.data.ReceiptRepository
 import app.khutru.data.TemplateRepository
 import app.khutru.data.BackupManager
@@ -92,4 +93,5 @@ class AppContainer(app: Application) {
     val cashew = CashewImporter(app, db, accounts, categories, txns, settings, session)
     val receipts = ReceiptRepository(app, db, session)
     val sync = SyncRepository(settings, session, db, receipts::fileFor)
+    val family = FamilyRepository(db, sync, session)
 }

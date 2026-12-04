@@ -24,7 +24,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 
-data class AccountRow(val account: AccountEntity, val balance: Long)
+data class AccountRow(val account: AccountEntity, val balance: Long, val shared: Boolean = false)
 
 data class HomeState(
     val accounts: List<AccountRow> = emptyList(),
@@ -96,12 +96,13 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val born = System.nanoTime()
-    val state: StateFlow<HomeState> = combine(inputs, c.settings.display) { i, display -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
+    val state: StateFlow<HomeState> = combine(inputs, c.settings.display, c.sync.state) { i, display, sync -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         val accounts = i.accounts; val balances = i.balances; val due = i.due; val cats = i.cats
         val recent = i.recent
         val bal = balances.associate { it.accountId to it.balance }
         val active = accounts.filter { !it.archived }
-        val rows = active.map { AccountRow(it, bal[it.id] ?: it.openingBalance) }
+        // Accounts a family member shared with this user are marked, so they are not mistaken for one's own.
+        val rows = active.map { AccountRow(it, bal[it.id] ?: it.openingBalance, shared = sync.signedIn && it.ownerId != sync.userId) }
         val home = display.homeCurrency
         val homeRows = rows.filter { it.account.currency == home }
         val available = homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL }.sumOf { it.balance }

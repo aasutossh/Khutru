@@ -162,6 +162,7 @@ fun HomeScreen(
                     headlineContent = { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {
                         val parts = buildList {
+                            if (row.shared) add("Shared with you")
                             a.institution?.let { add(it) }
                             if (a.locked) add("Locked")
                             if (a.kind == AccountKind.CREDIT_CARD && a.creditLimit != null)

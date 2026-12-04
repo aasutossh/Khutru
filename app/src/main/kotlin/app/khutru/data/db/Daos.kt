@@ -80,6 +80,7 @@ interface AccountDao {
 interface AccountShareDao {
     @Query("SELECT * FROM account_share WHERE accountId = :accountId AND deleted = 0")
     fun observeForAccount(accountId: String): Flow<List<AccountShareEntity>>
+    @Query("SELECT * FROM account_share WHERE deleted = 0") fun observeAll(): Flow<List<AccountShareEntity>>
     @Upsert suspend fun upsert(share: AccountShareEntity)
     @Query("SELECT * FROM account_share WHERE dirty = 1") suspend fun dirty(): List<AccountShareEntity>
 }

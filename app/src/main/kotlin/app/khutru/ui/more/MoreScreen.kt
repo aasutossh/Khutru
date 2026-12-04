@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -81,7 +82,8 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry("Capture", "Auto-categorise rules", "\"Contains Bhatbhateni → Groceries\", ignore offers", Icons.Filled.AutoFixHigh, Routes.RULES, "rule automatic category ignore spam"),
     MoreEntry("Planning", "People", "Who spent it: family members for \"Spent by\"", Icons.Filled.People, Routes.PEOPLE, "family spouse spent by"),
     MoreEntry("Capture", "SMS inbox", "Bank SMS waiting for review", Icons.Filled.Sms, Routes.INBOX, "message bank scan"),
-    MoreEntry("Data", "Sync & family", "Your own Supabase project: several phones, shared accounts", Icons.Filled.Sync, Routes.SYNC, "supabase cloud share sign in"),
+    MoreEntry("Data", "Family", "Invite family, share chosen accounts with them", Icons.Filled.FamilyRestroom, Routes.FAMILY, "invite join share household spouse code"),
+    MoreEntry("Data", "Sync", "Your own Supabase project: several phones, backups in the cloud", Icons.Filled.Sync, Routes.SYNC, "supabase cloud share sign in"),
     MoreEntry("Data", "Backup & restore", "Save everything to one file, or restore it", Icons.Filled.Backup, Routes.BACKUP, "export json file"),
     MoreEntry("Data", "Import from Cashew", "Bring over accounts, categories and history", Icons.Filled.FileOpen, Routes.CASHEW, "migrate"),
     MoreEntry("Data", "Sample data", "Try every screen with a made-up household; remove it in one tap", Icons.Filled.Science, SAMPLE, "demo example test"),
@@ -105,7 +107,7 @@ val settingHits: List<SettingHit> = listOf(
     SettingHit("Pay day and calendar", "Salary", Routes.SALARY, "salary date last day"),
     SettingHit("Income tax (TDS) and SSF", "Salary", Routes.SALARY, "slab cit retirement insurance"),
     SettingHit("Subscriptions", "Recurring payments", Routes.RECURRING, "netflix spotify monthly cost"),
-    SettingHit("Sign in and sync now", "Sync & family", Routes.SYNC, "supabase account email"),
+    SettingHit("Sign in and sync now", "Sync", Routes.SYNC, "supabase account email"),
     SettingHit("Restore from a backup file", "Backup & restore", Routes.BACKUP, "import json"),
     SettingHit("Merge categories", "Categories", Routes.CATEGORIES, "combine duplicate"),
 )
