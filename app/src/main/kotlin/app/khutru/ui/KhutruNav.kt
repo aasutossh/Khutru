@@ -120,6 +120,7 @@ object Routes {
     const val YEAR = "year-review"
     const val FAMILY = "family"
     const val FEATURES = "features"
+    const val SETTINGS = "settings"
     const val FOCUS = "report/{kind}/{id}"
     fun focus(kind: String, id: String) = "report/$kind/$id"
     const val TAG = "tag/{id}"
@@ -285,6 +286,7 @@ fun KhutruNav(
             composable(Routes.FOCUS) {
                 app.khutru.ui.reports.FocusReportScreen(onBack = { nav.popBackStack() }, onOpenCategory = { nav.navigate(Routes.focus("category", it)) })
             }
+            composable(Routes.SETTINGS) { app.khutru.ui.more.SettingsScreen(onBack = { nav.popBackStack() }, onNavigate = { nav.navigate(it) }) }
             composable(Routes.FEATURES) { app.khutru.ui.settings.FeaturesScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.FAMILY) { app.khutru.ui.settings.FamilyScreen(onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }) }
             composable(Routes.SALARY) { SalaryScreen(onBack = { nav.popBackStack() }) }

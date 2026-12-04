@@ -1,5 +1,6 @@
 package app.khutru.ui.more
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -71,18 +72,18 @@ data class SettingHit(val title: String, val where: String, val route: String, v
 private const val SAMPLE = "action:sample"
 
 val moreEntries: List<MoreEntry> = listOf(
-    MoreEntry("Planning", "Cash-flow forecast", "Money left after upcoming bills, EMIs and salary", Icons.AutoMirrored.Filled.TrendingUp, Routes.FORECAST, "future projection runs short"),
-    MoreEntry("Planning", "Salary, SSF & CIT", "Record payday with fund contributions and tax", Icons.Filled.Work, Routes.SALARY, "tds income tax pay day payslip bonus"),
-    MoreEntry("Planning", "Loans", "EMI, friend loans, money you lent", Icons.Filled.Handshake, Routes.LOANS, "borrow lend emi interest"),
-    MoreEntry("Planning", "Budgets", "Monthly, yearly and festival budgets", Icons.Filled.Savings, Routes.BUDGETS, "limit dashain tihar"),
-    MoreEntry("Planning", "Recurring payments", "Rent, bills and subscriptions: shown as Due, you post them", Icons.Filled.EventRepeat, Routes.RECURRING, "subscription netflix rent bill repeat"),
-    MoreEntry("Planning", "Year in review", "Fiscal year: earned, spent, saved, and where it went", Icons.Filled.Insights, Routes.YEAR, "fiscal fy annual sankey money flow summary shrawan asar"),
-    MoreEntry("Planning", "Tags", "Trips, events and projects: what each one cost", Icons.Filled.Tag, Routes.TAGS, "trip travel wedding event project label hashtag"),
-    MoreEntry("Planning", "Categories", "Add, rename, archive or merge", Icons.Filled.Category, Routes.CATEGORIES),
-    MoreEntry("Capture", "Quick entries", "One-tap entries for things you add often", Icons.Filled.Bolt, Routes.QUICK, "template shortcut favourite tea bus"),
-    MoreEntry("Capture", "Auto-categorise rules", "\"Contains Bhatbhateni → Groceries\", ignore offers", Icons.Filled.AutoFixHigh, Routes.RULES, "rule automatic category ignore spam"),
-    MoreEntry("Planning", "People", "Who spent it: family members for \"Spent by\"", Icons.Filled.People, Routes.PEOPLE, "family spouse spent by"),
-    MoreEntry("Capture", "SMS inbox", "Bank SMS waiting for review", Icons.Filled.Sms, Routes.INBOX, "message bank scan"),
+    MoreEntry("Plan", "Cash-flow forecast", "Money left after upcoming bills, EMIs and salary", Icons.AutoMirrored.Filled.TrendingUp, Routes.FORECAST, "future projection runs short"),
+    MoreEntry("Plan", "Salary, SSF & CIT", "Record payday with fund contributions and tax", Icons.Filled.Work, Routes.SALARY, "tds income tax pay day payslip bonus"),
+    MoreEntry("Plan", "Loans", "EMI, friend loans, money you lent", Icons.Filled.Handshake, Routes.LOANS, "borrow lend emi interest"),
+    MoreEntry("Plan", "Budgets", "Monthly, yearly and festival budgets", Icons.Filled.Savings, Routes.BUDGETS, "limit dashain tihar"),
+    MoreEntry("Plan", "Recurring payments", "Rent, bills and subscriptions: shown as Due, you post them", Icons.Filled.EventRepeat, Routes.RECURRING, "subscription netflix rent bill repeat"),
+    MoreEntry("Plan", "Year in review", "Fiscal year: earned, spent, saved, and where it went", Icons.Filled.Insights, Routes.YEAR, "fiscal fy annual sankey money flow summary shrawan asar"),
+    MoreEntry("Organise", "Tags", "Trips, events and projects: what each one cost", Icons.Filled.Tag, Routes.TAGS, "trip travel wedding event project label hashtag"),
+    MoreEntry("Organise", "Categories", "Add, rename, archive or merge", Icons.Filled.Category, Routes.CATEGORIES),
+    MoreEntry("Organise", "Quick entries", "One-tap entries for things you add often", Icons.Filled.Bolt, Routes.QUICK, "template shortcut favourite tea bus"),
+    MoreEntry("Organise", "Auto-categorise rules", "\"Contains Bhatbhateni → Groceries\", ignore offers", Icons.Filled.AutoFixHigh, Routes.RULES, "rule automatic category ignore spam"),
+    MoreEntry("Organise", "People", "Who spent it: family members for \"Spent by\"", Icons.Filled.People, Routes.PEOPLE, "family spouse spent by"),
+    MoreEntry("Plan", "SMS inbox", "Bank SMS waiting for review", Icons.Filled.Sms, Routes.INBOX, "message bank scan"),
     MoreEntry("Data", "Family", "Invite family, share chosen accounts with them", Icons.Filled.FamilyRestroom, Routes.FAMILY, "invite join share household spouse code"),
     MoreEntry("Data", "Sync", "Your own Supabase project: several phones, backups in the cloud", Icons.Filled.Sync, Routes.SYNC, "supabase cloud share sign in"),
     MoreEntry("Data", "Backup & restore", "Save everything to one file, or restore it", Icons.Filled.Backup, Routes.BACKUP, "export json file"),
@@ -123,6 +124,28 @@ private val routeFeature = mapOf(
     Routes.INBOX to app.khutru.settings.Feature.SMS,
 )
 
+private val SETTINGS_SECTIONS = setOf("Data", "Settings")
+
+/** Settings and data tools, moved off the More list to keep it short. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
+    var sampleDialog by remember { mutableStateOf(false) }
+    val open: (String) -> Unit = { if (it == SAMPLE) sampleDialog = true else onNavigate(it) }
+    androidx.compose.material3.Scaffold(topBar = {
+        TopAppBar(navigationIcon = { androidx.compose.material3.IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = { Text("Settings") })
+    }) { inner ->
+        Column(Modifier.padding(inner).verticalScroll(rememberScrollState())) {
+            SectionHeader("App")
+            moreEntries.filter { it.section == "Settings" }.forEach { EntryRow(it, open) }
+            SectionHeader("Your data")
+            moreEntries.filter { it.section == "Data" }.forEach { EntryRow(it, open) }
+        }
+    }
+    if (sampleDialog) SampleDataDialog { sampleDialog = false }
+}
+
 private fun String.matches(q: String) = q.split(' ').filter { it.isNotBlank() }.all { contains(it, ignoreCase = true) }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -143,10 +166,13 @@ fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             val q = query.trim()
             if (q.isEmpty()) {
-                moreEntries.groupBy { it.section }.forEach { (section, entries) ->
+                // Everyday tools here; app settings and data (sync, backup, imports) live on one Settings page.
+                moreEntries.filter { it.section !in SETTINGS_SECTIONS }.groupBy { it.section }.forEach { (section, entries) ->
                     SectionHeader(section)
                     entries.forEach { e -> EntryRow(e, open) }
                 }
+                SectionHeader("App")
+                EntryRow(MoreEntry("App", "Settings", "Appearance, security, features, sync, family, backup", Icons.Filled.Settings, Routes.SETTINGS), open)
             } else {
                 // Title matches first, so "salary" opens Salary rather than the forecast that mentions salary.
                 val entries = moreEntries.filter { "${it.title} ${it.subtitle} ${it.keywords}".matches(q) }.sortedBy { if (it.title.matches(q)) 0 else 1 }
