@@ -25,6 +25,23 @@ object ReceiptCompressor {
     const val MIN_SHORT_SIDE = 480
     const val MAX_LONG_SIDE = 1600
     const val TARGET_BYTES = 30 * 1024
+    /** Same as the Storage bucket's limit. */
+    const val MAX_FILE_BYTES = 80 * 1024
+
+    /** True when [bytes] is an image within the size this app writes (checked from the header, without decoding). */
+    fun fitsLimits(bytes: ByteArray): Boolean {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        return o.outWidth in 1..MAX_LONG_SIDE && o.outHeight in 1..MAX_LONG_SIDE
+    }
+
+    /** Decodes a stored receipt for display, refusing files that are too big or larger than this app writes. */
+    fun load(file: File): Bitmap? {
+        if (!file.isFile || file.length() > MAX_FILE_BYTES) return null
+        val bytes = file.readBytes()
+        if (!fitsLimits(bytes)) return null
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }
 
     /**
      * Grayscale, longest side [LONGEST_SIDE] px, WebP starting at quality 40 and lowered step by step until it fits

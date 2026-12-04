@@ -157,6 +157,10 @@ class SupabaseApi(
         call(request("/storage/v1/object/$bucket/$path", token).header("x-upsert", "true").post(bytes.toRequestBody(contentType.toMediaType())).build())
     }
 
+    fun deleteObject(token: String, bucket: String, path: String) {
+        call(request("/storage/v1/object/$bucket/$path", token).delete().build())
+    }
+
     /** Downloads a private Storage file the signed-in user may read. */
     fun getObject(token: String, bucket: String, path: String): ByteArray =
         http.newCall(request("/storage/v1/object/authenticated/$bucket/$path", token).get().build()).execute().use { resp ->

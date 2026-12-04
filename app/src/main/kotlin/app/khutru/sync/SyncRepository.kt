@@ -96,6 +96,14 @@ class SyncRepository(
 
     private suspend fun uploadReceipts(api: SupabaseApi, tok: String): Int {
         var n = 0
+        // Removed receipts: drop the local copy (also for ones removed on another phone) and the Storage object.
+        for (a in db.attachments().removed()) {
+            receiptFile(a).delete()
+            val path = a.remotePath ?: continue
+            runCatching { api.deleteObject(tok, "receipts", path) }.onSuccess {
+                db.attachments().upsert(a.copy(remotePath = null, updatedAt = System.currentTimeMillis(), dirty = true)); n++
+            }
+        }
         for (a in db.attachments().pendingUpload()) {
             val f = receiptFile(a).takeIf { it.exists() } ?: continue
             val txn = db.txns().get(a.txnId)?.txn ?: continue
@@ -112,7 +120,10 @@ class SyncRepository(
         val path = a.remotePath ?: return@withContext null
         runCatching {
             val (api, tok) = token()
-            receiptFile(a).apply { parentFile?.mkdirs(); writeBytes(api.getObject(tok, "receipts", path)) }
+            val bytes = api.getObject(tok, "receipts", path)
+            // Keep only what this app could have made: a small image no larger than the compressor's limits.
+            require(bytes.size <= app.khutru.data.ReceiptCompressor.MAX_FILE_BYTES && app.khutru.data.ReceiptCompressor.fitsLimits(bytes))
+            receiptFile(a).apply { parentFile?.mkdirs(); writeBytes(bytes) }
         }.getOrNull()
     }
 

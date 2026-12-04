@@ -303,6 +303,8 @@ interface AuditDao {
 interface AttachmentDao {
     @Query("SELECT * FROM attachment WHERE txnId = :txnId AND deleted = 0") fun observeFor(txnId: String): Flow<List<AttachmentEntity>>
     @Query("SELECT * FROM attachment WHERE deleted = 0 AND remotePath IS NULL") suspend fun pendingUpload(): List<AttachmentEntity>
+    /** Removed receipts (here or on another phone), to delete their files and Storage objects. */
+    @Query("SELECT * FROM attachment WHERE deleted = 1") suspend fun removed(): List<AttachmentEntity>
     @Upsert suspend fun upsert(attachment: AttachmentEntity)
 }
 

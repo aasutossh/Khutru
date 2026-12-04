@@ -695,7 +695,7 @@ private fun ReceiptsRow(vm: EditTxnViewModel, onClose: () -> Unit) {
 private fun rememberReceiptBitmap(vm: EditTxnViewModel, a: app.khutru.data.db.AttachmentEntity): androidx.compose.ui.graphics.ImageBitmap? {
     val bmp by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, a.id) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            vm.receiptFile(a)?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }?.asImageBitmap()
+            vm.receiptFile(a)?.let(app.khutru.data.ReceiptCompressor::load)?.asImageBitmap()
         }
     }
     return bmp

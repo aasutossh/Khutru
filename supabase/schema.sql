@@ -545,3 +545,10 @@ create policy p_receipts_read on storage.objects for select using (
 drop policy if exists p_receipts_write on storage.objects;
 create policy p_receipts_write on storage.objects for insert with check (
   bucket_id = 'receipts' and public.can_write_account(((storage.foldername(name))[1])::uuid));
+-- Uploads use x-upsert, so a retried upload replaces the object; removing a receipt deletes it.
+drop policy if exists p_receipts_update on storage.objects;
+create policy p_receipts_update on storage.objects for update using (
+  bucket_id = 'receipts' and public.can_write_account(((storage.foldername(name))[1])::uuid));
+drop policy if exists p_receipts_delete on storage.objects;
+create policy p_receipts_delete on storage.objects for delete using (
+  bucket_id = 'receipts' and public.can_write_account(((storage.foldername(name))[1])::uuid));
