@@ -50,6 +50,19 @@ class SalaryRecordTest {
         assertTrue(accounts.get(ssf)!!.locked)
     }
 
+    @Test fun oneMonthCanDifferFromTheProfile() = runBlocking {
+        val bank = accounts.save(AccountEntity(id = "bank", ownerId = "", name = "Bank", createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")).id
+        val cit = salary.createFundAccount("CIT", "NPR")
+        val p = SalaryProfile(gross = 100_000_00, bankAccountId = bank, citAmount = 5_000_00, citAccountId = cit, tds = 2_000_00, autoTax = false)
+        // This month's payslip: overtime made it 1,10,000, CIT 6,000, tax 3,100.
+        val edits = SalaryEdits(gross = 110_000_00, lines = mapOf("CIT" to 6_000_00), tds = 3_100_00)
+        assertEquals(100_900_00L, salary.preview(p, LocalDate.of(2026, 11, 30), edits = edits).takeHome)
+        salary.record(p, LocalDate.of(2026, 11, 30), edits = edits)
+        assertEquals(100_900_00L, bal(bank))
+        assertEquals(6_000_00L, bal(cit))
+        try { salary.record(p, LocalDate.of(2026, 12, 30), edits = SalaryEdits(tds = 200_000_00)); fail() } catch (_: SalaryException) {}
+    }
+
     @Test fun autoTaxIsReSpreadAfterARaiseAndBonusIsTaxedWhenPaid() = runBlocking {
         val bank = accounts.save(AccountEntity(id = "bank", ownerId = "", name = "Bank", createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")).id
         var p = SalaryProfile(gross = 150_000_00, bankAccountId = bank)

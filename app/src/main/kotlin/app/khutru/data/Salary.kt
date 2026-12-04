@@ -91,6 +91,24 @@ data class TaxEstimate(
 
 class SalaryException(message: String) : Exception(message)
 
+/**
+ * One month's numbers changed to match the payslip: the gross, any contribution line (by its name, e.g. "CIT"), and
+ * the tax. Null or missing means "as worked out from the profile". The profile itself is not changed.
+ */
+data class SalaryEdits(val gross: Long? = null, val lines: Map<String, Long> = emptyMap(), val tds: Long? = null)
+
+/** What recording a month's salary posts. */
+data class SalaryPreview(
+    /** Income recorded: the gross, plus the employer's contributions when they come on top. */
+    val income: Long,
+    /** Contributions moved to the fund accounts. */
+    val transfers: List<app.khutru.core.loan.SalaryLine>,
+    val extra: Long,
+    val tds: Long,
+) {
+    val takeHome: Long get() = income + extra - transfers.sumOf { it.amount } - tds
+}
+
 class SalaryRepository(
     private val db: KhutruDatabase,
     private val settings: SettingsRepository,
@@ -237,10 +255,24 @@ class SalaryRepository(
      * Posts one month's salary: income of the total into the bank account, a transfer per fund contribution, and the
      * tax as an expense. The take-home that stays in the bank equals the payslip's net pay minus tax.
      */
-    suspend fun record(p: SalaryProfile, date: LocalDate, extra: Long = 0): Long {
-        val s = split(p)
-        val tds = taxFor(p, date, extra)
-        if (tds > s.netTakeHome + extra) throw SalaryException("Tax is larger than the take-home pay")
+    suspend fun preview(p: SalaryProfile, date: LocalDate, extra: Long = 0, edits: SalaryEdits = SalaryEdits()): SalaryPreview {
+        val q = edits.gross?.let { g -> if (g <= 0) throw SalaryException("Enter the gross salary") else p.copy(gross = g) } ?: p
+        val s = split(q)
+        val transfers = s.lines.filter { it.kind == SalaryLineKind.TRANSFER }.map { l ->
+            edits.lines[l.name]?.let { v -> if (v < 0) throw SalaryException("${l.name} can't be negative") else l.copy(amount = v) } ?: l
+        }
+        val onTop = EmployerShareMode.valueOf(q.employerMode) == EmployerShareMode.ON_TOP
+        val income = q.gross + if (onTop) transfers.filter { it.share == DeductionShare.EMPLOYER }.sumOf { it.amount } else 0L
+        val tds = edits.tds ?: taxFor(q, date, extra)
+        if (tds < 0) throw SalaryException("Tax can't be negative")
+        return SalaryPreview(income, transfers, extra, tds)
+    }
+
+    suspend fun record(p: SalaryProfile, date: LocalDate, extra: Long = 0, edits: SalaryEdits = SalaryEdits()): Long {
+        val pv = preview(p, date, extra, edits)
+        if (pv.income + extra < pv.transfers.sumOf { it.amount }) throw SalaryException("Contributions are larger than the salary")
+        if (pv.takeHome < 0) throw SalaryException("Tax is larger than the take-home pay")
+        val tds = pv.tds
         val bank = p.bankAccountId ?: throw SalaryException("Choose the account the salary comes into")
         val ms = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         val cats = db.categories().all()
@@ -248,9 +280,9 @@ class SalaryRepository(
         val taxCat = cats.firstOrNull { it.type == CategoryType.EXPENSE && it.name.equals("Taxes", true) }?.id
         val ref = refFor(date, p.payCalendar)
         db.withTransaction {
-            txns.save(TxnDraft(type = TxnType.INCOME, accountId = bank, amount = s.totalIncome, date = ms, title = "Salary",
-                lines = listOf(LineDraft(salaryCat, s.totalIncome)), source = TxnSource.RECURRING, sourceRef = ref))
-            s.lines.filter { it.kind == SalaryLineKind.TRANSFER && it.amount > 0 }.forEach { l ->
+            txns.save(TxnDraft(type = TxnType.INCOME, accountId = bank, amount = pv.income, date = ms, title = "Salary",
+                lines = listOf(LineDraft(salaryCat, pv.income)), source = TxnSource.RECURRING, sourceRef = ref))
+            pv.transfers.filter { it.amount > 0 }.forEach { l ->
                 txns.save(TxnDraft(type = TxnType.TRANSFER, accountId = bank, toAccountId = l.accountId, amount = l.amount, date = ms,
                     title = l.name, source = TxnSource.RECURRING, sourceRef = "$ref:${l.name}"))
             }

@@ -111,6 +111,9 @@ object Routes {
     const val SECURITY = "settings/security"
     const val FORECAST = "forecast"
     const val SALARY = "salary"
+    /** Salary screen; open = "record" or "bonus" opens that dialog straight away (from the entry editor's Income tab). */
+    const val SALARY_PATTERN = "salary?open={open}"
+    fun salary(open: String) = "salary?open=$open"
     const val SYNC = "settings/sync"
     const val PEOPLE = "settings/people"
     const val RULES = "rules"
@@ -225,7 +228,7 @@ fun KhutruNav(
                     navArgument("recurringId") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("occurrence") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
-            ) { EditTxnScreen(onDone = { nav.popBackStack() }) }
+            ) { EditTxnScreen(onDone = { nav.popBackStack() }, onSalary = { open -> nav.popBackStack(); nav.navigate(Routes.salary(open)) }) }
             composable(Routes.EDIT_ACCOUNT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                 EditAccountScreen(onDone = { nav.popBackStack() })
             }
@@ -291,7 +294,9 @@ fun KhutruNav(
             composable(Routes.SETTINGS) { app.khutru.ui.more.SettingsScreen(onBack = { nav.popBackStack() }, onNavigate = { nav.navigate(it) }) }
             composable(Routes.FEATURES) { app.khutru.ui.settings.FeaturesScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.FAMILY) { app.khutru.ui.settings.FamilyScreen(onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }) }
-            composable(Routes.SALARY) { SalaryScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.SALARY_PATTERN, arguments = listOf(navArgument("open") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
+                SalaryScreen(onBack = { nav.popBackStack() }, open = e.arguments?.getString("open"))
+            }
             composable(Routes.FORECAST) { ForecastScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.SECURITY) { SecurityScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.CATEGORIES) { CategoriesScreen(onBack = { nav.popBackStack() }) }

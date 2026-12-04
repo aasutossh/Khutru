@@ -45,6 +45,8 @@ import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Redeem
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
@@ -104,7 +106,7 @@ private const val INTEREST = "interest"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory = EditTxnViewModel.Factory)) {
+fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditTxnViewModel = viewModel(factory = EditTxnViewModel.Factory)) {
     val s by vm.ui.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val loans by vm.loans.collectAsStateWithLifecycle()
@@ -199,6 +201,17 @@ fun EditTxnScreen(onDone: () -> Unit, vm: EditTxnViewModel = viewModel(factory =
                             ) { Text(label, maxLines = 1, softWrap = false) }
                         }
                     }
+                }
+                // Salary and bonus are recorded by the Salary screen (SSF, CIT and tax split out); offer them here too.
+                if (s.isNew && loanMode == null && s.type == TxnType.INCOME && features[app.khutru.settings.Feature.SALARY]) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistChip(onClick = { onSalary("record") }, label = { Text("Salary") },
+                            leadingIcon = { Icon(Icons.Filled.Work, null, Modifier.size(18.dp)) })
+                        AssistChip(onClick = { onSalary("bonus") }, label = { Text("Bonus") },
+                            leadingIcon = { Icon(Icons.Filled.Redeem, null, Modifier.size(18.dp)) })
+                    }
+                    Text("Records it with SSF, CIT and tax taken out; you can change each number.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (loanMode != null) {
                     val modes = listOf(LoanMode.BORROW to "Borrow", LoanMode.LEND to "Lend", LoanMode.REPAY to "Pay / receive back")
