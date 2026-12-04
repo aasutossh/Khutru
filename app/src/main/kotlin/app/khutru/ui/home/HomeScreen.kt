@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -140,6 +142,8 @@ fun HomeScreen(
     val edit = { editing = true }
     val shown = layout.shown(features)
 
+    // The status bar gets the page colour behind it, so cards scrolling up do not run under the clock and icons.
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().padding(contentPadding), contentPadding = PaddingValues(bottom = 112.dp)) {
         item(key = "header") {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
@@ -193,6 +197,9 @@ fun HomeScreen(
                 }
             }
         }
+    }
+    Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
+        .background(MaterialTheme.colorScheme.background))
     }
     if (editing) EditHomeSheet(layout, onChange = vm::setLayout, onDone = { editing = false })
 }

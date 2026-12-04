@@ -1,6 +1,10 @@
 package app.khutru.ui.recurring
 
 import app.khutru.ui.components.cardRow
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.FilledTonalButton
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -145,13 +149,14 @@ fun RecurringListScreen(
     val status by vm.status.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val context = LocalContext.current
-    // Reminders need the notification permission on Android 13+.
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(rules.isNotEmpty()) {
-        if (rules.isNotEmpty() && Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
+    // Reminders need the notification permission on Android 13+. Asked only when the user taps "Turn on" (never on
+    // opening the page); if Android will not ask again, the button opens the app's notification settings.
+    fun allowed() = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    var remindersOn by remember { mutableStateOf(allowed()) }
+    var askedOnce by remember { mutableStateOf(false) }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> remindersOn = ok; askedOnce = true }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { remindersOn = allowed(); onPauseOrDispose { } }
     val (subs, others) = rules.partition { it.first.template.subscription }
     KPage(
         title = "Bills & subscriptions",
@@ -166,6 +171,22 @@ fun RecurringListScreen(
                 EmptyState(Icons.Filled.EventRepeat, "No bills yet",
                     "Rent, EMI, school fees, Netflix… Each shows on Home when due. Nothing is paid until you tap Pay.") {
                     Button(onClick = { onEdit(null) }) { Text("Add a bill") }
+                }
+            }
+        }
+        if (rules.isNotEmpty() && !remindersOn) item(key = "reminders") {
+            KCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Reminders are off", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    FilledTonalButton(onClick = {
+                        val activity = context as? android.app.Activity
+                        val canAsk = activity == null || !askedOnce || androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+                        if (canAsk) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    }) { Text("Turn on") }
                 }
             }
         }
