@@ -94,7 +94,10 @@ import app.khutru.ui.components.IconBadge
 import app.khutru.ui.components.CalculatorPad
 import app.khutru.core.money.CalcInput
 import app.khutru.ui.components.KDatePickerDialog
+import app.khutru.ui.components.KCard
 import app.khutru.ui.components.KIcons
+import app.khutru.ui.components.KMoreOptions
+import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.components.colorOf
@@ -152,40 +155,70 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
         s.type == TxnType.INCOME -> MoneyColors.income(); s.type == TxnType.EXPENSE -> MoneyColors.expense(); else -> MaterialTheme.colorScheme.primary
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                title = { Text(if (s.isNew) "New entry" else "Edit entry") },
-                actions = {
-                    if (!s.isNew) IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.History, "History") }
-                    if (!s.isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
-                    if (s.loanMode == null && s.type != TxnType.ADJUSTMENT && features[app.khutru.settings.Feature.QUICK]) IconButton(onClick = { namingQuick = true }) {
-                        Icon(Icons.Filled.BookmarkAdd, "Save as quick entry")
-                    }
-                    TextButton(onClick = vm::save) { Text("Save", fontWeight = FontWeight.Bold) }
-                },
-            )
+    // Keep the last keypad target while the keypad slides away, so it does not blank out mid-animation.
+    var lastTarget by remember { mutableStateOf(keypadFor ?: MAIN) }
+    keypadFor?.let { lastTarget = it }
+
+    KPage(
+        title = if (s.isNew) "New entry" else "Edit entry",
+        onBack = onDone,
+        actions = {
+            if (!s.isNew) IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.History, "History") }
+            if (!s.isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
+            if (s.loanMode == null && s.type != TxnType.ADJUSTMENT && features[app.khutru.settings.Feature.QUICK]) IconButton(onClick = { namingQuick = true }) {
+                Icon(Icons.Filled.BookmarkAdd, "Save as quick entry")
+            }
+            Button(onClick = vm::save, modifier = Modifier.padding(start = 4.dp, end = 8.dp)) { Text("Save", fontWeight = FontWeight.Bold) }
         },
-    ) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner).imePadding()) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).animateContentSize(tween(200)),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-
-                // Quick entries: one tap fills the form ("Tea Rs 50"); then Save.
-                if (vm.plainNew && loanMode == null && quick.isNotEmpty() && features[app.khutru.settings.Feature.QUICK]) {
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(quick.size) { i ->
-                            val q = quick[i]
-                            androidx.compose.material3.AssistChip(onClick = { vm.applyQuick(q); keypadFor = if (q.template.amount > 0) null else MAIN },
-                                label = { Text(q.name + if (q.template.amount > 0) " · " + d.money(q.template.amount, vm.currencyOf(q.template.accountId), compact = true) else "") },
-                                leadingIcon = { Icon(Icons.Filled.Bolt, null, Modifier.size(18.dp)) })
-                        }
+        // The calculator keypad sits at the bottom while an amount is being typed; the form scrolls above it.
+        bottomBar = {
+            AnimatedVisibility(
+                visible = keypadFor != null,
+                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
+                exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+            ) {
+                Surface(tonalElevation = 3.dp) {
+                    fun cur(t: String) = when (t) { MAIN -> s.expr; RECEIVED -> s.toExpr; INTEREST -> s.interestExpr; else -> s.lines.firstOrNull { it.id == t }?.expr }
+                    fun set(t: String, v: String) = when (t) {
+                        MAIN -> vm.setExpr(v); RECEIVED -> vm.setToExpr(v); INTEREST -> vm.setInterestExpr(v)
+                        else -> s.lines.firstOrNull { it.id == t }?.let { vm.updateLine(it.copy(expr = v)) }
                     }
+                    val decimals = (if (lastTarget == RECEIVED) toCcy else ccy).decimals
+                    CalculatorPad(
+                        modifier = Modifier.navigationBarsPadding(),
+                        onKey = { k -> cur(lastTarget)?.let { set(lastTarget, CalcInput.apply(it, k, decimals)) } },
+                        onDone = {
+                            // Done works the expression out, like "=", then closes the keypad.
+                            cur(lastTarget)?.let { e -> if (CalcInput.isExpression(e)) CalcInput.evaluate(e, decimals)?.let { set(lastTarget, it) } }
+                            keypadFor = null
+                        },
+                    )
                 }
-                quickSaved?.let { n -> Text("Saved \"$n\" as a quick entry: it shows here on new entries.", color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+    ) {
+        // Quick entries: one tap fills the form ("Tea Rs 50"); then Save.
+        if (vm.plainNew && loanMode == null && quick.isNotEmpty() && features[app.khutru.settings.Feature.QUICK]) item(key = "quick") {
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) {
+                items(quick.size) { i ->
+                    val q = quick[i]
+                    androidx.compose.material3.AssistChip(onClick = { vm.applyQuick(q); keypadFor = if (q.template.amount > 0) null else MAIN },
+                        label = { Text(q.name + if (q.template.amount > 0) " · " + d.money(q.template.amount, vm.currencyOf(q.template.accountId), compact = true) else "") },
+                        leadingIcon = { Icon(Icons.Filled.Bolt, null, Modifier.size(18.dp)) })
+                }
+            }
+        }
+        quickSaved?.let { n ->
+            item(key = "quick-saved") {
+                Text("Saved \"$n\" as a quick entry: it shows here on new entries.", Modifier.padding(horizontal = 20.dp),
+                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
 
+        // What kind of entry, and how much.
+        item(key = "amount") {
+            KCard {
                 if (s.type != TxnType.ADJUSTMENT) {
                     // "Loan" starts a loan or pays one; only for new entries (saved loan entries edit as transfers).
                     val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer") +
@@ -204,7 +237,7 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
                 }
                 // Salary and bonus are recorded by the Salary screen (SSF, CIT and tax split out); offer them here too.
                 if (s.isNew && loanMode == null && s.type == TxnType.INCOME && features[app.khutru.settings.Feature.SALARY]) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         AssistChip(onClick = { onSalary("record") }, label = { Text("Salary") },
                             leadingIcon = { Icon(Icons.Filled.Work, null, Modifier.size(18.dp)) })
                         AssistChip(onClick = { onSalary("bonus") }, label = { Text("Bonus") },
@@ -269,7 +302,12 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
                     Text("Principal reduces what is ${if (lentSide) "owed to you" else "owed"}; interest is recorded as ${if (lentSide) "income" else "an expense"}.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        }
 
+        // Where the money went: account, category, title, when.
+        item(key = "details") {
+            KCard {
                 Label(when {
                     loanMode != null -> if (lentSide) (if (loanMode == LoanMode.LEND) "Paid from" else "Received into") else (if (loanMode == LoanMode.BORROW) "Received into" else "Paid from")
                     s.type == TxnType.TRANSFER -> "From"
@@ -304,7 +342,7 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
                 if (loanMode != LoanMode.REPAY) OutlinedTextField(
                     value = s.title, onValueChange = vm::setTitle,
                     label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title (e.g. Momo, Groceries, Rent)" }) },
-                    singleLine = true, modifier = Modifier.fillMaxWidth().then(closesKeypad),
+                    singleLine = true, modifier = Modifier.fillMaxWidth().then(closesKeypad), shape = MaterialTheme.shapes.small,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
                 val suggestion = s.suggestedCategoryId?.let { catById[it] }
@@ -314,9 +352,10 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
                         label = { Text("Use ${suggestion.name}") })
                 }
 
-                Row(Modifier.fillMaxWidth().clickable { showDate = true; keypadFor = null }.padding(vertical = 8.dp),
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Change date") { showDate = true; keypadFor = null }
+                    .heightIn(min = 56.dp).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.CalendarMonth, null, tint = MaterialTheme.colorScheme.primary)
+                    IconBadge(Icons.Filled.CalendarMonth, MaterialTheme.colorScheme.primary, size = 36.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(d.date(s.date), style = MaterialTheme.typography.titleMedium)
@@ -326,101 +365,67 @@ fun EditTxnScreen(onDone: () -> Unit, onSalary: (String) -> Unit = {}, vm: EditT
                         leadingIcon = { Icon(Icons.Filled.Schedule, null, Modifier.size(18.dp)) },
                         modifier = Modifier.semantics { contentDescription = "Time, " + d.time(s.time) })
                 }
-
-                // Everything optional sits under "More details", which opens by itself when something there is set.
-                if (loanMode == null && s.type != TxnType.ADJUSTMENT) {
-                    val receiptCount = vm.receipts.collectAsStateWithLifecycle().value.size + vm.pendingReceipts.collectAsStateWithLifecycle().value.size
-                    val tagNames = vm.allTags.collectAsStateWithLifecycle().value.filter { it.id in s.tagIds }.map { "#" + it.name }
-                    val summary = listOfNotNull(
-                        s.spentBy?.takeIf { s.type == TxnType.EXPENSE }?.let { id -> people.firstOrNull { it.id == id }?.name },
-                        rules.firstOrNull { it.id == s.recurringId }?.name,
-                        s.chargeExpr.takeIf { s.chargeOn && s.chargeFromTotal == null }?.let { "charge Rs $it" },
-                        "note".takeIf { s.note.isNotBlank() },
-                    ) + tagNames + listOfNotNull(receiptCount.takeIf { it > 0 }?.let { "receipt" })
-                    // A tag added because it is switched on for new entries does not force the section open.
-                    val mustOpen = s.note.isNotBlank() || (s.tagIds.isNotEmpty() && !s.isNew) || receiptCount > 0 || (s.chargeOn && s.chargeFromTotal == null) ||
-                        s.recurringId != null
-                    var showMore by rememberSaveable { mutableStateOf(false) }
-                    val open = showMore || mustOpen
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !mustOpen) { showMore = !showMore; keypadFor = null }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("More details", style = MaterialTheme.typography.titleSmall)
-                            Text(if (summary.isEmpty()) "Who spent it, note, tags, receipt, bank charge, recurring" else summary.joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        }
-                        if (!mustOpen) Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Fewer details" else "More details")
-                    }
-                    AnimatedVisibility(visible = open) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (loanMode == null && s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]) {
-                            Label("Spent by")
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                people.forEach { p ->
-                                    FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
-                                }
-                                AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "+ Add person (e.g. Me, spouse)" else "+ Person") })
-                            }
-                        }
-
-                        if (loanMode == null && s.type != TxnType.ADJUSTMENT && (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)) {
-                            val rule = rules.firstOrNull { it.id == s.recurringId }
-                            AssistChip(
-                                onClick = { pickRecurring = true; keypadFor = null },
-                                leadingIcon = { Icon(Icons.Filled.EventRepeat, null) },
-                                label = {
-                                    Text(if (rule == null) "Recurring payment: none" else
-                                        "Pays ${rule.name}" + (s.occurrence?.let { " for " + LocalDisplay.current.shortDate(it) } ?: ""))
-                                },
-                            )
-                        }
-
-                            if (vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn))
-                                ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
-                        if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
-                            modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2)
-                        if (loanMode == null && (features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty())) TagsRow(s, vm, onFocus = { keypadFor = null })
-                        if (loanMode == null && features[app.khutru.settings.Feature.RECEIPTS]) ReceiptsRow(vm, onClose = { keypadFor = null })
-
-                        }
-                    }
-                }
-                if (loanMode == LoanMode.BORROW || loanMode == LoanMode.LEND) {
-                    Text("Interest, EMI and tenure can be added later: More → Loans → this loan → Edit.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Spacer(Modifier.height(8.dp))
             }
+        }
 
-            // Keep the last target while the keypad slides away, so it does not blank out mid-animation.
-            var lastTarget by remember { mutableStateOf(keypadFor ?: MAIN) }
-            keypadFor?.let { lastTarget = it }
-            AnimatedVisibility(
-                visible = keypadFor != null,
-                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
-                exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
-            ) {
-                Surface(tonalElevation = 3.dp) {
-                    fun cur(t: String) = when (t) { MAIN -> s.expr; RECEIVED -> s.toExpr; INTEREST -> s.interestExpr; else -> s.lines.firstOrNull { it.id == t }?.expr }
-                    fun set(t: String, v: String) = when (t) {
-                        MAIN -> vm.setExpr(v); RECEIVED -> vm.setToExpr(v); INTEREST -> vm.setInterestExpr(v)
-                        else -> s.lines.firstOrNull { it.id == t }?.let { vm.updateLine(it.copy(expr = v)) }
+        // Everything optional sits under "More details", which opens by itself when something there is set.
+        if (loanMode == null && s.type != TxnType.ADJUSTMENT) item(key = "more") {
+            val receiptCount = vm.receipts.collectAsStateWithLifecycle().value.size + vm.pendingReceipts.collectAsStateWithLifecycle().value.size
+            val tagNames = vm.allTags.collectAsStateWithLifecycle().value.filter { it.id in s.tagIds }.map { "#" + it.name }
+            val summary = listOfNotNull(
+                s.spentBy?.takeIf { s.type == TxnType.EXPENSE }?.let { id -> people.firstOrNull { it.id == id }?.name },
+                rules.firstOrNull { it.id == s.recurringId }?.name,
+                s.chargeExpr.takeIf { s.chargeOn && s.chargeFromTotal == null }?.let { "charge Rs $it" },
+                "note".takeIf { s.note.isNotBlank() },
+            ) + tagNames + listOfNotNull(receiptCount.takeIf { it > 0 }?.let { "receipt" })
+            // A tag added because it is switched on for new entries does not force the section open.
+            val mustOpen = s.note.isNotBlank() || (s.tagIds.isNotEmpty() && !s.isNew) || receiptCount > 0 || (s.chargeOn && s.chargeFromTotal == null) ||
+                s.recurringId != null
+            // Opens by itself once something inside is set (also when it loads a moment later, e.g. a receipt).
+            var autoOpened by rememberSaveable { mutableStateOf(false) }
+            if (mustOpen) autoOpened = true
+            androidx.compose.runtime.key(autoOpened) {
+                KMoreOptions(
+                    title = "More details",
+                    summary = if (summary.isEmpty()) "Who spent it, note, tags, receipt, bank charge, recurring" else summary.joinToString(" · "),
+                    initiallyOpen = autoOpened,
+                ) {
+                    if (s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]) {
+                        Label("Spent by")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            people.forEach { p ->
+                                FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
+                            }
+                            AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "+ Add person (e.g. Me, spouse)" else "+ Person") })
+                        }
                     }
-                    val decimals = (if (lastTarget == RECEIVED) toCcy else ccy).decimals
-                    CalculatorPad(
-                        modifier = Modifier.navigationBarsPadding(),
-                        onKey = { k -> cur(lastTarget)?.let { set(lastTarget, CalcInput.apply(it, k, decimals)) } },
-                        onDone = {
-                            // Done works the expression out, like "=", then closes the keypad.
-                            cur(lastTarget)?.let { e -> if (CalcInput.isExpression(e)) CalcInput.evaluate(e, decimals)?.let { set(lastTarget, it) } }
-                            keypadFor = null
-                        },
-                    )
+
+                    if ((rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)) {
+                        val rule = rules.firstOrNull { it.id == s.recurringId }
+                        AssistChip(
+                            onClick = { pickRecurring = true; keypadFor = null },
+                            leadingIcon = { Icon(Icons.Filled.EventRepeat, null) },
+                            label = {
+                                Text(if (rule == null) "Recurring payment: none" else
+                                    "Pays ${rule.name}" + (s.occurrence?.let { " for " + LocalDisplay.current.shortDate(it) } ?: ""))
+                            },
+                        )
+                    }
+
+                    if (vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn))
+                        ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
+                    OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") },
+                        modifier = Modifier.fillMaxWidth().then(closesKeypad), minLines = 2, shape = MaterialTheme.shapes.small)
+                    if (features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty()) TagsRow(s, vm, onFocus = { keypadFor = null })
+                    if (features[app.khutru.settings.Feature.RECEIPTS]) ReceiptsRow(vm, onClose = { keypadFor = null })
                 }
             }
         }
+        if (loanMode == LoanMode.BORROW || loanMode == LoanMode.LEND) item(key = "loan-hint") {
+            Text("Interest, EMI and tenure can be added later: More → Loans → this loan → Edit.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        s.error?.let { e -> item(key = "error") { Text(e, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error) } }
     }
 
     pickCategoryFor?.let { target ->
@@ -501,13 +506,15 @@ private fun TimeDialog(initial: java.time.LocalTime, onDismiss: () -> Unit, onPi
 @Composable
 private fun AmountDisplay(label: String, expr: String, preview: String?, color: androidx.compose.ui.graphics.Color, focused: Boolean, onClick: () -> Unit) {
     Surface(
-        onClick = onClick, shape = MaterialTheme.shapes.large,
-        color = if (focused) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
+        onClick = onClick, shape = MaterialTheme.shapes.medium,
+        // A soft tint of the entry's colour; a border while the keypad types into it.
+        color = color.copy(alpha = 0.06f),
+        border = if (focused) androidx.compose.foundation.BorderStroke(1.5.dp, color) else null,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Amount" },
     ) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.End) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(expr.ifEmpty { "0" }, style = MaterialTheme.typography.displaySmall, color = color,
+            Text(expr.ifEmpty { "0" }, style = MaterialTheme.typography.displayMedium, color = color,
                 fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 2)
             val isExpression = CalcInput.isExpression(expr)
             if (isExpression && preview != null) Text("= $preview", style = MaterialTheme.typography.titleMedium,
