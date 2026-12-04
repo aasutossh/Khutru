@@ -3,6 +3,7 @@ package app.khutru.ui.recurring
 import app.khutru.ui.components.cardRow
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilledTonalButton
 
@@ -221,20 +222,27 @@ private fun RuleRow(v: RecurringView, ccyCode: String, st: RuleStatus?, onEdit: 
                     onPay: (String, LocalDate) -> Unit, onOpenEntry: (String) -> Unit) {
     val d = LocalDisplay.current
     val ccy = d.currency(ccyCode)
-    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { onEdit(v.rule.id) }.padding(horizontal = 16.dp, vertical = 6.dp),
+    // Name and amount on one line; when it repeats and what is missing under it, with Pay at the end.
+    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { onEdit(v.rule.id) }.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(v.rule.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(describe(v.rule, d) + (v.next?.let { " · next " + d.shortDate(it) } ?: if (!v.rule.active) " · paused" else " · ended"),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if ((st?.missing ?: 0) > 0) Text("${st!!.missing} missing payment${if (st.missing == 1) "" else "s"}",
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(d.money(v.template.amount, ccy), style = MaterialTheme.typography.titleMedium)
-            st?.next?.takeIf { v.rule.active }?.let { n ->
-                TextButton(onClick = { n.entry?.let { onOpenEntry(it.id) } ?: onPay(v.rule.id, n.date) }) {
-                    Text(if (n.state == app.khutru.data.PaymentState.DUE) "Pay" else "Pay early")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(v.rule.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(d.money(v.template.amount, ccy), style = MaterialTheme.typography.titleMedium)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(describe(v.rule, d) + (v.next?.let { " · next " + d.shortDate(it) } ?: if (!v.rule.active) " · paused" else " · ended"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if ((st?.missing ?: 0) > 0) Text("${st!!.missing} missing payment${if (st.missing == 1) "" else "s"}",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                }
+                st?.next?.takeIf { v.rule.active }?.let { n ->
+                    TextButton(onClick = { n.entry?.let { onOpenEntry(it.id) } ?: onPay(v.rule.id, n.date) },
+                        contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.padding(start = 4.dp)) {
+                        Text(if (n.state == app.khutru.data.PaymentState.DUE) "Pay" else "Pay early")
+                    }
                 }
             }
         }
