@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
  */
 class WalletNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName !in WALLET_PACKAGES) return
+        if (sbn.packageName !in WALLET_PACKAGES || !trustedInstall(sbn.packageName)) return
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val extras = n.extras ?: return
@@ -26,8 +26,21 @@ class WalletNotificationListener : NotificationListenerService() {
         }
     }
 
+    /**
+     * A look-alike app could only reuse a wallet's package name if sideloaded while the real app is absent, so the
+     * posting app must come from the Play Store (or be preinstalled). Captured items are still only suggestions.
+     */
+    private fun trustedInstall(pkg: String): Boolean = runCatching {
+        val pm = packageManager
+        val info = pm.getApplicationInfo(pkg, 0)
+        if (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) return true
+        val installer = if (android.os.Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(pkg).installingPackageName
+            else @Suppress("DEPRECATION") pm.getInstallerPackageName(pkg)
+        installer == "com.android.vending"
+    }.getOrDefault(false)
+
     companion object {
-        /** Exact package names (Khalti and IME Pay are one wallet now). The parser re-checks against its patterns. */
-        val WALLET_PACKAGES = setOf("com.f1soft.esewa", "com.khalti", "com.f1soft.imepay", "com.imepay")
+        /** Verified package names only (eSewa, Khalti; IME Pay merged into Khalti). The parser re-checks against its patterns. */
+        val WALLET_PACKAGES = setOf("com.f1soft.esewa", "com.khalti")
     }
 }

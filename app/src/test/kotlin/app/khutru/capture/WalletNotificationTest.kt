@@ -32,16 +32,19 @@ class WalletNotificationTest {
         assertNotNull(capture.ingestNotification("com.khalti", "Khalti", "Rs. 500 has been loaded to your Khalti wallet.", t0))
     }
 
-    @Test fun imePayGoesToTheMergedKhaltiWallet() = runBlocking {
-        val p = capture.ingestNotification("com.f1soft.imepay", "IME Pay", "Rs. 2,000 has been loaded to your IME Pay wallet.", t0)!!.second
+    @Test fun imePaySmsGoesToTheMergedKhaltiWallet() = runBlocking {
+        val p = capture.ingest("IMEPAY", "Rs. 2,000 has been loaded to your IME Pay wallet.", t0)!!.second
         assertEquals("Khalti", p.institution)
         assertEquals(2_000_00L, p.amountMinor)
+        // Unverified package names are not read.
+        assertNull(capture.ingestNotification("com.f1soft.imepay", "IME Pay", "Rs. 2,000 has been loaded to your IME Pay wallet.", t0))
     }
 
     @Test fun samePaymentAsSmsAndNotificationIsListedOnce() = runBlocking {
         assertNotNull(capture.ingest("KHALTI", "Rs. 500 has been loaded to your Khalti wallet.", t0))
-        // The app's notification for the same load, two minutes later.
+        // The app's notification for the same load, two minutes later: kept as a duplicate, not listed for review.
         assertNull(capture.ingestNotification("com.khalti", "Khalti", "Rs. 500 has been loaded to your Khalti wallet. Thank you", t0 + 120_000))
+        assertEquals(1, db.inbox().since(0).count { it.status == "DUPLICATE" })
         // A second, separate load an hour later is kept.
         assertNotNull(capture.ingestNotification("com.khalti", "Khalti", "Rs. 500 has been loaded to your Khalti wallet. Thanks", t0 + 3_600_000))
         assertEquals(2, capture.waitingCount())

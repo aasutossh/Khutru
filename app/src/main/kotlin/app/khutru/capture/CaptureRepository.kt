@@ -44,31 +44,33 @@ class CaptureRepository(private val db: KhutruDatabase) {
         if (db.inbox().get(id) != null) return null
         if (db.txns().findBySourceRef(id) != null) return null
         val parsed = parser.parse(sender, body, receivedAt) ?: return null
-        if (sameAsRecent(parsed, receivedAt, TxnSource.SMS)) return null
+        val dup = sameAsRecent(parsed, receivedAt, TxnSource.SMS)
         db.inbox().upsert(
-            InboxItemEntity(id, TxnSource.SMS, sender, body, json.encodeToString(ParsedTxn.serializer(), parsed), receivedAt),
+            InboxItemEntity(id, TxnSource.SMS, sender, body, json.encodeToString(ParsedTxn.serializer(), parsed), receivedAt,
+                status = if (dup) "DUPLICATE" else "NEW"),
         )
-        return id to parsed
+        return if (dup) null else id to parsed
     }
 
     /**
      * Stores a wallet app notification (eSewa, Khalti) for review. Only allowlisted wallet packages are parsed. The
      * same payment often also arrives as an SMS: an item from the same wallet with the same amount and direction
-     * within 10 minutes is treated as that payment, so it is not listed twice.
+     * within 10 minutes is stored as DUPLICATE (searchable, can be put back), not listed for review twice.
      */
     suspend fun ingestNotification(packageName: String, title: String?, text: String, postedAt: Long): Pair<String, ParsedTxn>? {
         val parsed = parser.parseNotification(packageName, title, text, postedAt) ?: return null
         val id = "ntf:" + sha256("$packageName\u0000$title\u0000$text")
         if (db.inbox().get(id) != null || db.txns().findBySourceRef(id) != null) return null
-        if (sameAsRecent(parsed, postedAt, TxnSource.NOTIFICATION)) return null
+        val dup = sameAsRecent(parsed, postedAt, TxnSource.NOTIFICATION)
         db.inbox().upsert(InboxItemEntity(id, TxnSource.NOTIFICATION, packageName,
-            listOfNotNull(title?.takeIf { it.isNotBlank() }, text).joinToString("\n"), json.encodeToString(ParsedTxn.serializer(), parsed), postedAt))
-        return id to parsed
+            listOfNotNull(title?.takeIf { it.isNotBlank() }, text).joinToString("\n"), json.encodeToString(ParsedTxn.serializer(), parsed), postedAt,
+            status = if (dup) "DUPLICATE" else "NEW"))
+        return if (dup) null else id to parsed
     }
 
     /** Only across sources (SMS vs notification): two real Rs 500 payments from one source minutes apart both stay. */
     private suspend fun sameAsRecent(p: ParsedTxn, at: Long, source: TxnSource): Boolean = db.inbox().since(at - 10 * 60_000L).any { item ->
-        item.source != source && kotlin.math.abs(item.receivedAt - at) <= 10 * 60_000L && decode(item)?.let { q ->
+        item.source != source && item.status != "DISMISSED" && kotlin.math.abs(item.receivedAt - at) <= 10 * 60_000L && decode(item)?.let { q ->
             q.amountMinor == p.amountMinor && q.direction == p.direction && sameInstitution(q.institution, p.institution)
         } == true
     }
