@@ -65,11 +65,6 @@ class SyncViewModel(private val c: AppContainer) : ViewModel() {
     val busy = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)
     val codeSent = MutableStateFlow(false)
-    /** Step-by-step setup: on when this screen opens with no project connected yet; null until known. */
-    val guide = MutableStateFlow<Boolean?>(null)
-
-    init { viewModelScope.launch { guide.value = !c.sync.state.first().configured } }
-
     private fun run(block: suspend () -> String?) = viewModelScope.launch {
         busy.value = true; message.value = null
         message.value = try { block() } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
@@ -106,8 +101,6 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
     var key by remember(s.anonKey) { mutableStateOf(s.anonKey) }
     var email by remember(s.email) { mutableStateOf(s.email.orEmpty()) }
     var code by remember { mutableStateOf("") }
-    val guide by vm.guide.collectAsStateWithLifecycle()
-    if (guide == null) return
 
     KPage(
         title = "Sync", onBack = onBack,
@@ -128,7 +121,11 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         msg?.let { m -> KCard { Text(m, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) } }
         when {
+            // Two fields and Connect, right on the page: no step-by-step sheet for something this short.
             !s.configured -> {
+                Text("Sync copies your entries to a free Supabase project, and whoever runs that project can read them.",
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 KCard {
                     KNavRow("Paste an invite", "Copy the whole message first") {
                         vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
@@ -136,7 +133,6 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
                 }
                 KSectionLabel("Or your own project")
                 KCard { ProjectFields(url, { url = it }, key, { key = it }) }
-                KCard { KNavRow("Set up step by step") { vm.guide.value = true } }
             }
             !s.signedIn -> {
                 KCard {
@@ -160,73 +156,8 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
         }
         } }
     }
-    if (guide != true) return
-
-    // The setup, one question at a time in front of the page. The question follows the connection (connect, then sign
-    // in, then family); only the intro is kept here. The fields are the page's own, so closing keeps what was typed.
-    var intro by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
-    val step = when { !s.configured -> if (intro) 0 else 1; !s.signedIn -> 2; else -> 3 }
-    val fam: FamilyViewModel? = if (step == 3) viewModel(factory = FamilyViewModel.Factory) else null
-    val famUi = fam?.ui?.collectAsStateWithLifecycle()?.value
-    val famMsg = fam?.message?.collectAsStateWithLifecycle()?.value
-    val pending = fam?.pendingCode?.collectAsStateWithLifecycle()?.value
-    if (fam != null) androidx.compose.runtime.LaunchedEffect(Unit) { fam.refresh() }
-    val inFamily = famUi?.families.orEmpty()
-    KPromptSheet(
-        question = when (step) {
-            0 -> "About sync"
-            1 -> "Connect your project"
-            2 -> if (codeSent) "Enter the code" else "Sign in"
-            else -> "Share with family"
-        },
-        primaryLabel = when (step) {
-            0 -> "Connect your project"
-            1 -> "Connect"
-            2 -> if (codeSent) "Sign in" else "Email me a code"
-            else -> if (inFamily.isNotEmpty()) "Choose what to share" else "Just me for now"
-        },
-        onPrimary = {
-            when (step) {
-                0 -> intro = false
-                1 -> vm.connect(url, key)
-                2 -> if (codeSent) vm.verify(code) else vm.sendCode(email)
-                else -> { vm.guide.value = false; if (inFamily.isNotEmpty()) onFamily() }
-            }
-        },
-        onDismiss = { vm.guide.value = false },
-        primaryEnabled = when (step) {
-            1 -> !busy && url.isNotBlank() && key.isNotBlank()
-            2 -> !busy && if (codeSent) code.length >= 6 else email.contains('@')
-            else -> true
-        },
-    ) {
-        if (busy || famUi?.loading == true) LinearProgressIndicator(Modifier.fillMaxWidth())
-        (famMsg ?: msg)?.let { m -> Text(m, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) }
-        when (step) {
-            0 -> Text("Sync copies your entries to a free Supabase project, and whoever runs that project can read them.",
-                style = MaterialTheme.typography.bodyLarge)
-            1 -> {
-                KNavRow("Paste an invite", "Copy the whole message first") {
-                    vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
-                }
-                ProjectFields(url, { url = it }, key, { key = it })
-            }
-            2 -> {
-                Text(s.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SignInFields(email, { email = it }, codeSent, code, { code = it.filter(Char::isDigit).take(10) })
-                if (codeSent) TextButton(onClick = { if (!busy && email.contains('@')) vm.sendCode(email) }) { Text("Send the code again") }
-            }
-            else -> if (fam != null && famUi != null && !famUi.loading) {
-                if (inFamily.isNotEmpty()) Text("You're in " + inFamily.joinToString { it.name } +
-                    ". Nothing of yours is shared yet: next, pick which accounts they can see.", style = MaterialTheme.typography.bodyMedium)
-                else {
-                    JoinCard(pending, fam::join)
-                    CreateCard(fam::create)
-                }
-            }
-        }
-    }
 }
+
 
 /** The project's URL and anon key, with the warning never to use the service_role key. */
 @Composable

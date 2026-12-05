@@ -101,6 +101,8 @@ object Routes {
     fun loan(id: String) = "loan/$id"
     const val EDIT_BUDGET = "budget/edit?id={id}"
     fun editBudget(id: String?) = "budget/edit" + (id?.let { "?id=$it" } ?: "")
+    const val BUDGET = "budget/view/{id}"
+    fun budget(id: String) = "budget/view/$id"
     const val EDIT_RECURRING = "recurring/edit?id={id}"
     fun editRecurring(id: String?) = "recurring/edit" + (id?.let { "?id=$it" } ?: "")
     const val EDIT_ACCOUNT = "account/edit?id={id}"
@@ -192,12 +194,15 @@ fun KhutruNav(
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }) {
         NavHost(
             nav, startDestination = Routes.HOME,
+            // The entry editor fades in quickly instead of sliding: + should feel instant, with the questions on top.
             enterTransition = {
                 if (initialState.isTab() && targetState.isTab()) fadeIn(tween(180))
+                else if (targetState.destination.route == Routes.EDIT_TXN) fadeIn(tween(120))
                 else slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 6 } + fadeIn(tween(220))
             },
             exitTransition = {
                 if (initialState.isTab() && targetState.isTab()) fadeOut(tween(120))
+                else if (targetState.destination.route == Routes.EDIT_TXN) fadeOut(tween(120))
                 else slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 10 } + fadeOut(tween(200))
             },
             popEnterTransition = {
@@ -220,7 +225,7 @@ fun KhutruNav(
                     onOpenInbox = { nav.navigate(Routes.INBOX) },
                     onOpenBudgets = { nav.navigate(Routes.BUDGETS) },
                     onOpenSalary = { nav.navigate(Routes.SALARY) },
-                    onOpenBudget = { nav.navigate(Routes.editBudget(it)) },
+                    onOpenBudget = { nav.navigate(Routes.budget(it)) },
                     onOpenFocus = { k, id -> nav.navigate(Routes.focus(k, id)) },
                     onOpenReports = { nav.switchTab(Routes.REPORTS) },
                     onAddEntry = { nav.navigate(Routes.editTxn()) },
@@ -283,7 +288,13 @@ fun KhutruNav(
             composable(Routes.LOAN, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 LoanDetailScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editLoan(it)) }, onPay = { nav.navigate(Routes.editTxn(loanId = it)) })
             }
-            composable(Routes.BUDGETS) { BudgetsScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editBudget(it)) }) }
+            composable(Routes.BUDGETS) {
+                BudgetsScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editBudget(it)) }, onOpen = { nav.navigate(Routes.budget(it)) })
+            }
+            composable(Routes.BUDGET, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                app.khutru.ui.budgets.BudgetDetailScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editBudget(it)) },
+                    onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) })
+            }
             composable(Routes.EDIT_BUDGET, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                 EditBudgetScreen(onDone = { nav.popBackStack() })
             }

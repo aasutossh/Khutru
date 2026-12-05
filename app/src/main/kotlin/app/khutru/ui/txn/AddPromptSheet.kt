@@ -86,7 +86,6 @@ internal fun AddPromptSheet(
     val quick by vm.quickEntries.collectAsStateWithLifecycle()
     val features = app.khutru.settings.LocalFeatures.current
     val d = LocalDisplay.current
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     // Reads the latest state, so an answer given in the same tap (a category from the title) counts.
@@ -112,7 +111,8 @@ internal fun AddPromptSheet(
 
     // One prompt in front of the full form, which stays in view behind it. A tap outside (or Back) closes the prompt
     // and keeps every answer given so far: the form behind already holds them.
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, dragHandle = null) {
+    // Drawn in the page (not a window of its own), so the title field has the keyboard the moment the sheet shows.
+    app.khutru.ui.components.KOverlaySheet(onDismiss = onClose) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(step.prompt, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)

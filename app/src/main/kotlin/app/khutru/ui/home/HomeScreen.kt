@@ -146,11 +146,14 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().padding(contentPadding), contentPadding = PaddingValues(bottom = 112.dp)) {
         item(key = "header") {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
+            // With the greeting the icons line up with its top line; without it the date is the heading, centred on them.
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 4.dp),
+                verticalAlignment = if (layout.greeting) Alignment.Top else Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     val today = LocalDate.now()
                     Text(today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) + ", " + d.date(today),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = if (layout.greeting) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleLarge,
+                        color = if (layout.greeting) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                     if (layout.greeting) {
                         val payday by vm.payday.collectAsStateWithLifecycle()
                         // Worked out again when Home comes back into view, so it follows the time of day.

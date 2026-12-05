@@ -21,6 +21,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -56,9 +58,18 @@ fun KPromptSheet(
         focusManager.clearFocus()
         scope.launch { withFrameNanos { }; action() }
     }
+    // Each question starts with its first text field focused (keyboard up), as the new-entry title does. The group
+    // itself cannot take focus, so asking it for focus hands it to the first field inside; questions without a field
+    // (chips only) take nothing, because chips do not take focus on a touch screen.
+    val fields = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(question) {
+        withFrameNanos { }
+        runCatching { fields.requestFocus() }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().focusRequester(fields).focusGroup()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(question, Modifier.padding(start = 4.dp).semantics { heading() },

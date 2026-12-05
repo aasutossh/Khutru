@@ -113,11 +113,11 @@ fun BudgetCardView(card: BudgetCard, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BudgetProgressBody(card: BudgetCard) {
+internal fun BudgetProgressBody(card: BudgetCard, showName: Boolean = true) {
     val d = LocalDisplay.current
     val p = card.progress
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(card.budget.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Text(if (showName) card.budget.name else "Spent", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Text(d.money(p.spent) + " of " + d.money(p.amount, compact = true), style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -144,7 +144,8 @@ private fun BudgetProgressBody(card: BudgetCard) {
 }
 
 @Composable
-fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: BudgetsViewModel = viewModel(factory = BudgetsViewModel.Factory)) {
+fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, onOpen: (String) -> Unit = { onEdit(it) },
+                  vm: BudgetsViewModel = viewModel(factory = BudgetsViewModel.Factory)) {
     val cards by vm.cards.collectAsStateWithLifecycle()
     KPage(
         title = "Budgets",
@@ -162,7 +163,7 @@ fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: BudgetsView
                 }
             }
         }
-        items(cards, key = { it.budget.id }) { c -> KCard(onClick = { onEdit(c.budget.id) }) { BudgetProgressBody(c) } }
+        items(cards, key = { it.budget.id }) { c -> KCard(onClick = { onOpen(c.budget.id) }) { BudgetProgressBody(c) } }
     }
 }
 

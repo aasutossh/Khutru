@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -154,3 +157,35 @@ fun KSheetOption(
 @Composable
 private fun SheetTitle(title: String) = Text(title, Modifier.padding(start = 4.dp).semantics { heading() },
     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+
+/**
+ * A bottom sheet drawn in the page itself, not in a window of its own: a text field in it gets focus (and the
+ * keyboard) in the same frame it appears, and the sheet rides up with the keyboard instead of jumping after it. Use
+ * it where the sheet opens with typing (the new-entry questions). Put it last in a screen whose parent is a Box (a
+ * NavHost destination), so it covers the page. A tap on the dimmed page or Back calls [onDismiss].
+ */
+@Composable
+fun KOverlaySheet(onDismiss: () -> Unit, animateIn: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    // Not animated by default: it shows with the page (which fades in), so + gives page, questions and keyboard at once.
+    val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.MutableTransitionState(!animateIn) }.apply { targetState = true }
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    Box(Modifier.fillMaxSize()) {
+        androidx.compose.animation.AnimatedVisibility(shown, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150))) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
+                .clickable(interactionSource = null, indication = null, onClickLabel = "Close", onClick = onDismiss))
+        }
+        // imePadding outside the sheet: it moves up with the keyboard frame by frame; inside, the navigation bar
+        // padding is what is left once the keyboard has taken its share.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding()) {
+            androidx.compose.animation.AnimatedVisibility(shown,
+                enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 4 } +
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120))) {
+                androidx.compose.material3.Surface(Modifier.fillMaxWidth(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+                    Column(Modifier.navigationBarsPadding(), content = content)
+                }
+            }
+        }
+    }
+}
