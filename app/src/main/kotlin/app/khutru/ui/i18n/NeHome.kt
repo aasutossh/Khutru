@@ -23,6 +23,41 @@ internal val NeHome: Map<String, String> = mapOf(
     "Cards, in order" to "कार्डहरू, क्रमैसँग",
     "Drag to reorder {0}" to "{0} को क्रम बदल्न तान्नुहोस्",
     "Back to the standard layout" to "पहिलेकै मानक रूपमा फर्काउनुहोस्",
+    "Options for {0}" to "{0} का विकल्प",
+
+    // Card options (⋮ in Edit home)
+    "Everyday accounts" to "दैनिक खाताहरू",
+    "All everyday accounts" to "सबै दैनिक खाता",
+    "Not cards, loans, locked funds or money held for others" to "कार्ड, ऋण, बन्द कोष वा अरूको राखिएको पैसा बाहेक",
+    "Past days" to "पछिल्ला दिन",
+    "Past months" to "पछिल्ला महिना",
+    "Date range" to "मिति अवधि",
+    "Number of days" to "दिन संख्या",
+    "Type a number from 1" to "१ वा बढीको अंक लेख्नुहोस्",
+    "This year" to "यो वर्ष",
+    "How many" to "कति वटा",
+    "Hide transfers" to "स्थानान्तरण लुकाउनुहोस्",
+    "Money moved between your own accounts" to "आफ्नै खाताबीच सारिएको पैसा",
+    "All accounts" to "सबै खाता",
+    "Order" to "क्रम",
+    "Your order" to "तपाईंको क्रम",
+    "Balance, largest first" to "मौज्दात, ठूलो पहिले",
+    "No budgets yet." to "अहिलेसम्म कुनै बजेट छैन।",
+    "The first three" to "पहिलो तीन",
+    "Switch off to choose which budgets show" to "कुन बजेट देखाउने छान्न बन्द गर्नुहोस्",
+
+    // Balance over time
+    "Balance over time" to "समयसँगै मौज्दात",
+    "Your balance day by day, as a line" to "दिनदिनैको मौज्दात, रेखामा",
+    "Past {0} days" to "पछिल्लो {0} दिन",
+    "Past {0} months" to "पछिल्लो {0} महिना",
+    "No accounts to show. Choose them in Edit home." to "देखाउने खाता छैन। गृह मिलाउनुहोस् मा छान्नुहोस्।",
+    "Balance from {0} on {1} to {2} on {3}" to "मौज्दात {1} मा {0} देखि {3} मा {2} सम्म",
+
+    // Where it went, with money in
+    "Where it came from" to "पैसा कहाँबाट आयो",
+    "Nothing came in yet." to "अहिलेसम्म केही आम्दानी छैन।",
+    "Nothing spent yet." to "अहिलेसम्म केही खर्च छैन।",
 
     // Widgets: titles and descriptions (Edit home)
     "Needs attention" to "ध्यान दिनुपर्ने",
