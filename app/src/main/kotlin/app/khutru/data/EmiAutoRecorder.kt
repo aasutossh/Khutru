@@ -18,8 +18,12 @@ object EmiAutoRecorder {
     suspend fun tryRecord(c: AppContainer, inboxId: String, p: ParsedTxn): Pair<LoanView, Long>? {
         val auto = c.settings.autoEmiLoans.first()
         if (auto.isEmpty()) return null
+        // Only a message in a known bank's own format, from that bank's sender id, is trusted to post on its own. The
+        // generic fallback (any sender, including phone numbers anyone can text from) always waits for review.
+        if (p.patternId == null) return null
         val accs = c.accounts.accounts.first().filter { !it.archived }
         val account = CaptureRepository.matchAccount(p, accs) ?: return null
+        if (!CaptureRepository.sameInstitution(account.institution, p.institution)) return null
         val loans = c.loans.views.first()
         val m = EmiMatcher.match(p, account.id, account.currency, loans) ?: return null
         if (m.loanId !in auto) return null
