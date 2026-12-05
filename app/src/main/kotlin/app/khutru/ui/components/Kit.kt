@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -276,6 +277,19 @@ fun KMoreOptions(
 /** The page's main action, pinned to the bottom: one wide button (and an optional quiet second one). */
 @Composable
 fun KBottomAction(text: String, onClick: () -> Unit, enabled: Boolean = true, secondary: Pair<String, () -> Unit>? = null) {
+    // One action: the whole bottom edge is the button (Cashew style): full width, rounded top, running under the
+    // gesture bar, so the thumb finds it without aiming and no empty strip sits under it.
+    if (secondary == null) {
+        val bg = if (enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+        val fg = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        Surface(color = bg, contentColor = fg, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+            Box(Modifier.fillMaxWidth().clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+                .navigationBarsPadding().imePadding().heightIn(min = 64.dp), contentAlignment = Alignment.Center) {
+                Text(text, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        return
+    }
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
