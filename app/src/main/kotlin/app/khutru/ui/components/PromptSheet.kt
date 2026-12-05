@@ -23,11 +23,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusGroup
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+
+/**
+ * A short "moving on" cue when [key] (the question) changes: the new content slides in a little from the right and
+ * fades up (180 ms). Nothing on first show. Pair with animateContentSize so the sheet eases to the new height.
+ */
+@Composable
+fun Modifier.stepEnter(key: Any): Modifier {
+    val p = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    val first = androidx.compose.runtime.remember { booleanArrayOf(true) }
+    androidx.compose.runtime.LaunchedEffect(key) {
+        if (first[0]) { first[0] = false; return@LaunchedEffect }
+        p.snapTo(0f)
+        p.animateTo(1f, androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    return graphicsLayer { alpha = 0.3f + 0.7f * p.value; translationX = (1f - p.value) * 24.dp.toPx() }
+}
 
 /**
  * One question of a guided setup, in front of the full page it fills in (Cashew style): the [question] as a headline,
@@ -68,13 +86,15 @@ fun KPromptSheet(
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
         Column(
-            Modifier.fillMaxWidth().focusRequester(fields).focusGroup()
+            Modifier.fillMaxWidth().animateContentSize(androidx.compose.animation.core.tween(180)).stepEnter(question)
+                .focusRequester(fields).focusGroup()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(question, Modifier.padding(start = 4.dp).semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            content()
+            // A page opened from here would sit behind this sheet's window: no "+ Account" in pickers inside it.
+            androidx.compose.runtime.CompositionLocalProvider(app.khutru.ui.txn.LocalAddAccount provides null) { content() }
             Button(onClick = { later(onPrimary) }, enabled = primaryEnabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(primaryLabel, style = MaterialTheme.typography.titleMedium)
             }

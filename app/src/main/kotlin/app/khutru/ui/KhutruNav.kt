@@ -137,7 +137,8 @@ object Routes {
     const val TAG = "tag/{id}"
     fun tag(id: String) = "tag/$id"
     /** The entries behind a report figure; [from]/[to] epoch ms inclusive. [exact] = the category alone, without its subcategories. */
-    const val ENTRIES = "entries?title={title}&from={from}&to={to}&type={type}&cat={cat}&person={person}&account={account}&exact={exact}"
+    /** [f]: more filters already on (ActivityFilter.encode), e.g. carried from Reports. */
+    const val ENTRIES = "entries?title={title}&from={from}&to={to}&type={type}&cat={cat}&person={person}&account={account}&exact={exact}&f={f}"
     fun entries(title: String, from: Long? = null, to: Long? = null, type: String? = null, cat: String? = null, person: String? = null,
                 account: String? = null, exact: Boolean = false) =
         "entries?" + listOfNotNull("title=" + android.net.Uri.encode(title), from?.let { "from=$it" }, to?.let { "to=$it" },
@@ -192,6 +193,8 @@ fun KhutruNav(
         // Tapping anywhere that is not a field or button drops focus, which also hides the keyboard.
         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }) {
+        // Account pickers offer "+ Account": the Add account page, then back to where it was tapped.
+        androidx.compose.runtime.CompositionLocalProvider(app.khutru.ui.txn.LocalAddAccount provides { nav.navigate(Routes.editAccount()) }) {
         NavHost(
             nav, startDestination = Routes.HOME,
             // The entry editor fades in quickly instead of sliding: + should feel instant, with the questions on top.
@@ -237,7 +240,7 @@ fun KhutruNav(
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }
             composable(Routes.REPORTS) { ReportsScreen(contentPadding = tabPadding, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, onOpenTag = { nav.navigate(Routes.tag(it)) }, onOpenYear = { nav.navigate(Routes.YEAR) },
                 onOpenFocus = { k, id -> nav.navigate(Routes.focus(k, id)) }, onOpenEntries = { nav.navigate(it) }) }
-            composable(Routes.ENTRIES, arguments = listOf("title", "from", "to", "type", "cat", "person", "account", "exact").map { name ->
+            composable(Routes.ENTRIES, arguments = listOf("title", "from", "to", "type", "cat", "person", "account", "exact", "f").map { name ->
                 navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
             }) {
                 app.khutru.ui.reports.EntriesScreen(onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) })
@@ -338,6 +341,7 @@ fun KhutruNav(
             composable(Routes.SECURITY) { SecurityScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.CATEGORIES) { CategoriesScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.CASHEW) { CashewImportScreen(onBack = { nav.popBackStack() }) }
+        }
         }
         AnimatedVisibility(
             visible = onTab, modifier = Modifier.align(Alignment.BottomCenter),

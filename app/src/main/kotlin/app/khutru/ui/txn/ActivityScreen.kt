@@ -142,7 +142,29 @@ data class ActivityFilter(
     /** Chips shown for what is on: one per chosen item. */
     val count get() = types.size + categories.size + accounts.size + tags.size + extras.size + (if (min != null || max != null) 1 else 0)
 
+    /** For a route: "t=EXPENSE,INCOME;c=id,id;a=…;g=…;lo=100;hi=900;x=NOTE" (empty parts left out). */
+    fun encode(): String = listOfNotNull(
+        types.takeIf { it.isNotEmpty() }?.joinToString(",", "t=") { it.name },
+        categories.takeIf { it.isNotEmpty() }?.joinToString(",", "c="),
+        accounts.takeIf { it.isNotEmpty() }?.joinToString(",", "a="),
+        tags.takeIf { it.isNotEmpty() }?.joinToString(",", "g="),
+        min?.let { "lo=$it" }, max?.let { "hi=$it" },
+        extras.takeIf { it.isNotEmpty() }?.joinToString(",", "x=") { it.name },
+    ).joinToString(";")
+
     companion object {
+        fun decode(s: String?): ActivityFilter {
+            if (s.isNullOrBlank()) return ActivityFilter()
+            val parts = s.split(';').mapNotNull { p -> p.indexOf('=').takeIf { it > 0 }?.let { p.substring(0, it) to p.substring(it + 1) } }.toMap()
+            fun list(k: String) = parts[k]?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+            return ActivityFilter(
+                types = list("t").mapNotNullTo(HashSet()) { runCatching { TxnType.valueOf(it) }.getOrNull() },
+                categories = list("c").toSet(), accounts = list("a").toSet(), tags = list("g").toSet(),
+                min = parts["lo"]?.toLongOrNull(), max = parts["hi"]?.toLongOrNull(),
+                extras = list("x").mapNotNullTo(HashSet()) { runCatching { EntryExtra.valueOf(it) }.getOrNull() },
+            )
+        }
+
         /** The chosen categories and their subcategories; null when none chosen (or only [NOT_SET]). */
         fun categorySet(chosen: Set<String>, categories: List<CategoryEntity>): Set<String>? {
             val ids = chosen - NOT_SET

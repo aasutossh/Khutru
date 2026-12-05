@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Description
@@ -160,6 +161,7 @@ data class ReportsState(
     val people: List<app.khutru.data.db.PersonEntity> = emptyList(),
     /** Reports for one person: null = everyone, [app.khutru.ui.txn.NOT_SET] = expenses without a person. */
     val personFilter: String? = null,
+    val filter: app.khutru.ui.txn.ActivityFilter = app.khutru.ui.txn.ActivityFilter(),
 )
 
 class ReportsViewModel(private val c: AppContainer) : ViewModel() {
@@ -171,7 +173,16 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
     val personFilter = MutableStateFlow<String?>(null)
 
     private data class Inputs(val choice: RangeChoice, val custom: Pair<LocalDate, LocalDate>, val drill: Pair<String, String>?,
-        val people: List<app.khutru.data.db.PersonEntity>, val person: String?)
+        val people: List<app.khutru.data.db.PersonEntity>, val person: String?,
+        val filter: app.khutru.ui.txn.ActivityFilter = app.khutru.ui.txn.ActivityFilter(),
+        val tagged: Set<String> = emptySet(), val withReceipt: Set<String> = emptySet())
+
+    /** Filters on every report (Sort and filter, less the sort); spent by is [personFilter]. */
+    val filter = MutableStateFlow(app.khutru.ui.txn.ActivityFilter())
+    val choices: StateFlow<app.khutru.ui.txn.FilterChoices> = combine(c.categories.categories, c.accounts.accounts, c.people.people, c.tags.tags) { cs, a, p, t ->
+        app.khutru.ui.txn.FilterChoices(cs.associateBy { it.id }, a.filter { !it.archived }, p, t)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.khutru.ui.txn.FilterChoices(emptyMap(), emptyList(), emptyList(), emptyList()))
+    fun clearFilters() { filter.value = app.khutru.ui.txn.ActivityFilter(); personFilter.value = null }
 
     private fun rangeFor(ch: RangeChoice, custom: Pair<LocalDate, LocalDate>, p: PeriodCalculator, today: LocalDate): DateRange = when (ch) {
         RangeChoice.THIS_MONTH -> p.resolve(RangePreset.THIS_MONTH, today)
@@ -186,7 +197,10 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         RangeChoice.CUSTOM -> p.custom(custom.first, custom.second)
     }
 
-    private val inputs = combine(choice, custom, drill, c.people.people, personFilter) { a, b, d, p, f -> Inputs(a, b, d, p, f) }
+    private val inputs = combine(
+        combine(choice, custom, drill, c.people.people, personFilter) { a, b, d, p, f -> Inputs(a, b, d, p, f) },
+        filter, app.khutru.ui.txn.filterLookups(c, filter),
+    ) { inp, f, look -> inp.copy(filter = f, tagged = look.first, withReceipt = look.second) }
 
     /**
      * Reports read only the entries they can show: the range, the period before it, the same period last year and
@@ -228,10 +242,25 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         val accs = accsAll.map { a -> a.copy(openingBalance = win.before[a.id] ?: a.openingBalance) }
         app.khutru.perf("reports ${allTxns.size} entries, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         // One person's view: only their expenses (spent-by applies to expenses), so every section shows their spending.
-        val txns = when (val f = inp.person) {
+        val byPerson = when (val f = inp.person) {
             null -> allTxns
             app.khutru.ui.txn.NOT_SET -> allTxns.filter { it.txn.type == app.khutru.data.db.TxnType.EXPENSE && it.txn.spentBy == null }
             else -> allTxns.filter { it.txn.spentBy == f }
+        }
+        // The other filters: an entry stays when it matches, and with a category filter only its matching lines (and
+        // their sum) stay, so a split bill adds just its Groceries part to every report.
+        val af = inp.filter
+        val txns = if (af.count == 0) byPerson else {
+            val catSet = app.khutru.ui.txn.ActivityFilter.categorySet(af.categories, cats)
+            val known = cats.mapTo(HashSet()) { it.id }
+            byPerson.mapNotNull { t ->
+                val part = app.khutru.ui.txn.ActivityFilter.counted(t, af, catSet, known, inp.tagged, inp.withReceipt) ?: return@mapNotNull null
+                if (af.categories.isEmpty() || part == t.txn.amount) t
+                else t.copy(txn = t.txn.copy(amount = part), lines = t.lines.filter { l ->
+                    !l.deleted && ((catSet != null && l.categoryId in catSet) ||
+                        (app.khutru.ui.txn.NOT_SET in af.categories && (l.categoryId == null || l.categoryId !in known)))
+                })
+            }
         }
         val ledger = Ledger(accs.map(LedgerMapper::account), cats.map(LedgerMapper::category), txns.map { LedgerMapper.entry(it, zone) }, disp.homeCurrency)
         val periods = PeriodCalculator(disp.calendar)
@@ -282,7 +311,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             cashbook = r.cashbook(null, range),
             accountNames = accs.associate { it.id to it.name },
             currency = disp.homeCurrency,
-            people = inp.people, personFilter = inp.person,
+            people = inp.people, personFilter = inp.person, filter = af,
             byPerson = if (inp.person != null) emptyList() else app.khutru.data.SpentBy.totals(txns.map { it.txn }, accs, disp.homeCurrency, range.start, range.endInclusive, zone),
             personNames = inp.people.associate { it.id to it.name },
         ) }
@@ -358,7 +387,12 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
     var exporting by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val act = ReportActions(onOpenTxn, onOpenTag, onOpenYear, onOpenFocus, vm::drillInto, vm::drillUp, onOpenEntries)
+    val choices by vm.choices.collectAsStateWithLifecycle()
+    var filtering by remember { mutableStateOf(false) }
+    val filterCount = app.khutru.ui.txn.toolCount(s.filter, s.personFilter, app.khutru.ui.txn.EntrySort.NEWEST)
+    // A figure's entries open with the same filters on (shown there as chips).
+    val filterArg = s.filter.encode().takeIf { it.isNotEmpty() }?.let { "&f=" + android.net.Uri.encode(it) } ?: ""
+    val act = ReportActions(onOpenTxn, onOpenTag, onOpenYear, onOpenFocus, vm::drillInto, vm::drillUp) { onOpenEntries(it + filterArg) }
     val showPeople = s.people.isNotEmpty() && features[Feature.SPENT_BY]
     val tags = if (features[Feature.TAGS]) tagTotals.filter { it.spent > 0 || it.received > 0 } else emptyList()
     val showCharges = features[Feature.CHARGES] && (s.charges.isNotEmpty() || s.chargesYear.isNotEmpty())
@@ -368,18 +402,15 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
         actions = { IconButton(onClick = { exporting = true }, enabled = s.ready) { Icon(Icons.Filled.IosShare, "Export") } },
         contentPadding = contentPadding,
     ) {
-        // One compact row: which period and whose spending, each a drop-down; the dates on a small line under it.
+        // One compact row: the period drop-down and the Filter button (type, categories, accounts, tags, amount, spent
+        // by, more); the filters that are on as chips under it, then the dates.
         item(key = "filters") {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DropPill(choice.label, "Period", RangeChoice.entries.map { it.label }) { i -> vm.choice.value = RangeChoice.entries[i] }
-                    if (showPeople) {
-                        val people = listOf(null to "Everyone") + s.people.map { it.id to it.name } + listOf(app.khutru.ui.txn.NOT_SET to "Not set")
-                        val current = people.firstOrNull { it.first == s.personFilter }?.second ?: "Everyone"
-                        DropPill(if (s.personFilter == null) "Everyone" else "Spent by $current", "Whose spending", people.map { it.second }) { i ->
-                            vm.personFilter.value = people[i].first
-                        }
-                    }
+                    androidx.compose.material3.FilterChip(filterCount > 0, { filtering = true },
+                        label = { Text(if (filterCount > 0) "Filter · $filterCount" else "Filter") },
+                        leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.FilterList, null, Modifier.size(18.dp)) })
                 }
                 if (choice == RangeChoice.CUSTOM) Row {
                     TextButton(onClick = { pick = "from" }) { Text("From " + d.date(custom.first)) }
@@ -389,6 +420,10 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+        if (filterCount > 0) item(key = "filter-chips") {
+            app.khutru.ui.txn.ActiveFilterChips(s.filter, s.personFilter, app.khutru.ui.txn.EntrySort.NEWEST, choices, onOpen = { filtering = true },
+                onFilter = { vm.filter.value = it }, onPerson = { vm.personFilter.value = it }, onSort = {}, onClear = vm::clearFilters)
         }
         val range = s.range
         if (!s.ready || range == null) return@KPage
@@ -411,6 +446,9 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
     }
 
     if (exporting) ExportDialog(exportTables(s, d), onDismiss = { exporting = false })
+    if (filtering) app.khutru.ui.txn.EntryFilterSheet(s.filter, s.personFilter, app.khutru.ui.txn.EntrySort.NEWEST, choices,
+        onDismiss = { filtering = false }, onFilter = { vm.filter.value = it }, onPerson = { vm.personFilter.value = it }, onSort = {},
+        onClear = vm::clearFilters, showSort = false, showPerson = showPeople, title = "Filter reports")
     pick?.let { which ->
         KDatePickerDialog(if (which == "from") custom.first else custom.second, onDismiss = { pick = null }) { date ->
             vm.custom.value = if (which == "from") date to custom.second else custom.first to date
@@ -526,6 +564,8 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
         KCard {
             ChartCaption("Only expenses spent by " + (s.personNames[s.personFilter] ?: "nobody set") + ". Net worth shows for Everyone.")
         }
+    } else if (s.filter.count > 0) item(key = "filter-note") {
+        KCard { ChartCaption("Filtered. Net worth shows without filters.") }
     }
     if (showPeople && s.byPerson.isNotEmpty()) item(key = "people") {
         val total = s.byPerson.sumOf { it.amount }.coerceAtLeast(1)
@@ -553,7 +593,7 @@ private fun LazyListScope.peopleTab(s: ReportsState, act: ReportActions, showPeo
             })
         }
     }
-    if (s.personFilter == null) item(key = "worth") {
+    if (s.personFilter == null && s.filter.count == 0) item(key = "worth") {
         val d = LocalDisplay.current
         KCard {
             KCardTitle("Net worth")

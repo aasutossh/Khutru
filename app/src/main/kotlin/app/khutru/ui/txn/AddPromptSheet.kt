@@ -26,7 +26,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.animation.animateContentSize
+import app.khutru.ui.components.stepEnter
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -113,7 +114,8 @@ internal fun AddPromptSheet(
     // and keeps every answer given so far: the form behind already holds them.
     // Drawn in the page (not a window of its own), so the title field has the keyboard the moment the sheet shows.
     app.khutru.ui.components.KOverlaySheet(onDismiss = onClose) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().animateContentSize(androidx.compose.animation.core.tween(180)).stepEnter(step)
+            .padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(step.prompt, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = onChangeSteps) { Icon(Icons.Filled.Tune, "Change the questions") }

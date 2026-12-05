@@ -118,6 +118,7 @@ internal fun EntryFilterSheet(
     f: ActivityFilter, personFilter: String?, sort: EntrySort, choices: FilterChoices,
     onDismiss: () -> Unit, onFilter: (ActivityFilter) -> Unit, onPerson: (String?) -> Unit, onSort: (EntrySort) -> Unit, onClear: () -> Unit,
     showType: Boolean = true, showCategory: Boolean = true, showAccount: Boolean = true, showPerson: Boolean = true,
+    showSort: Boolean = true, title: String = "Sort and filter",
 ) {
     val features = LocalFeatures.current
     val d = LocalDisplay.current
@@ -128,7 +129,7 @@ internal fun EntryFilterSheet(
         if (f.types.isEmpty() || TxnType.EXPENSE in f.types) add(CategoryType.EXPENSE)
         if (f.types.isEmpty() || TxnType.INCOME in f.types) add(CategoryType.INCOME)
     }
-    KSheet("Sort and filter", onDismiss = onDismiss, primaryLabel = "Done", onPrimary = onDismiss,
+    KSheet(title, onDismiss = onDismiss, primaryLabel = "Done", onPrimary = onDismiss,
         secondaryLabel = if (on > 0) "Reset all" else null, onSecondary = onClear) {
         @Composable fun Section(icon: ImageVector, title: String) = Row(Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -138,8 +139,10 @@ internal fun EntryFilterSheet(
         }
         @Composable fun Chips(content: @Composable () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 
-        Section(Icons.Filled.SwapVert, "Sort")
-        Chips { EntrySort.entries.forEach { o -> FilterChip(sort == o, { onSort(o) }, label = { Text(o.label) }) } }
+        if (showSort) {
+            Section(Icons.Filled.SwapVert, "Sort")
+            Chips { EntrySort.entries.forEach { o -> FilterChip(sort == o, { onSort(o) }, label = { Text(o.label) }) } }
+        }
 
         if (showType) {
             Section(Icons.AutoMirrored.Filled.CompareArrows, "Type")

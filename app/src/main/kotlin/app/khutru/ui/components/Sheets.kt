@@ -82,7 +82,8 @@ fun KSheet(
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SheetTitle(title)
-                content()
+                // A page opened from here would sit behind this sheet's window: no "+ Account" in pickers inside it.
+                androidx.compose.runtime.CompositionLocalProvider(app.khutru.ui.txn.LocalAddAccount provides null) { content() }
             }
             if (primaryLabel != null) Button(onClick = { later(onPrimary) }, enabled = primaryEnabled,
                 modifier = Modifier.padding(top = 16.dp).fillMaxWidth().heightIn(min = 52.dp)) {

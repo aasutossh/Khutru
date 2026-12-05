@@ -640,10 +640,26 @@ internal fun AmountDisplay(label: String, expr: String, preview: String?, color:
     }
 }
 
+/** Opens the Add account page (set by the app's navigation); null where a page cannot be opened over a sheet. */
+val LocalAddAccount = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AccountChips(accounts: List<AccountEntity>, selected: String?, onPick: (String) -> Unit) {
-    if (accounts.isEmpty()) { Text("Add an account first", color = MaterialTheme.colorScheme.error); return }
+internal fun AccountChips(accounts: List<AccountEntity>, selected: String?, onAdd: (() -> Unit)? = LocalAddAccount.current,
+                          onPick: (String) -> Unit) {
+    // "+ Add account" opens the Add account page; on coming back the new account is picked here.
+    var waiting by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(accounts) {
+        val before = waiting ?: return@LaunchedEffect
+        accounts.firstOrNull { it.id !in before }?.let { onPick(it.id); waiting = null }
+    }
+    val add = onAdd?.let { go -> { waiting = accounts.map { it.id }; go() } }
+    if (accounts.isEmpty()) {
+        if (add != null) androidx.compose.material3.AssistChip(onClick = add, label = { Text("Add an account") },
+            leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
+        else Text("No account yet", color = MaterialTheme.colorScheme.error)
+        return
+    }
     // One scrolling row (your own accounts first, family members' last) instead of rows of chips; it opens scrolled to
     // the chosen account.
     val ordered = accounts.sortedBy { it.excludeFromReports }
@@ -656,6 +672,10 @@ internal fun AccountChips(accounts: List<AccountEntity>, selected: String?, onPi
                 selected = a.id == selected, onClick = { onPick(a.id) }, label = { Text(a.name, maxLines = 1) },
                 leadingIcon = { Icon(KIcons.forAccount(a.kind, a.subtype), null, Modifier.size(18.dp)) },
             )
+        }
+        if (add != null) item(key = "add") {
+            androidx.compose.material3.AssistChip(onClick = add, label = { Text("Account") },
+                leadingIcon = { Icon(Icons.Filled.Add, "Add", Modifier.size(18.dp)) })
         }
     }
 }

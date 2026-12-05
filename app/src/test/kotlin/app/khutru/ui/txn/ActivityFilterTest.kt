@@ -58,6 +58,15 @@ class ActivityFilterTest {
         assertEquals(100L, ActivityFilter.counted(plain, ActivityFilter(tags = setOf("trip")), null, known, tagged = setOf("t")))
     }
 
+    @Test fun encodesForARouteAndBack() {
+        val f = ActivityFilter(types = setOf(TxnType.EXPENSE, TxnType.INCOME), categories = setOf("food", NOT_SET), accounts = setOf("cash"),
+            tags = setOf("trip"), min = 100, max = 900, extras = setOf(EntryExtra.NOTE, EntryExtra.SPLIT))
+        assertEquals(f, ActivityFilter.decode(f.encode()))
+        assertEquals(ActivityFilter(), ActivityFilter.decode(""))
+        assertEquals(ActivityFilter(), ActivityFilter.decode(null))
+        assertEquals("", ActivityFilter().encode())
+    }
+
     @Test fun noCategoryMatchesEntriesWithoutOne() {
         val f = ActivityFilter(categories = setOf(NOT_SET))
         assertEquals(100L, ActivityFilter.counted(txn(TxnType.EXPENSE, 100, null to 100L), f, null, known))

@@ -123,7 +123,7 @@ fun RecordSalarySheet(
             MoneyField("Gross monthly salary ($code)", p.gross, ccy, hint = "Before tax and fund cuts, as on your payslip") { v ->
                 vm.update { it.copy(gross = v) } }
             Text("Comes into", style = MaterialTheme.typography.labelLarge)
-            AccountChips(banks, p.bankAccountId) { id -> vm.update { it.copy(bankAccountId = id) } }
+            AccountChips(banks, p.bankAccountId, onAdd = null) { id -> vm.update { it.copy(bankAccountId = id) } }
         }
         // The payslip: gross, the cuts, then the take-home as the result.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -194,7 +194,7 @@ fun RecordBonusSheet(
     ) {
         KField(title, { title = it }, "What")
         Text("Paid into", style = MaterialTheme.typography.labelLarge)
-        AccountChips(accounts, account) { account = it }
+        AccountChips(accounts, account, onAdd = null) { account = it }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PayslipLine("Bonus (before tax)", null, amountText, { amountText = it; taxText = null },
                 isError = amountText.isNotBlank() && MoneyParser.parse(amountText, ccy) == null)

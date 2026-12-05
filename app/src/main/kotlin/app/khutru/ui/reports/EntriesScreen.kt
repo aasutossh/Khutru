@@ -166,7 +166,7 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
 
     /** Search, sort and the extra filters picked on this list, on top of the report's [query]. */
     private val search = MutableStateFlow("")
-    private val extra = MutableStateFlow(app.khutru.ui.txn.ActivityFilter())
+    private val extra = MutableStateFlow(app.khutru.ui.txn.ActivityFilter.decode(handle.get<String>("f")))
     private val person = MutableStateFlow<String?>(null)
     private val sort = MutableStateFlow(app.khutru.ui.txn.EntrySort.NEWEST)
     private val tools = combine(search, extra, person, sort, app.khutru.ui.txn.filterLookups(c, extra)) { q, f, p, o, look -> listOf(q, f, p, o, look) }

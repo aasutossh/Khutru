@@ -492,7 +492,7 @@ private fun NewFundDialog(
 @Composable
 private fun FundPicker(label: String, selected: String?, funds: List<app.khutru.data.db.AccountEntity>, onPick: (String) -> Unit, onCreate: () -> Unit) {
     Text(label, style = MaterialTheme.typography.labelLarge)
-    if (funds.isNotEmpty()) AccountChips(funds, selected, onPick)
+    if (funds.isNotEmpty()) AccountChips(funds, selected, onPick = onPick)
     AssistChip(onClick = onCreate, label = { Text("+ New $label") })
     if (selected == null) Text("Choose or create the $label", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }
