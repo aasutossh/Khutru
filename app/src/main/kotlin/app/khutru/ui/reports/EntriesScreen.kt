@@ -141,6 +141,7 @@ data class EntriesState(
     val personFilter: String? = null,
     val sort: app.khutru.ui.txn.EntrySort = app.khutru.ui.txn.EntrySort.NEWEST,
     val accounts: List<AccountEntity> = emptyList(),
+    val tags: List<app.khutru.data.db.TagEntity> = emptyList(),
     val count: Int = 0,
     val total: Long = 0,
     val categories: Map<String, CategoryEntity> = emptyMap(),
@@ -168,25 +169,28 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private val extra = MutableStateFlow(app.khutru.ui.txn.ActivityFilter())
     private val person = MutableStateFlow<String?>(null)
     private val sort = MutableStateFlow(app.khutru.ui.txn.EntrySort.NEWEST)
-    private val tools = combine(search, extra, person, sort) { q, f, p, o -> listOf(q, f, p, o) }
+    private val tools = combine(search, extra, person, sort, app.khutru.ui.txn.filterLookups(c, extra)) { q, f, p, o, look -> listOf(q, f, p, o, look) }
 
     // The database reads only the date range (and account); the rest is filtered here.
     val state: StateFlow<EntriesState> = combine(
         combine(c.txns.observeRange(query.account, from, to), c.categories.categories, c.accounts.accounts) { t, cs, a -> Triple(t, cs, a) },
-        c.settings.display, c.people.people, tools,
-    ) { (txns, cats, accs), disp, people, tl ->
+        c.settings.display, c.people.people, tools, c.tags.tags,
+    ) { (txns, cats, accs), disp, people, tl, tags ->
         val q = (tl[0] as String).trim()
         val f = tl[1] as app.khutru.ui.txn.ActivityFilter
         val p = tl[2] as String?
         val order = tl[3] as app.khutru.ui.txn.EntrySort
+        @Suppress("UNCHECKED_CAST") val (tagged, withReceipt) = tl[4] as Pair<Set<String>, Set<String>>
         val catMap = cats.associateBy { it.id }
         val names = accs.associate { it.id to it.name }
         val personNames = people.associate { it.id to it.name }
-        val catSet = app.khutru.ui.txn.ActivityFilter.categorySet(f.category, cats)
+        val catSet = app.khutru.ui.txn.ActivityFilter.categorySet(f.categories, cats)
+        val noBounds = f.copy(min = null, max = null)
         val rows = EntriesFilter.apply(txns, query, cats, accs, disp.homeCurrency).mapNotNull { e ->
             // An extra category (only offered when the report has none) decides what counts; otherwise the report's part.
-            val n = app.khutru.ui.txn.ActivityFilter.counted(e.t, f, catSet, catMap.keys) ?: return@mapNotNull null
-            if (f.category != null) e.copy(counted = n) else e
+            val n = app.khutru.ui.txn.ActivityFilter.counted(e.t, noBounds, catSet, catMap.keys, tagged, withReceipt) ?: return@mapNotNull null
+            val row = if (f.categories.isNotEmpty()) e.copy(counted = n) else e
+            row.takeIf { (f.min == null || it.counted >= f.min) && (f.max == null || it.counted <= f.max) }
         }.filter { e ->
             val x = e.t.txn
             when (p) { null -> true; NOT_SET -> x.type == TxnType.EXPENSE && x.spentBy == null; else -> x.spentBy == p }
@@ -200,7 +204,7 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             query = tl[0] as String, filter = f, personFilter = p, sort = order, accounts = accs.filter { !it.archived },
             count = rows.size, total = rows.sumOf { it.counted },
             categories = catMap, accountNames = names,
-            accountCurrency = accs.associate { it.id to it.currency }, people = people,
+            accountCurrency = accs.associate { it.id to it.currency }, people = people, tags = tags,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EntriesState())
 
@@ -235,9 +239,9 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { vm.clearSelection() }
     androidx.activity.compose.BackHandler(enabled = !selecting && s.query.isNotBlank()) { vm.setSearch("") }
-    val sorted = s.sort != app.khutru.ui.txn.EntrySort.NEWEST
-    val toolCount = s.filter.count + (if (s.personFilter != null) 1 else 0) + (if (sorted) 1 else 0)
+    val toolCount = app.khutru.ui.txn.toolCount(s.filter, s.personFilter, s.sort)
     val personNames = s.people.associate { it.id to it.name }
+    val choices = remember(s.categories, s.accounts, s.people, s.tags) { app.khutru.ui.txn.FilterChoices(s.categories, s.accounts, s.people, s.tags) }
     val dates = if (vm.from > 0 && vm.to < Long.MAX_VALUE) d.date(vm.from) + " – " + d.date(vm.to) else "All dates"
     KPage(
         title = vm.title,
@@ -248,11 +252,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                 Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 4.dp))
                 TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" Spent by") }
                 IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Cancel selection") }
-            } else IconButton(onClick = { filtering = true }) {
-                androidx.compose.material3.BadgedBox(badge = { if (toolCount > 0) androidx.compose.material3.Badge { Text("$toolCount") } }) {
-                    Icon(Icons.Filled.FilterList, if (toolCount > 0) "Sort and filter, $toolCount on" else "Sort and filter")
-                }
-            }
+            } else app.khutru.ui.txn.FilterButton(toolCount) { filtering = true }
         },
     ) {
         if (!s.ready) return@KPage
@@ -262,19 +262,8 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
         }
         // What is on, each with ✕ to take it off; tapping one opens the sheet.
         if (toolCount > 0) item(key = "tools") {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                @Composable fun On(label: String, off: () -> Unit) = androidx.compose.material3.InputChip(selected = true, onClick = { filtering = true },
-                    label = { Text(label) }, trailingIcon = {
-                        Icon(Icons.Filled.Close, "Remove $label", Modifier.size(18.dp).clip(CircleShape).clickable(onClick = off))
-                    })
-                if (sorted) On(s.sort.label + " first") { vm.setSort(app.khutru.ui.txn.EntrySort.NEWEST) }
-                s.filter.type?.let { On(app.khutru.ui.txn.typeLabel(it)) { vm.setFilter(s.filter.copy(type = null)) } }
-                s.filter.category?.let { id -> On(if (id == NOT_SET) "No category" else s.categories[id]?.name ?: "Category") { vm.setFilter(s.filter.copy(category = null)) } }
-                s.filter.account?.let { id -> On(s.accountNames[id] ?: "Account") { vm.setFilter(s.filter.copy(account = null)) } }
-                s.personFilter?.let { p -> On(if (p == NOT_SET) "Spent by: not set" else personNames[p] ?: "Person") { vm.setPerson(null) } }
-                if (toolCount > 1) TextButton(onClick = vm::clearTools) { Text("Clear all") }
-            }
+            app.khutru.ui.txn.ActiveFilterChips(s.filter, s.personFilter, s.sort, choices, onOpen = { filtering = true },
+                onFilter = vm::setFilter, onPerson = vm::setPerson, onSort = vm::setSort, onClear = vm::clearTools)
         }
         bulkMessage?.let { msg ->
             item(key = "bulk") {
@@ -324,7 +313,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
         }
     }
     // Only what the report has not already narrowed to (a category report offers no category, and so on).
-    if (filtering) app.khutru.ui.txn.EntryFilterSheet(s.filter, s.personFilter, s.sort, s.categories, s.accounts, s.people,
+    if (filtering) app.khutru.ui.txn.EntryFilterSheet(s.filter, s.personFilter, s.sort, choices,
         onDismiss = { filtering = false }, onFilter = vm::setFilter, onPerson = vm::setPerson, onSort = vm::setSort, onClear = vm::clearTools,
         showType = vm.query.type == null, showCategory = vm.query.category == null, showAccount = vm.query.account == null,
         showPerson = vm.query.person == null)

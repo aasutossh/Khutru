@@ -136,6 +136,8 @@ interface TagDao {
     @Query("SELECT * FROM tag WHERE deleted = 0 ORDER BY name") fun observeAll(): Flow<List<TagEntity>>
     @Upsert suspend fun upsert(tag: TagEntity)
     @Query("SELECT tagId FROM txn_tag WHERE txnId = :txnId AND deleted = 0") suspend fun tagIdsFor(txnId: String): List<String>
+    /** Entries carrying any of [tagIds] (Activity's tag filter). */
+    @Query("SELECT DISTINCT txnId FROM txn_tag WHERE deleted = 0 AND tagId IN (:tagIds)") fun observeTxnIdsWith(tagIds: List<String>): Flow<List<String>>
     @Query("SELECT * FROM tag WHERE id = :id") suspend fun get(id: String): TagEntity?
     @Query("UPDATE txn_tag SET deleted = 1, dirty = 1, updatedAt = :now WHERE tagId = :tagId AND deleted = 0")
     suspend fun unlinkAll(tagId: String, now: Long)
@@ -196,18 +198,22 @@ interface TxnDao {
     fun observeRange(accountId: String?, from: Long, to: Long): Flow<List<TxnWithLines>>
 
     /**
-     * Activity's filtered list, newest [limit] first: entries between [from] and [to] with a line in [cats] (unless
-     * [anyCat]), on or into an account in [accs] (unless [anyAcc]), of [type] (null = any).
+     * Activity's filtered list, newest [limit] first: entries between [from] and [to] of a type in [types], on or into
+     * an account in [accs], with a line in [cats], a tag in [tags], and an amount within [min]..[max] (each skipped when
+     * its any- flag is set or the bound is null). The rest of Activity's filters run on the result.
      */
     @Transaction
     @Query(
         """SELECT * FROM txn t WHERE t.deleted = 0 AND t.status = 'POSTED' AND t.date BETWEEN :from AND :to
-           AND (:type IS NULL OR t.type = :type)
+           AND (:anyType OR t.type IN (:types))
            AND (:anyAcc OR t.accountId IN (:accs) OR t.toAccountId IN (:accs))
            AND (:anyCat OR EXISTS (SELECT 1 FROM txn_line l WHERE l.txnId = t.id AND l.deleted = 0 AND l.categoryId IN (:cats)))
+           AND (:anyTag OR EXISTS (SELECT 1 FROM txn_tag x WHERE x.txnId = t.id AND x.deleted = 0 AND x.tagId IN (:tags)))
+           AND (:min IS NULL OR t.amount >= :min) AND (:max IS NULL OR t.amount <= :max)
            ORDER BY t.date DESC, t.createdAt DESC LIMIT :limit"""
     )
-    fun observeFiltered(from: Long, to: Long, type: String?, anyAcc: Boolean, accs: List<String>, anyCat: Boolean, cats: List<String>,
+    fun observeFiltered(from: Long, to: Long, anyType: Boolean, types: List<String>, anyAcc: Boolean, accs: List<String>,
+                        anyCat: Boolean, cats: List<String>, anyTag: Boolean, tags: List<String>, min: Long?, max: Long?,
                         limit: Int): Flow<List<TxnWithLines>>
 
     @Transaction
@@ -421,6 +427,8 @@ interface AuditDao {
 @Dao
 interface AttachmentDao {
     @Query("SELECT * FROM attachment WHERE txnId = :txnId AND deleted = 0") fun observeFor(txnId: String): Flow<List<AttachmentEntity>>
+    /** Entries with a receipt photo (Activity's "Has a receipt" filter). */
+    @Query("SELECT DISTINCT txnId FROM attachment WHERE deleted = 0") fun observeTxnIds(): Flow<List<String>>
     @Query("SELECT * FROM attachment WHERE deleted = 0 AND remotePath IS NULL") suspend fun pendingUpload(): List<AttachmentEntity>
     /** Removed receipts (here or on another phone), to delete their files and Storage objects. */
     @Query("SELECT * FROM attachment WHERE deleted = 1") suspend fun removed(): List<AttachmentEntity>

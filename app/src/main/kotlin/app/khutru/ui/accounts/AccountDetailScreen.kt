@@ -90,6 +90,13 @@ data class AccountDetailState(
     val trend: List<app.khutru.core.report.FlowBucket> = emptyList(),
     /** True when older entries exist before the months shown. */
     val hasOlder: Boolean = false,
+    /** The rows after search, filters and sort; [rows] keeps them all for the balance. */
+    val shown: List<LedgerRow> = emptyList(),
+    val query: String = "",
+    val filter: app.khutru.ui.txn.ActivityFilter = app.khutru.ui.txn.ActivityFilter(),
+    val personFilter: String? = null,
+    val sort: app.khutru.ui.txn.EntrySort = app.khutru.ui.txn.EntrySort.NEWEST,
+    val choices: app.khutru.ui.txn.FilterChoices = app.khutru.ui.txn.FilterChoices(emptyMap(), emptyList(), emptyList(), emptyList()),
 )
 
 /** Credit card bill status from the statement/due days. Amounts are positive minor units owed. */
@@ -116,7 +123,21 @@ class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHand
             c.db.txns().countBefore(accountId, from)) { t, b, older -> Triple(t, b.firstOrNull { it.accountId == accountId }?.balance, older > 0) }
     }
 
-    val state: StateFlow<AccountDetailState> = combine(
+    /** Search, sort and filters on this account's entries. */
+    private val search = MutableStateFlow("")
+    private val filter = MutableStateFlow(app.khutru.ui.txn.ActivityFilter())
+    private val person = MutableStateFlow<String?>(null)
+    private val sort = MutableStateFlow(app.khutru.ui.txn.EntrySort.NEWEST)
+    fun setSearch(q: String) { search.value = q }
+    fun setFilter(f: app.khutru.ui.txn.ActivityFilter) { filter.value = f }
+    fun setPerson(p: String?) { person.value = p }
+    fun setSort(o: app.khutru.ui.txn.EntrySort) { sort.value = o }
+    fun clearTools() { filter.value = app.khutru.ui.txn.ActivityFilter(); person.value = null; sort.value = app.khutru.ui.txn.EntrySort.NEWEST }
+    private val tools = combine(search, filter, person, sort, app.khutru.ui.txn.filterLookups(c, filter)) { q, f, p, o, l -> Tools(q, f, p, o, l.first, l.second) }
+    private data class Tools(val q: String, val f: app.khutru.ui.txn.ActivityFilter, val person: String?, val sort: app.khutru.ui.txn.EntrySort,
+                             val tagged: Set<String>, val withReceipt: Set<String>)
+
+    private val base: kotlinx.coroutines.flow.Flow<AccountDetailState> = combine(
         c.accounts.accounts, window, c.categories.categories, c.settings.display,
     ) { accs, (txns, before, hasOlder), cats, disp -> app.khutru.perf("account ${txns.size} entries") {
         val acc = accs.firstOrNull { it.id == accountId }
@@ -132,7 +153,31 @@ class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHand
             accs.associate { it.id to it.currency }, null,
             app.khutru.data.CashFlowTrend.monthly(asc.map { it.txn }, setOf(accountId), app.khutru.core.calendar.PeriodCalculator(disp.calendar), LocalDate.now(zone), zone),
             hasOlder = hasOlder).let { st -> st.copy(card = acc?.let { cardInfo(it, asc, LocalDate.now(zone), start) }) }
-    } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountDetailState())
+    } }
+
+    // Filtering runs on the rows already built, so typing or tapping a filter does not redo the running balance.
+    val state: StateFlow<AccountDetailState> = combine(base, tools, c.people.people, c.tags.tags) { st, t, people, tags ->
+        val f = t.f
+        val known = st.categories.keys
+        val catSet = app.khutru.ui.txn.ActivityFilter.categorySet(f.categories, st.categories.values.toList())
+        val personNames = people.associate { it.id to it.name }
+        val q = t.q.trim()
+        val kept = st.rows.filter { r ->
+            val x = r.txn.txn
+            app.khutru.ui.txn.ActivityFilter.counted(r.txn, f, catSet, known, t.tagged, t.withReceipt) != null &&
+                when (t.person) { null -> true; app.khutru.ui.txn.NOT_SET -> x.type == TxnType.EXPENSE && x.spentBy == null; else -> x.spentBy == t.person } &&
+                (q.isEmpty() || (listOf(x.title, x.note ?: "", x.spentBy?.let { personNames[it] } ?: "", x.toAccountId?.let { st.accountNames[it] } ?: "") +
+                    r.txn.lines.mapNotNull { l -> l.categoryId?.let { st.categories[it]?.name } }).any { it.contains(q, ignoreCase = true) })
+        }
+        val shown = when (t.sort) {
+            app.khutru.ui.txn.EntrySort.NEWEST -> kept
+            app.khutru.ui.txn.EntrySort.OLDEST -> kept.asReversed()
+            app.khutru.ui.txn.EntrySort.LARGEST -> kept.sortedByDescending { it.txn.txn.amount }
+            app.khutru.ui.txn.EntrySort.SMALLEST -> kept.sortedBy { it.txn.txn.amount }
+        }
+        st.copy(shown = shown, query = t.q, filter = f, personFilter = t.person, sort = t.sort,
+            choices = app.khutru.ui.txn.FilterChoices(st.categories, emptyList(), people, tags))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountDetailState())
 
     fun correctBalance(target: Long, note: String?) = viewModelScope.launch {
         c.accounts.correctBalance(accountId, target, note, c.txns)
@@ -184,6 +229,7 @@ fun AccountDetailScreen(
     val ccy = d.currency(a.currency)
     var correcting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var filtering by remember { mutableStateOf(false) }
     val isCard = a.kind == AccountKind.CREDIT_CARD
 
     KPage(
@@ -242,14 +288,28 @@ fun AccountDetailScreen(
                 onOpenEntries(app.khutru.ui.reports.entriesRoute(a.name + " · " + d.month(b.period.start), b.period.range, account = a.id))
             }
         }
-        item(key = "entries-h") { KSectionLabel("Entries") }
-        if (s.rows.isEmpty()) item(key = "entries-empty") {
-            KCard {
-                Text("No entries yet", style = MaterialTheme.typography.titleMedium)
+        val tools = app.khutru.ui.txn.toolCount(s.filter, s.personFilter, s.sort)
+        item(key = "entries-h") {
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { KSectionLabel("Entries") }
+                if (s.rows.isNotEmpty()) app.khutru.ui.txn.FilterButton(tools) { filtering = true }
             }
         }
-        val last = s.rows.lastIndex
-        itemsIndexed(s.rows, key = { _, r -> r.txn.txn.id }) { i, r ->
+        if (s.rows.isNotEmpty()) item(key = "entries-search") {
+            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = "Search ${a.name}", autoFocus = false,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        if (tools > 0) item(key = "entries-tools") {
+            app.khutru.ui.txn.ActiveFilterChips(s.filter, s.personFilter, s.sort, s.choices, onOpen = { filtering = true },
+                onFilter = vm::setFilter, onPerson = vm::setPerson, onSort = vm::setSort, onClear = vm::clearTools)
+        }
+        if (s.shown.isEmpty()) item(key = "entries-empty") {
+            KCard {
+                Text(if (s.rows.isEmpty()) "No entries yet" else "No entry matches", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        val last = s.shown.lastIndex
+        itemsIndexed(s.shown, key = { _, r -> r.txn.txn.id }) { i, r ->
             // Rows sit in one long white card: rounded at the first and last row only.
             Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(
                 topStart = if (i == 0) 24.dp else 0.dp, topEnd = if (i == 0) 24.dp else 0.dp,
@@ -269,6 +329,9 @@ fun AccountDetailScreen(
         }
     }
 
+    // The account is fixed here, so no account filter.
+    if (filtering) app.khutru.ui.txn.EntryFilterSheet(s.filter, s.personFilter, s.sort, s.choices, onDismiss = { filtering = false },
+        onFilter = vm::setFilter, onPerson = vm::setPerson, onSort = vm::setSort, onClear = vm::clearTools, showAccount = false)
     if (correcting) CorrectBalanceDialog(
         currentLabel = d.money(s.balance, ccy),
         currencyCode = ccy.code,

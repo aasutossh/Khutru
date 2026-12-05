@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -108,6 +109,7 @@ data class ActivityState(
     /** All time hit [ALL_TIME_LIMIT]: only the newest are listed. */
     val limited: Boolean = false,
     val accounts: List<app.khutru.data.db.AccountEntity> = emptyList(),
+    val tags: List<app.khutru.data.db.TagEntity> = emptyList(),
 )
 
 const val NOT_SET = "-"
@@ -117,31 +119,68 @@ const val SEARCH_LIMIT = 500
 /** "All time" lists at most this many entries, newest first. */
 const val ALL_TIME_LIMIT = 1000
 
+/** Yes/no conditions an entry can be filtered on. */
+enum class EntryExtra(val label: String) {
+    NOTE("Has a note"), RECEIPT("Has a receipt photo"), SMS("Added from SMS or wallet alert"), BILL("Bill or subscription payment"),
+    SPLIT("Split across categories"),
+}
+
 /**
- * Activity's filters besides spent by. [category] includes its subcategories ([NOT_SET] = no category); [account]
- * matches money out of or into it.
+ * Activity's filters besides spent by. Each set is "any of these" (empty = no filter). A category includes its
+ * subcategories ([NOT_SET] = no category); an account matches money out of or into it; [min]/[max] are minor units
+ * of the part that counts.
  */
-data class ActivityFilter(val type: TxnType? = null, val category: String? = null, val account: String? = null) {
-    val count get() = listOfNotNull(type, category, account).size
+data class ActivityFilter(
+    val types: Set<TxnType> = emptySet(),
+    val categories: Set<String> = emptySet(),
+    val accounts: Set<String> = emptySet(),
+    val tags: Set<String> = emptySet(),
+    val min: Long? = null,
+    val max: Long? = null,
+    val extras: Set<EntryExtra> = emptySet(),
+) {
+    /** Chips shown for what is on: one per chosen item. */
+    val count get() = types.size + categories.size + accounts.size + tags.size + extras.size + (if (min != null || max != null) 1 else 0)
 
     companion object {
-        /** [category] and its subcategories; null when no category filter (or [NOT_SET]). */
-        fun categorySet(category: String?, categories: List<CategoryEntity>): Set<String>? =
-            category?.takeIf { it != NOT_SET }?.let { id -> setOf(id) + categories.filter { it.parentId == id }.map { it.id } }
+        /** The chosen categories and their subcategories; null when none chosen (or only [NOT_SET]). */
+        fun categorySet(chosen: Set<String>, categories: List<CategoryEntity>): Set<String>? {
+            val ids = chosen - NOT_SET
+            if (ids.isEmpty()) return null
+            return ids + categories.filter { it.parentId in ids }.map { it.id }
+        }
 
         /**
-         * Whether [t] passes [f], and the part of it that counts toward In/Out: the lines in the category for a
-         * category filter (a split bill counts only its Groceries part), else the whole amount. Null = filtered out.
+         * Whether [t] passes [f], and the part of it that counts toward In/Out: the lines in the chosen categories (a
+         * split bill counts only its Groceries part), else the whole amount. Null = filtered out. [tagged] and
+         * [withReceipt] are the entries with a chosen tag / a receipt (needed only when those filters are on).
          */
-        fun counted(t: TxnWithLines, f: ActivityFilter, cats: Set<String>?, known: Set<String>): Long? {
-            if (f.type != null && t.txn.type != f.type) return null
-            if (f.account != null && t.txn.accountId != f.account && t.txn.toAccountId != f.account) return null
-            if (f.category == null) return t.txn.amount
+        fun counted(t: TxnWithLines, f: ActivityFilter, cats: Set<String>?, known: Set<String>,
+                    tagged: Set<String> = emptySet(), withReceipt: Set<String> = emptySet()): Long? {
+            val x = t.txn
+            if (f.types.isNotEmpty() && x.type !in f.types) return null
+            if (f.accounts.isNotEmpty() && x.accountId !in f.accounts && x.toAccountId !in f.accounts) return null
+            if (f.tags.isNotEmpty() && x.id !in tagged) return null
             val lines = t.lines.filter { !it.deleted }
-            val hit = if (cats == null) lines.filter { it.categoryId == null || it.categoryId !in known }
-                else lines.filter { it.categoryId in cats }
-            if (cats == null && lines.isEmpty()) return t.txn.amount
-            return if (hit.isEmpty()) null else hit.sumOf { it.amount }
+            for (e in f.extras) when (e) {
+                EntryExtra.NOTE -> if (x.note.isNullOrBlank()) return null
+                EntryExtra.RECEIPT -> if (x.id !in withReceipt) return null
+                EntryExtra.SMS -> if (x.source != app.khutru.data.db.TxnSource.SMS && x.source != app.khutru.data.db.TxnSource.NOTIFICATION) return null
+                EntryExtra.BILL -> if (x.recurringId == null) return null
+                EntryExtra.SPLIT -> if (lines.size < 2) return null
+            }
+            val amount = if (f.categories.isEmpty()) x.amount else {
+                val none = NOT_SET in f.categories
+                if (lines.isEmpty()) { if (none) x.amount else return null }
+                else {
+                    val hit = lines.filter { l -> (cats != null && l.categoryId in cats) || (none && (l.categoryId == null || l.categoryId !in known)) }
+                    if (hit.isEmpty()) return null
+                    hit.sumOf { it.amount }
+                }
+            }
+            if (f.min != null && amount < f.min) return null
+            if (f.max != null && amount > f.max) return null
+            return amount
         }
     }
 }
@@ -159,7 +198,11 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
     private val sort = MutableStateFlow(EntrySort.NEWEST)
     /** Entries picked with a long press, for bulk actions. */
     val selected = MutableStateFlow<Set<String>>(emptySet())
-    private val filters = combine(query, personFilter, c.people.people) { q, p, people -> Triple(q, p, people) }
+    private val filters = combine(query, personFilter, c.people.people, filterLookups(c, filter), c.tags.tags) { q, p, people, look, tags ->
+        Filters(q, p, people, look.first, look.second, tags)
+    }
+    private data class Filters(val q: String, val person: String?, val people: List<app.khutru.data.db.PersonEntity>,
+                               val tagged: Set<String>, val withReceipt: Set<String>, val tags: List<app.khutru.data.db.TagEntity>)
 
     private data class Load(val q: String?, val from: Long, val to: Long, val limit: Int, val f: ActivityFilter, val cats: Set<String>?)
 
@@ -181,12 +224,19 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
     private val txns = combine(dates, query.debounce { if (it.isBlank()) 0L else 250L }, filter, c.categories.categories) { (from, to, limit), q, f, cats ->
-        Load(q.trim().ifBlank { null }, from, to, limit, f, ActivityFilter.categorySet(f.category, cats))
+        Load(q.trim().ifBlank { null }, from, to, limit, f, ActivityFilter.categorySet(f.categories, cats))
     }.distinctUntilChanged()
         .flatMapLatest { l ->
             if (l.q != null) c.db.txns().observeSearch("%" + l.q.replace("\\", "").replace("%", "").replace("_", "") + "%", SEARCH_LIMIT)
-            else c.db.txns().observeFiltered(l.from, l.to, l.f.type?.name, l.f.account == null, listOfNotNull(l.f.account),
-                l.cats == null, l.cats?.toList() ?: emptyList(), l.limit)
+            else {
+                val f = l.f
+                // "No category" needs entries without a matching line, so the database leaves categories to us then.
+                val dbCats = l.cats?.takeIf { NOT_SET !in f.categories }
+                c.db.txns().observeFiltered(l.from, l.to, f.types.isEmpty(), f.types.map { it.name }, f.accounts.isEmpty(), f.accounts.toList(),
+                    dbCats == null, dbCats?.toList() ?: emptyList(), f.tags.isEmpty(), f.tags.toList(),
+                    // The amount bounds apply to the category's part; the whole entry is at least that, so only min is safe here then.
+                    f.min, if (f.categories.isEmpty()) f.max else null, l.limit)
+            }
         }
 
     private val period = combine(anchor, range, allTime, filter, sort) { a, r, all, f, o -> listOf(a, r, all, f, o) }
@@ -196,15 +246,15 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
         val all = per[2] as Boolean
         val af = per[3] as ActivityFilter
         val order = per[4] as EntrySort
-        val (q, pf, people) = f
+        val q = f.q; val pf = f.person; val people = f.people
         val catMap = cats.associateBy { it.id }
         val names = accs.associate { it.id to it.name }
         val personNames = people.associate { it.id to it.name }
-        val catSet = ActivityFilter.categorySet(af.category, cats)
+        val catSet = ActivityFilter.categorySet(af.categories, cats)
         val known = catMap.keys
         // Each entry with the amount that counts toward In/Out (its category part, for a category filter).
         val amounts = HashMap<String, Long>()
-        val byFilter = list.filter { t -> ActivityFilter.counted(t, af, catSet, known)?.also { amounts[t.txn.id] = it } != null }
+        val byFilter = list.filter { t -> ActivityFilter.counted(t, af, catSet, known, f.tagged, f.withReceipt)?.also { amounts[t.txn.id] = it } != null }
         val byPerson = when (pf) {
             null -> byFilter
             NOT_SET -> byFilter.filter { it.txn.type == TxnType.EXPENSE && it.txn.spentBy == null }
@@ -224,7 +274,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
             expense = filtered.filter { it.txn.type == TxnType.EXPENSE && it.txn.accountId !in others }.sumOf { amounts[it.txn.id] ?: it.txn.amount },
             categories = catMap, accountNames = names, accountCurrency = accs.associate { it.id to it.currency },
             people = people, personFilter = pf, filter = af, allTime = all,
-            limited = all && q.isBlank() && list.size >= ALL_TIME_LIMIT, accounts = accs.filter { !it.archived },
+            limited = all && q.isBlank() && list.size >= ALL_TIME_LIMIT, accounts = accs.filter { !it.archived }, tags = f.tags,
         )
     } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityState())
 
@@ -283,7 +333,8 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
     var pickRange by remember { mutableStateOf(false) }
     var pickPeriod by remember { mutableStateOf(false) }
     var filtering by remember { mutableStateOf(false) }
-    val filterCount = s.filter.count + (if (s.personFilter != null) 1 else 0) + (if (s.sort != EntrySort.NEWEST) 1 else 0)
+    val filterCount = toolCount(s.filter, s.personFilter, s.sort)
+    val choices = remember(s.categories, s.accounts, s.people, s.tags) { FilterChoices(s.categories, s.accounts, s.people, s.tags) }
     val selecting = selected.isNotEmpty()
     // Typing in the search box searches every entry; the month switcher steps aside meanwhile.
     val searching = s.query.isNotBlank()
@@ -299,11 +350,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                 TextButton(onClick = vm::selectAllShown) { Text("All") }
                 TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" Spent by") }
                 IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Cancel selection") }
-            } else IconButton(onClick = { filtering = true }) {
-                androidx.compose.material3.BadgedBox(badge = { if (filterCount > 0) androidx.compose.material3.Badge { Text("$filterCount") } }) {
-                    Icon(Icons.Filled.FilterList, if (filterCount > 0) "Sort and filter, $filterCount on" else "Sort and filter")
-                }
-            }
+            } else FilterButton(filterCount) { filtering = true }
         },
     ) {
         item(key = "search") {
@@ -343,19 +390,8 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
         }
         // The filters that are on, each with ✕ to take it off; tapping one opens the filter sheet.
         if (filterCount > 0) item(key = "filters") {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                @Composable fun On(label: String, off: () -> Unit) = androidx.compose.material3.InputChip(selected = true, onClick = { filtering = true },
-                    label = { Text(label) }, trailingIcon = {
-                        Icon(Icons.Filled.Close, "Remove $label", Modifier.size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClick = off))
-                    })
-                if (s.sort != EntrySort.NEWEST) On(s.sort.label + " first") { vm.setSort(EntrySort.NEWEST) }
-                s.filter.type?.let { On(typeLabel(it)) { vm.setFilter(s.filter.copy(type = null)) } }
-                s.filter.category?.let { id -> On(if (id == NOT_SET) "No category" else s.categories[id]?.name ?: "Category") { vm.setFilter(s.filter.copy(category = null)) } }
-                s.filter.account?.let { id -> On(s.accountNames[id] ?: "Account") { vm.setFilter(s.filter.copy(account = null)) } }
-                s.personFilter?.let { p -> On(if (p == NOT_SET) "Spent by: not set" else personNames[p] ?: "Person") { vm.setPersonFilter(null) } }
-                if (filterCount > 1) TextButton(onClick = vm::clearFilters) { Text("Clear all") }
-            }
+            ActiveFilterChips(s.filter, s.personFilter, s.sort, choices, onOpen = { filtering = true },
+                onFilter = vm::setFilter, onPerson = vm::setPersonFilter, onSort = vm::setSort, onClear = vm::clearFilters)
         }
         bulkMessage?.let { msg ->
             item(key = "bulk") {
@@ -423,7 +459,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
             app.khutru.ui.components.KSheetOption("Pick dates…", s.range != null, { pickPeriod = false; pickRange = true }, Icons.Filled.DateRange)
         }
     }
-    if (filtering) EntryFilterSheet(s.filter, s.personFilter, s.sort, s.categories, s.accounts, s.people, onDismiss = { filtering = false },
+    if (filtering) EntryFilterSheet(s.filter, s.personFilter, s.sort, choices, onDismiss = { filtering = false },
         onFilter = vm::setFilter, onPerson = vm::setPersonFilter, onSort = vm::setSort, onClear = vm::clearFilters)
     if (pickPerson) app.khutru.ui.components.KSheet("Spent by", onDismiss = { pickPerson = false },
         secondaryLabel = "Nobody (clear)", onSecondary = { vm.assignSelected(null); pickPerson = false }) {
@@ -441,6 +477,32 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
 
 internal fun typeLabel(t: TxnType) = when (t) {
     TxnType.EXPENSE -> "Expenses"; TxnType.INCOME -> "Income"; TxnType.TRANSFER -> "Transfers"; TxnType.ADJUSTMENT -> "Adjustments"
+}
+
+/**
+ * The entries with a chosen tag and those with a receipt, for [ActivityFilter.counted]; read only while those filters
+ * are on.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun filterLookups(c: AppContainer, filter: kotlinx.coroutines.flow.Flow<ActivityFilter>): kotlinx.coroutines.flow.Flow<Pair<Set<String>, Set<String>>> =
+    filter.map { it.tags to (EntryExtra.RECEIPT in it.extras) }.distinctUntilChanged().flatMapLatest { (tags, receipts) ->
+        combine(
+            if (tags.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList()) else c.db.tags().observeTxnIdsWith(tags.toList()),
+            if (receipts) c.db.attachments().observeTxnIds() else kotlinx.coroutines.flow.flowOf(emptyList()),
+        ) { a, b -> a.toSet() to b.toSet() }
+    }
+
+/** How many sort/filter choices are on (the badge on the button). */
+internal fun toolCount(f: ActivityFilter, person: String?, sort: EntrySort) =
+    f.count + (if (person != null) 1 else 0) + (if (sort != EntrySort.NEWEST) 1 else 0)
+
+
+/** The Sort and filter button: a badge counts what is on. */
+@Composable
+internal fun FilterButton(count: Int, onClick: () -> Unit) = IconButton(onClick = onClick) {
+    androidx.compose.material3.BadgedBox(badge = { if (count > 0) androidx.compose.material3.Badge { Text("$count") } }) {
+        Icon(Icons.Filled.FilterList, if (count > 0) "Sort and filter, $count on" else "Sort and filter")
+    }
 }
 
 /** Order of an entry list. Newest/oldest keep the day headings; by amount it is one list with dates on the rows. */
@@ -462,82 +524,6 @@ enum class EntrySort(val label: String) {
     }
 }
 
-/**
- * Sort and filter sheet for an entry list, over the list so it changes as you tap (Cashew style). Each part is one
- * row of choices; Category opens the same picker as a new entry (a parent includes its subcategories). Parts the
- * list is already narrowed to (a report's category, say) are left out with [showType] etc.
- */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-internal fun EntryFilterSheet(
-    f: ActivityFilter, personFilter: String?, sort: EntrySort, categories: Map<String, CategoryEntity>,
-    accounts: List<app.khutru.data.db.AccountEntity>, people: List<app.khutru.data.db.PersonEntity>,
-    onDismiss: () -> Unit, onFilter: (ActivityFilter) -> Unit, onPerson: (String?) -> Unit, onSort: (EntrySort) -> Unit, onClear: () -> Unit,
-    showType: Boolean = true, showCategory: Boolean = true, showAccount: Boolean = true, showPerson: Boolean = true,
-) {
-    var pickCategory by remember { mutableStateOf(false) }
-    val on = f.count + (if (personFilter != null) 1 else 0) + (if (sort != EntrySort.NEWEST) 1 else 0)
-    app.khutru.ui.components.KSheet("Sort and filter", onDismiss = onDismiss, primaryLabel = "Done", onPrimary = onDismiss,
-        secondaryLabel = if (on > 0) "Reset" else null, onSecondary = onClear) {
-        @Composable fun Label(t: String) = Text(t, Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        @Composable fun Chips(content: @Composable () -> Unit) = androidx.compose.foundation.layout.FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-
-        Label("Sort")
-        Chips { EntrySort.entries.forEach { o -> FilterChip(sort == o, { onSort(o) }, label = { Text(o.label) }) } }
-
-        if (showType) Label("Type")
-        if (showType) Chips {
-            FilterChip(f.type == null, { onFilter(f.copy(type = null)) }, label = { Text("All") })
-            listOf(TxnType.EXPENSE, TxnType.INCOME, TxnType.TRANSFER).forEach { t ->
-                FilterChip(f.type == t, { onFilter(f.copy(type = if (f.type == t) null else t,
-                    // An income category makes no sense with Expenses only (and the other way round).
-                    category = f.category.takeIf { t == TxnType.TRANSFER || it == null || it == NOT_SET || categories[it]?.type?.name == t.name })) },
-                    label = { Text(typeLabel(t)) })
-            }
-        }
-
-        if (showCategory) Label("Category")
-        val cat = f.category?.let { if (it == NOT_SET) null else categories[it] }
-        if (showCategory) Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClickLabel = "Choose a category") { pickCategory = true }.heightIn(min = 56.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (cat != null) app.khutru.ui.components.IconBadge(app.khutru.ui.components.KIcons.of(cat.icon),
-                app.khutru.ui.components.colorOf(cat.color, MaterialTheme.colorScheme.primary))
-            Text(when { cat != null -> "  " + cat.name; f.category == NOT_SET -> "No category"; else -> "Any category" },
-                Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            if (f.category != null) IconButton(onClick = { onFilter(f.copy(category = null)) }) { Icon(Icons.Filled.Close, "Any category") }
-            else Icon(Icons.Filled.ArrowDropDown, null)
-        }
-        if (showCategory && cat != null && cat.parentId == null && categories.values.any { it.parentId == cat.id })
-            Text("With its subcategories", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-        if (showAccount && accounts.size > 1) {
-            Label("Account")
-            Chips {
-                FilterChip(f.account == null, { onFilter(f.copy(account = null)) }, label = { Text("All") })
-                accounts.forEach { a -> FilterChip(f.account == a.id, { onFilter(f.copy(account = if (f.account == a.id) null else a.id)) }, label = { Text(a.name) }) }
-            }
-        }
-
-        if (showPerson && people.isNotEmpty()) {
-            Label("Spent by")
-            Chips {
-                FilterChip(personFilter == null, { onPerson(null) }, label = { Text("Everyone") })
-                people.forEach { p -> FilterChip(personFilter == p.id, { onPerson(if (personFilter == p.id) null else p.id) }, label = { Text(p.name) }) }
-                FilterChip(personFilter == NOT_SET, { onPerson(if (personFilter == NOT_SET) null else NOT_SET) }, label = { Text("Not set") })
-            }
-        }
-    }
-    if (pickCategory) {
-        val type = if (f.type == TxnType.INCOME) app.khutru.data.db.CategoryType.INCOME else app.khutru.data.db.CategoryType.EXPENSE
-        CategoryPickerSheet(categories.values.filter { !it.archived && !it.deleted && it.type == type }, onDismiss = { pickCategory = false }) { id ->
-            pickCategory = false; onFilter(f.copy(category = id ?: NOT_SET))
-        }
-    }
-}
 
 private fun periodLabel(s: ActivityState, d: app.khutru.ui.components.Display): String {
     if (s.allTime) return "All time"
