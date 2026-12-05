@@ -32,6 +32,7 @@ import app.khutru.ui.reports.rememberChartTouch
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import app.khutru.ui.i18n.t
 
 data class DonutSlice(val name: String, val value: Long, val color: Color)
 
@@ -58,7 +59,7 @@ fun LabeledDonut(
         val (big0, small0) = sorted.partition { it.value.value / total >= minShare }
         val big = big0.take(maxSlices - 1); val small = big0.drop(maxSlices - 1) + small0
         big.map { it.value to it.index } +
-            (if (small.isNotEmpty()) listOf(DonutSlice("Other", small.sumOf { it.value.value }, otherColor) to -1) else emptyList())
+            (if (small.isNotEmpty()) listOf(DonutSlice(t("Other"), small.sumOf { it.value.value }, otherColor) to -1) else emptyList())
     }
     val shown = remember(shownWithIndex) { shownWithIndex.map { it.first } }
     // The touched slice is read only while drawing, so a press or scrub redraws the donut without recomposing it.
@@ -66,7 +67,7 @@ fun LabeledDonut(
     val tap by rememberUpdatedState(onSlice)
     val tapModifier = if (onSlice == null) Modifier else Modifier
         .semantics {
-            customActions = shownWithIndex.filter { it.second >= 0 }.map { (s, i) -> CustomAccessibilityAction("Open ${s.name}") { tap?.invoke(i); true } }
+            customActions = shownWithIndex.filter { it.second >= 0 }.map { (s, i) -> CustomAccessibilityAction(t("Open {0}", s.name)) { tap?.invoke(i); true } }
         }
         .pointerInput(shownWithIndex) {
             val values = shownWithIndex.map { it.first.value }
@@ -94,7 +95,7 @@ fun LabeledDonut(
     val described = shown.joinToString(", ") { it.name + " " + d.percent(it.value / total) }
     // Geometry and text are worked out once per size and data (drawWithCache), not on every frame: scrolling past the
     // chart only replays the drawing.
-    Spacer(modifier.fillMaxWidth().height(height).semantics { contentDescription = "Chart: $described" }.then(tapModifier).drawWithCache {
+    Spacer(modifier.fillMaxWidth().height(height).semantics { contentDescription = t("Chart: {0}", described) }.then(tapModifier).drawWithCache {
         val r = minOf(size.height * 0.30f, size.width * 0.20f)
         val stroke = Stroke(r * 0.42f)
         val pressedStroke = Stroke(r * 0.54f)

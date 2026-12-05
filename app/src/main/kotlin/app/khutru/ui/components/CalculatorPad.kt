@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.khutru.core.money.CalcInput
+import app.khutru.ui.i18n.t
 
 /**
  * Amount keypad, laid out as in Cashew: one rounded block of keys with no gaps, digits on the left and ÷ × − + down
@@ -37,7 +38,7 @@ import app.khutru.core.money.CalcInput
  * works it out, and holding ⌫ clears. A second operator replaces the first. Keys go to [onKey] as [CalcInput] keys.
  */
 @Composable
-fun CalculatorPad(onKey: (String) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, doneLabel: String = "Done") {
+fun CalculatorPad(onKey: (String) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, doneLabel: String = t("Done")) {
     val haptic = LocalHapticFeedback.current
     fun press(k: String) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onKey(k) }
     val rows = listOf(listOf("1", "2", "3", "÷"), listOf("4", "5", "6", "×"), listOf("7", "8", "9", "−"), listOf(".", "0", CalcInput.BACK, "+"))
@@ -53,7 +54,7 @@ fun CalculatorPad(onKey: (String) -> Unit, onDone: () -> Unit, modifier: Modifie
                 Row {
                     row.forEach { k ->
                         if (k == CalcInput.BACK) Key(keyHeight, onClick = { press(k) }, onLong = { press(CalcInput.CLEAR) }) {
-                            Icon(Icons.AutoMirrored.Filled.Backspace, "Delete (hold to clear)")
+                            Icon(Icons.AutoMirrored.Filled.Backspace, t("Delete (hold to clear)"))
                         } else Key(keyHeight, onClick = { press(k) }) {
                             Text(k, fontSize = 24.sp, fontWeight = FontWeight.Medium)
                         }

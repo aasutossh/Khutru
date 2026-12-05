@@ -14,8 +14,7 @@ import app.khutru.settings.PaletteSource
 import app.khutru.settings.ThemeMode
 import com.materialkolor.rememberDynamicColorScheme
 
-/** Preset seed colours offered in Settings → Appearance; any custom colour is also allowed. */
-val PresetSeeds: List<Pair<String, Color>> = listOf(
+private val presetSeedsEn: List<Pair<String, Color>> = listOf(
     "Indigo" to Color(0xFF4B57C8),
     "Terracotta" to Color(0xFFC8642D),
     "Himalaya" to Color(0xFF2F6FB0),
@@ -25,6 +24,10 @@ val PresetSeeds: List<Pair<String, Color>> = listOf(
     "Prayer flag" to Color(0xFF6B4FBB),
     "Slate" to Color(0xFF4F5B66),
 )
+
+/** Preset seed colours offered in Settings → Appearance, named in the app's language; any custom colour is also allowed. */
+val PresetSeeds: List<Pair<String, Color>>
+    get() = if (!app.khutru.ui.i18n.Lang.nepali) presetSeedsEn else presetSeedsEn.map { (n, c) -> app.khutru.ui.i18n.t(n) to c }
 
 @Composable
 fun KhutruTheme(settings: AppearanceSettings, content: @Composable () -> Unit) {

@@ -26,6 +26,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
+import app.khutru.ui.i18n.t
 
 data class AccountRow(val account: AccountEntity, val balance: Long, val shared: Boolean = false)
 
@@ -79,7 +80,7 @@ fun findDuplicates(entries: List<app.khutru.data.db.TxnEntity>, zone: ZoneId): L
     entries.asSequence().filter { it.type == TxnType.EXPENSE || it.type == TxnType.INCOME }
         .groupBy { t -> listOf(t.type, t.accountId, t.amount, t.title.trim().lowercase(), java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()) }
         .filterValues { it.size > 1 }
-        .map { (_, v) -> val t = v.first(); DuplicateGroup(t.title.ifBlank { "Entry" }, t.amount, t.accountId,
+        .map { (_, v) -> val t = v.first(); DuplicateGroup(t.title.ifBlank { app.khutru.ui.i18n.t("Entry") }, t.amount, t.accountId,
             java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate(), v.size) }
         .sortedByDescending { it.day }
 
@@ -99,8 +100,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
                     val today = LocalDate.now(zone)
                     val split = c.salary.split(p)
                     val tax = c.salary.taxFor(p, today)
-                    SalaryPrompt(if (p.payCalendar == "AD") today.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
-                        else app.khutru.core.calendar.BsNames.monthName(app.khutru.core.calendar.BsDate.fromLocalDate(today).month),
+                    val ne = app.khutru.ui.i18n.Lang.nepali
+                    SalaryPrompt(if (p.payCalendar == "AD") today.month.getDisplayName(java.time.format.TextStyle.FULL,
+                            if (ne) java.util.Locale.forLanguageTag("ne-NP") else java.util.Locale.ENGLISH)
+                        else app.khutru.core.calendar.BsNames.monthName(app.khutru.core.calendar.BsDate.fromLocalDate(today).month,
+                            if (ne) app.khutru.core.calendar.CalendarLanguage.NE else app.khutru.core.calendar.CalendarLanguage.EN),
                         split.netTakeHome - tax, tax, c.settings.display.first().homeCurrency)
                 }
             }
@@ -110,7 +114,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     fun salaryReceived() = viewModelScope.launch {
         salaryMessage.value = try {
-            c.salary.record(c.salary.profile.first(), LocalDate.now(zone)); "Salary recorded: income, SSF/CIT and tax entries added."
+            c.salary.record(c.salary.profile.first(), LocalDate.now(zone)); t("Salary recorded: income, SSF/CIT and tax entries added.")
         } catch (e: app.khutru.data.SalaryException) { e.message }
         salaryTick.value++
     }
@@ -163,10 +167,10 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
                 fun top(id: String?): CategoryEntity? { var x = id?.let { byId[it] } ?: return null; var g = 0; while (x.parentId != null && g++ < 8) x = byId[x.parentId] ?: break; return x }
                 val catRows = cats.groupBy { top(it.groupId)?.id }.map { (id, v) ->
                     val cat = id?.let { byId[it] }
-                    SpendRow(id, cat?.name ?: "Uncategorised", v.sumOf { it.amount }, cat?.color)
+                    SpendRow(id, cat?.name ?: t("Uncategorised"), v.sumOf { it.amount }, cat?.color)
                 }.sortedByDescending { it.amount }
                 val names = people.associate { it.id to it.name }
-                val personRows = ppl.map { SpendRow(it.groupId, it.groupId?.let { k -> names[k] ?: "Removed person" } ?: "Not set", it.amount) }
+                val personRows = ppl.map { SpendRow(it.groupId, it.groupId?.let { k -> names[k] ?: t("Removed person") } ?: t("Not set"), it.amount) }
                     .sortedWith(compareBy({ it.id == null }, { -it.amount }))
                 SpendSummary(first, ppl.sumOf { it.amount }, prev.sumOf { it.amount }, catRows, personRows)
             }
@@ -266,12 +270,12 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     fun post(id: String) = viewModelScope.launch { c.txns.post(id) }
     fun skip(id: String) = viewModelScope.launch { c.txns.skip(id) }
     fun addAgain(id: String) = viewModelScope.launch {
-        c.txns.duplicate(id)?.let { copy -> app.khutru.ui.components.Notices.undoable("Added again") { c.txns.delete(copy) } }
+        c.txns.duplicate(id)?.let { copy -> app.khutru.ui.components.Notices.undoable(t("Added again")) { c.txns.delete(copy) } }
     }
     fun delete(id: String) = viewModelScope.launch {
         val chargeId = c.txns.chargeFor(id)?.txn?.id
         c.txns.delete(id); c.txns.saveCharge(id, null, "")
-        app.khutru.ui.components.Notices.undoable("Deleted") { c.txns.restore(id); chargeId?.let { c.txns.restore(it) } }
+        app.khutru.ui.components.Notices.undoable(t("Deleted")) { c.txns.restore(id); chargeId?.let { c.txns.restore(it) } }
     }
 
     companion object {

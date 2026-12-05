@@ -63,6 +63,7 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import app.khutru.ui.i18n.t
 
 /** A month in either calendar, as (year, month). */
 private data class Ym(val year: Int, val month: Int)
@@ -80,13 +81,15 @@ private class Cal(val bs: Boolean, val lang: CalendarLanguage, val digits: Boole
     }
     fun monthName(month: Int, short: Boolean = false): String =
         if (bs) BsNames.monthName(month, lang, short)
-        else java.time.Month.of(month).getDisplayName(if (short) TextStyle.SHORT else TextStyle.FULL, Locale.ENGLISH)
+        else java.time.Month.of(month).getDisplayName(if (short) TextStyle.SHORT else TextStyle.FULL, adLocale)
+    /** AD month names in the app's language (Nepali: जनवरी …), as Display has them. */
+    private val adLocale: Locale = if (lang == CalendarLanguage.NE) Locale.forLanguageTag("ne-NP") else Locale.ENGLISH
     fun num(n: Int): String = if (digits && bs) app.khutru.core.calendar.Devanagari.format(n.toLong()) else n.toString()
     fun title(m: Ym) = monthName(m.month) + " " + num(m.year)
     /** "Thu, 18 Mangsir 2083". */
     fun long(d: LocalDate): String {
         val m = ym(d)
-        return d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + ", " + num(day(d)) + " " + monthName(m.month) + " " + num(m.year)
+        return BsNames.weekdayName(d.dayOfWeek, lang, short = true) + ", " + num(day(d)) + " " + monthName(m.month) + " " + num(m.year)
     }
     fun short(d: LocalDate): String = num(day(d)) + " " + monthName(ym(d).month)
     /** "1 – 29 Mangsir 2083", "28 Kartik – 5 Mangsir 2083", or across years with both years. */
@@ -99,11 +102,13 @@ private class Cal(val bs: Boolean, val lang: CalendarLanguage, val digits: Boole
         }
     }
     /** Short form in the other calendar, for the header hint. */
-    fun otherShort(d: LocalDate): String = if (bs) "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}"
-        else d.toBsDate().let { "${it.day} ${BsNames.monthName(it.month)}" }
+    fun otherShort(d: LocalDate): String = if (bs) "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, adLocale)}"
+        else d.toBsDate().let { "${it.day} ${BsNames.monthName(it.month, lang)}" }
+    /** The other calendar's name after a date: " AD" / " BS". */
+    fun otherEra(): String = if (bs) t(" AD") else t(" BS")
     /** The same day in the other calendar, as a hint. */
-    fun other(d: LocalDate): String = if (bs) "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.year} AD"
-        else d.toBsDate().let { "${it.day} ${BsNames.monthName(it.month)} ${it.year} BS" }
+    fun other(d: LocalDate): String = if (bs) "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, adLocale)} ${d.year}" + otherEra()
+        else d.toBsDate().let { "${it.day} ${BsNames.monthName(it.month, lang)} ${it.year}" + otherEra() }
 }
 
 @Composable
@@ -122,8 +127,8 @@ fun KDatePickerDialog(initial: LocalDate, onDismiss: () -> Unit, calendar: Calen
     var selected by remember { mutableStateOf(initial) }
     PickerShell(
         cal, initialMonth = cal.ym(initial), onDismiss = onDismiss, onOk = { onPick(selected) },
-        label = "Select date", headline = cal.long(selected), sub = cal.other(selected),
-        quick = listOf("Today" to { selected = today }, "Yesterday" to { selected = today.minusDays(1) }),
+        label = t("Select date"), headline = cal.long(selected), sub = cal.other(selected),
+        quick = listOf(t("Today") to { selected = today }, t("Yesterday") to { selected = today.minusDays(1) }),
         isSelected = { it == selected }, inRange = { false }, onDay = { selected = it },
         jumpTo = { selected },
     )
@@ -149,23 +154,23 @@ fun KDateRangePickerDialog(
     val days = end?.let { ChronoUnit.DAYS.between(start, it) + 1 }
     PickerShell(
         cal, initialMonth = cal.ym(initialEnd), onDismiss = onDismiss, onOk = { onPick(start, end ?: start) },
-        label = if (end == null) "Now tap the last day" else "Select dates",
+        label = if (end == null) t("Now tap the last day") else t("Select dates"),
         headline = when {
             end == null || end == start -> cal.long(start)
             else -> cal.range(start, end!!)
         },
         sub = when {
-            days == null -> "From " + cal.long(start)
+            days == null -> t("From {0}", cal.long(start))
             days == 1L -> cal.other(start)
-            else -> "$days days · " + cal.otherShort(start) + " – " + cal.otherShort(end!!) + " " + (if (cal.bs) "AD" else "BS")
+            else -> t("{0} days", days) + " · " + cal.otherShort(start) + " – " + cal.otherShort(end!!) + cal.otherEra()
         },
         quick = listOf(
-            "Today" to { set(today, today) },
-            "Last 7 days" to { set(today.minusDays(6), today) },
-            "This month" to { set(cal.first(thisMonth), cal.first(thisMonth).plusDays(cal.length(thisMonth) - 1L)) },
-            "Last month" to { set(cal.first(lastMonth), cal.first(lastMonth).plusDays(cal.length(lastMonth) - 1L)) },
-            "Last 30 days" to { set(today.minusDays(29), today) },
-            "This FY ${fy.label}" to { set(fy.start, minOf(today, fy.endInclusive)) },
+            t("Today") to { set(today, today) },
+            t("Last 7 days") to { set(today.minusDays(6), today) },
+            t("This month") to { set(cal.first(thisMonth), cal.first(thisMonth).plusDays(cal.length(thisMonth) - 1L)) },
+            t("Last month") to { set(cal.first(lastMonth), cal.first(lastMonth).plusDays(cal.length(lastMonth) - 1L)) },
+            t("Last 30 days") to { set(today.minusDays(29), today) },
+            t("This FY {0}", fy.label) to { set(fy.start, minOf(today, fy.endInclusive)) },
         ),
         isSelected = { it == start || it == end },
         inRange = { d -> end?.let { e -> d.isAfter(start) && d.isBefore(e) } ?: false },
@@ -229,11 +234,11 @@ private fun PickerShell(
                     Row(Modifier.weight(1f).clip(RoundedCornerShape(50)).clickable { choosingMonth = !choosingMonth }.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(cal.title(shown), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Icon(if (choosingMonth) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown, "Choose month")
+                        Icon(if (choosingMonth) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown, t("Choose month"))
                     }
                     if (!choosingMonth) {
-                        IconButton(enabled = cal.plus(shown, -1) != null, onClick = { go(-1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month") }
-                        IconButton(enabled = cal.plus(shown, 1) != null, onClick = { go(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month") }
+                        IconButton(enabled = cal.plus(shown, -1) != null, onClick = { go(-1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, t("Previous month")) }
+                        IconButton(enabled = cal.plus(shown, 1) != null, onClick = { go(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, t("Next month")) }
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(300.dp).padding(horizontal = 12.dp)) {
@@ -257,8 +262,8 @@ private fun PickerShell(
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    TextButton(onClick = onOk) { Text("OK") }
+                    TextButton(onClick = onDismiss) { Text(t("Cancel")) }
+                    TextButton(onClick = onOk) { Text(t("OK")) }
                 }
             }
         }
@@ -271,7 +276,7 @@ private fun MonthGrid(
     rangeStart: LocalDate?, rangeEnd: LocalDate?,
 ) {
     val today = LocalDate.now()
-    val weekdays = if (cal.bs && cal.lang == CalendarLanguage.NE) listOf("आ", "सो", "मं", "बु", "बि", "शु", "श")
+    val weekdays = if (cal.lang == CalendarLanguage.NE) listOf("आ", "सो", "मं", "बु", "बि", "शु", "श")
         else listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
     Row(Modifier.fillMaxWidth()) {
         weekdays.forEachIndexed { i, w ->
@@ -329,9 +334,9 @@ private fun MonthYearGrid(cal: Cal, current: Ym, onPick: (Ym) -> Unit) {
     val nowYm = cal.ym(LocalDate.now())
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(enabled = cal.plus(Ym(year, 1), -12) != null, onClick = { year-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous year") }
+            IconButton(enabled = cal.plus(Ym(year, 1), -12) != null, onClick = { year-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, t("Previous year")) }
             Text(cal.num(year), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            IconButton(enabled = cal.plus(Ym(year, 12), 12) != null, onClick = { year++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next year") }
+            IconButton(enabled = cal.plus(Ym(year, 12), 12) != null, onClick = { year++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, t("Next year")) }
         }
         for (r in 0 until 4) Row(Modifier.fillMaxWidth()) {
             for (c in 0 until 3) {
