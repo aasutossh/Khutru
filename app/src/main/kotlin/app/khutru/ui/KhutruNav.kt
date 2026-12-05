@@ -356,7 +356,7 @@ fun KhutruNav(
                             NavigationBarItem(
                                 selected = route == t.route,
                                 onClick = { nav.switchTab(t.route) },
-                                icon = { Icon(t.icon, null) }, label = { Text(t.label) },
+                                icon = { Icon(t.icon, null) }, label = { Text(app.khutru.ui.i18n.t(t.label)) },
                             )
                         }
                     }
@@ -393,8 +393,8 @@ fun KhutruNav(
                 // The padding sits inside the animation's layer, so the shadow has room there: with the layer the
                 // button's own size, the shadow was clipped to hard edges and jumped when pressed.
                 // Its text is not read out reliably on its own, so name it for TalkBack.
-                modifier = Modifier.padding(12.dp).semantics { contentDescription = "Add entry" },
-                icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") },
+                modifier = Modifier.padding(12.dp).semantics { contentDescription = app.khutru.ui.i18n.t("Add entry") },
+                icon = { Icon(Icons.Filled.Add, null) }, text = { Text(app.khutru.ui.i18n.t("Add")) },
             )
         }
         }

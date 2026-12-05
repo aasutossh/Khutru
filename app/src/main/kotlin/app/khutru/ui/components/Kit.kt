@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.khutru.ui.i18n.t
 
 /*
  * Khutru's building blocks (style A: soft and rounded). Every screen is made of these, so pages look and behave
@@ -100,7 +101,7 @@ fun KPage(
             // Pages with a back arrow get a bar for it (and the actions); top-level tabs put their actions beside the title.
             if (onBack != null) Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 4.dp, start = 4.dp, end = 4.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("Back")) }
                 Spacer(Modifier.weight(1f))
                 actions()
             } else Spacer(Modifier.statusBarsPadding().height(12.dp))
@@ -246,7 +247,7 @@ fun <T> KChoiceChips(options: List<Pair<T, String>>, selected: T?, onSelect: (T)
  */
 @Composable
 fun KMoreOptions(
-    title: String = "More options",
+    title: String = t("More options"),
     summary: String? = null,
     initiallyOpen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
@@ -258,10 +259,10 @@ fun KMoreOptions(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                if (!open) Text(summary?.takeIf { it.isNotBlank() } ?: "Optional", style = MaterialTheme.typography.bodySmall,
+                if (!open) Text(summary?.takeIf { it.isNotBlank() } ?: t("Optional"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Hide options" else "Show options")
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) t("Hide options") else t("Show options"))
         }
         AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             // Taps inside the fold must not close it: the content sits outside the card's click area.

@@ -67,6 +67,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import app.khutru.ui.i18n.t
 
 /** An account offered on the setup screen. */
 private class Suggested(val label: String, val kind: AccountKind, val subtype: AccountSubtype, on: Boolean) {
@@ -92,11 +93,12 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val suggested = remember {
         mutableStateListOf(
-            Suggested("Cash", AccountKind.NORMAL, AccountSubtype.CASH, true),
-            Suggested("Bank account", AccountKind.NORMAL, AccountSubtype.BANK, true),
+            // The names become the new accounts' names, so they start in the app's language.
+            Suggested(t("Cash"), AccountKind.NORMAL, AccountSubtype.CASH, true),
+            Suggested(t("Bank account"), AccountKind.NORMAL, AccountSubtype.BANK, true),
             Suggested("eSewa", AccountKind.NORMAL, AccountSubtype.WALLET, false),
             Suggested("Khalti", AccountKind.NORMAL, AccountSubtype.WALLET, false),
-            Suggested("Credit card", AccountKind.CREDIT_CARD, AccountSubtype.OTHER, false),
+            Suggested(t("Credit card"), AccountKind.CREDIT_CARD, AccountSubtype.OTHER, false),
         )
     }
     fun finish(end: SetupEnd) = scope.launch { c.settings.setOnboarded(); onFinished(end) }
@@ -129,24 +131,24 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (step > 0) Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 20.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { step -= 1 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                IconButton(onClick = { step -= 1 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("Back")) }
                 LinearProgressIndicator(progress = { step / 3f }, Modifier.weight(1f))
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = if (step == 0) 48.dp else 12.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (step) {
                     0 -> {
-                        StepTitle("Khutru", "Your family's cashbook")
+                        StepTitle("Khutru", t("Your family's cashbook"))
                         KCard {
-                            Text("Track what comes in and goes out. Bank SMS can fill in entries.",
+                            Text(t("Track what comes in and goes out. Bank SMS can fill in entries."),
                                 style = MaterialTheme.typography.bodyLarge)
-                            Text("Everything stays on this phone unless you choose to sync.",
+                            Text(t("Everything stays on this phone unless you choose to sync."),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         KCard {
-                            KNavRow("I use Cashew", "Import my data") { finish(SetupEnd.CASHEW) }
+                            KNavRow(t("I use Cashew"), t("Import my data")) { finish(SetupEnd.CASHEW) }
                             KDivider()
-                            KNavRow(if (busy) "Adding sample data…" else "Just look around", "Try it with a made-up household") {
+                            KNavRow(if (busy) t("Adding sample data…") else t("Just look around"), t("Try it with a made-up household")) {
                                 if (!busy) {
                                     busy = true
                                     scope.launch { app.khutru.data.SampleData(c).load(); busy = false; finish(SetupEnd.HOME) }
@@ -155,7 +157,7 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                         }
                     }
                     1 -> {
-                        StepTitle("Where do you keep money?", "Balance is optional")
+                        StepTitle(t("Where do you keep money?"), t("Balance is optional"))
                         KCard {
                             suggested.forEachIndexed { i, a ->
                                 if (i > 0) KDivider()
@@ -166,28 +168,29 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                                     Spacer(Modifier.width(8.dp))
                                     OutlinedTextField(a.balance, { a.balance = it }, Modifier.width(112.dp), singleLine = true, enabled = a.picked,
                                         shape = MaterialTheme.shapes.small,
-                                        placeholder = { Text(if (a.kind == AccountKind.CREDIT_CARD) "Owed" else "Balance") },
+                                        placeholder = { Text(if (a.kind == AccountKind.CREDIT_CARD) t("Owed") else t("Balance")) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                                 }
                             }
                         }
                     }
                     2 -> {
-                        StepTitle("Let bank SMS add entries?", "You confirm each one")
+                        StepTitle(t("Let bank SMS add entries?"), t("You confirm each one"))
                         KCard {
-                            Text("Only bank messages are kept. Nothing leaves your phone.", style = MaterialTheme.typography.bodyLarge)
-                            Text("Android says the setting is restricted? Open App info → ⋮ → Allow restricted settings, then try again.",
+                            Text(t("Only bank messages are kept. Nothing leaves your phone."), style = MaterialTheme.typography.bodyLarge)
+                            Text(t("Android says the setting is restricted? Open App info → ⋮ → Allow restricted settings, then try again."),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     else -> {
-                        StepTitle("What do you need?", "Change it any time in More → Features")
+                        StepTitle(t("What do you need?"), t("Change it any time in More → Features"))
+                        // Feature names live in settings; t() of an already-Nepali text returns it unchanged.
                         featureGroups.forEach { (label, list) ->
-                            KSectionLabel(label)
+                            KSectionLabel(t(label))
                             KCard {
                                 list.forEachIndexed { i, f ->
                                     if (i > 0) KDivider()
-                                    KToggleRow(f.title, features[f], { on -> scope.launch { c.settings.setFeature(f, on) } }, subtitle = f.description)
+                                    KToggleRow(t(f.title), features[f], { on -> scope.launch { c.settings.setFeature(f, on) } }, subtitle = t(f.description))
                                 }
                             }
                         }
@@ -195,10 +198,10 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                 }
             }
             when (step) {
-                0 -> KBottomAction("Set up in a minute", onClick = { step = 1 })
-                1 -> KBottomAction("Next", enabled = !busy, onClick = saveAccounts)
-                2 -> KBottomAction("Allow SMS", onClick = allowSms, secondary = "Not now" to { step = 3 })
-                else -> KBottomAction("Start", onClick = { finish(SetupEnd.HOME) })
+                0 -> KBottomAction(t("Set up in a minute"), onClick = { step = 1 })
+                1 -> KBottomAction(t("Next"), enabled = !busy, onClick = saveAccounts)
+                2 -> KBottomAction(t("Allow SMS"), onClick = allowSms, secondary = t("Not now") to { step = 3 })
+                else -> KBottomAction(t("Start"), onClick = { finish(SetupEnd.HOME) })
             }
         }
     }

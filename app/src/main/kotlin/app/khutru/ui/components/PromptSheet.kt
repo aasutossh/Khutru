@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import app.khutru.ui.i18n.t
 
 /**
  * A short "moving on" cue when [key] (the question) changes: the new content slides in a little from the right and
@@ -99,7 +100,7 @@ fun KPromptSheet(
                 Text(primaryLabel, style = MaterialTheme.typography.titleMedium)
             }
             onSkip?.let { skip ->
-                TextButton(onClick = { later(skip) }, Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) { Text("Skip") }
+                TextButton(onClick = { later(skip) }, Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) { Text(t("Skip")) }
             }
         }
     }

@@ -20,5 +20,5 @@ object Notices {
     }
 
     /** A message with Undo. */
-    fun undoable(text: String, undo: suspend () -> Unit) = post(text, "Undo", undo)
+    fun undoable(text: String, undo: suspend () -> Unit) = post(text, app.khutru.ui.i18n.t("Undo"), undo)
 }

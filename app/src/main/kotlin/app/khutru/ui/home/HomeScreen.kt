@@ -103,6 +103,8 @@ import app.khutru.ui.components.colorOf
 import app.khutru.ui.reports.ChartPalette
 import app.khutru.ui.txn.TxnRow
 import java.time.LocalDate
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 
 /**
  * Home: a dashboard of ready-made widgets (spending, accounts, budgets, bills…) that the user orders, shows and hides
@@ -151,7 +153,9 @@ fun HomeScreen(
                 verticalAlignment = if (layout.greeting) Alignment.Top else Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     val today = LocalDate.now()
-                    Text(today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) + ", " + d.date(today),
+                    Text(app.khutru.core.calendar.BsNames.weekdayName(today.dayOfWeek,
+                        if (d.settings.nepaliLanguage) app.khutru.core.calendar.CalendarLanguage.NE else app.khutru.core.calendar.CalendarLanguage.EN) +
+                        ", " + d.date(today),
                         style = if (layout.greeting) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleLarge,
                         color = if (layout.greeting) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                     if (layout.greeting) {
@@ -164,8 +168,8 @@ fun HomeScreen(
                     }
                 }
                 RoundIcon(if (d.settings.privacyMode) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                    if (d.settings.privacyMode) "Show amounts" else "Hide amounts", onTogglePrivacy)
-                RoundIcon(Icons.Filled.Tune, "Edit home", edit)
+                    if (d.settings.privacyMode) t("Show amounts") else t("Hide amounts"), onTogglePrivacy)
+                RoundIcon(Icons.Filled.Tune, t("Edit home"), edit)
             }
         }
         item(key = "start") { GettingStarted(vm, state, onAddAccount, onOpenInbox, onAddEntry, onOpenBudgets, onOpenSalary) }
@@ -190,7 +194,7 @@ fun HomeScreen(
                         HomeWidget.TAG -> TagWidget(vm, onOpenTag, edit)
                         HomeWidget.TREND -> if (state.trend.isNotEmpty()) Box(Modifier.combinedClickable(onClick = onOpenReports, onLongClick = edit)) {
                             app.khutru.ui.reports.CashFlowTrendCard(state.trend, d.home, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { b, income ->
-                                onOpenEntries(app.khutru.ui.reports.entriesRoute((if (income) "Money in · " else "Spending · ") + d.month(b.period.start),
+                                onOpenEntries(app.khutru.ui.reports.entriesRoute(if (income) t("Money in · {0}", d.month(b.period.start)) else t("Spending · {0}", d.month(b.period.start)),
                                     b.period.range, if (income) app.khutru.data.db.TxnType.INCOME else app.khutru.data.db.TxnType.EXPENSE))
                             }
                         }
@@ -242,8 +246,8 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
         LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp)) {
             item(key = "head") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Edit home", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                    Button(onClick = onDone) { Text("Done") }
+                    Text(t("Edit home"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                    Button(onClick = onDone) { Text(t("Done")) }
                 }
             }
             // The same checklist as "Adding an entry": ticked cards show on Home in this order (drag ⠿ to change it),
@@ -254,11 +258,11 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
                     .clickable(role = androidx.compose.ui.semantics.Role.Checkbox) { set(local.toggleGreeting()) }.heightIn(min = 56.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(local.greeting, { set(local.toggleGreeting()) })
-                    Text("Greeting at the top", style = MaterialTheme.typography.bodyLarge)
+                    Text(t("Greeting at the top"), style = MaterialTheme.typography.bodyLarge)
                 }
             }
             val on = local.shown(features)
-            item(key = "on-label") { KSectionLabel("Cards, in order") }
+            item(key = "on-label") { KSectionLabel(t("Cards, in order")) }
             items(on, key = { "on-" + it.name }) { w ->
                 ReorderableItem(reorder, key = "on-" + w.name) { dragging ->
                     val i = on.indexOf(w)
@@ -270,18 +274,18 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
                             .semantics {
                                 // TalkBack cannot drag: offer the same moves as actions.
                                 customActions = listOfNotNull(
-                                    if (i > 0) androidx.compose.ui.semantics.CustomAccessibilityAction("Move up") { set(local.move(w, -1, features)); true } else null,
-                                    if (i < on.size - 1) androidx.compose.ui.semantics.CustomAccessibilityAction("Move down") { set(local.move(w, 1, features)); true } else null,
+                                    if (i > 0) androidx.compose.ui.semantics.CustomAccessibilityAction(t("Move up")) { set(local.move(w, -1, features)); true } else null,
+                                    if (i < on.size - 1) androidx.compose.ui.semantics.CustomAccessibilityAction(t("Move down")) { set(local.move(w, 1, features)); true } else null,
                                 )
                             },
                             verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.Checkbox(true, { set(local.toggle(w)) })
                             Column(Modifier.weight(1f)) {
-                                Text(w.title, style = MaterialTheme.typography.bodyLarge)
-                                Text(w.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(t(w.title), style = MaterialTheme.typography.bodyLarge)
+                                Text(t(w.description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = {}, modifier = with(this@ReorderableItem) { Modifier.draggableHandle() }) {
-                                Icon(Icons.Filled.DragIndicator, "Drag to reorder ${w.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Filled.DragIndicator, t("Drag to reorder {0}", t(w.title)), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -294,13 +298,13 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
                     verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(false, { set(local.toggle(w)) })
                     Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                        Text(w.title, style = MaterialTheme.typography.bodyLarge)
-                        Text(w.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(t(w.title), style = MaterialTheme.typography.bodyLarge)
+                        Text(t(w.description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             if (local != HomeLayout.DEFAULT) item(key = "reset") {
-                TextButton(onClick = { set(HomeLayout.DEFAULT) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { Text("Back to the standard layout") }
+                TextButton(onClick = { set(HomeLayout.DEFAULT) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) { Text(t("Back to the standard layout")) }
             }
         }
     }
@@ -319,21 +323,21 @@ private fun GettingStarted(vm: HomeViewModel, state: HomeState, onAddAccount: ()
     val sms = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
     data class Step(val title: String, val why: String?, val done: Boolean, val go: () -> Unit)
     val steps = buildList {
-        add(Step("Add your accounts", "Cash, bank, eSewa…", state.accounts.isNotEmpty(), onAddAccount))
-        if (features[Feature.SMS]) add(Step("Let bank SMS add entries", "You confirm each one", sms, onOpenInbox))
-        add(Step("Add your first expense", null, state.anyEntries, onAddEntry))
-        if (features[Feature.BUDGETS]) add(Step("Set a monthly budget", "Optional", budgets > 0, onOpenBudgets))
-        if (features[Feature.SALARY]) add(Step("Set up your salary", "Optional", salary, onOpenSalary))
+        add(Step(t("Add your accounts"), t("Cash, bank, eSewa…"), state.accounts.isNotEmpty(), onAddAccount))
+        if (features[Feature.SMS]) add(Step(t("Let bank SMS add entries"), t("You confirm each one"), sms, onOpenInbox))
+        add(Step(t("Add your first expense"), null, state.anyEntries, onAddEntry))
+        if (features[Feature.BUDGETS]) add(Step(t("Set a monthly budget"), t("Optional"), budgets > 0, onOpenBudgets))
+        if (features[Feature.SALARY]) add(Step(t("Set up your salary"), t("Optional"), salary, onOpenSalary))
     }
     val done = steps.count { it.done }
     if (done == steps.size) return
     KCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Getting started", style = MaterialTheme.typography.titleLarge)
-                Text("$done of ${steps.size} done", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(t("Getting started"), style = MaterialTheme.typography.titleLarge)
+                Text(t("{0} of {1} done", done, steps.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = vm::hideGettingStarted) { Icon(Icons.Filled.Close, "Close getting started") }
+            IconButton(onClick = vm::hideGettingStarted) { Icon(Icons.Filled.Close, t("Close getting started")) }
         }
         LinearProgressIndicator(progress = { done.toFloat() / steps.size }, Modifier.fillMaxWidth(), drawStopIndicator = {})
         // Only what is left: finished steps drop off, so the card shrinks as the user goes.
@@ -342,7 +346,7 @@ private fun GettingStarted(vm: HomeViewModel, state: HomeState, onAddAccount: ()
                 Box(Modifier.size(26.dp).clip(CircleShape)
                     .then(if (s.done) Modifier.background(MaterialTheme.colorScheme.primary) else Modifier.border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)),
                     contentAlignment = Alignment.Center) {
-                    if (s.done) Icon(Icons.Filled.Check, "Done", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    if (s.done) Icon(Icons.Filled.Check, t("Done"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -364,10 +368,10 @@ private fun ReviewWidget(vm: HomeViewModel, onOpenInbox: () -> Unit, edit: (() -
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Sms, null, tint = MaterialTheme.colorScheme.onPrimary)
                 Spacer(Modifier.width(10.dp))
-                Text("$n bank SMS to review", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary)
+                Text(t("{0} bank SMS to review", n), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary)
             }
             Button(onClick = onOpenInbox, colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.onPrimary, contentColor = MaterialTheme.colorScheme.primary)) { Text("Review now") }
+                containerColor = MaterialTheme.colorScheme.onPrimary, contentColor = MaterialTheme.colorScheme.primary)) { Text(t("Review now")) }
         }
     }
 }
@@ -384,12 +388,12 @@ private fun PaydayWidget(vm: HomeViewModel, onOpenSalary: () -> Unit, edit: (() 
     }
     val p = prompt
     if (p != null) KCard(onLongClick = edit) {
-        KCardTitle("${p.month} salary received?", "Take-home ${d.money(p.takeHome, d.currency(p.currency))}" +
-            (if (p.tax > 0) " after ${d.money(p.tax, d.currency(p.currency))} tax" else ""))
+        KCardTitle(t("{0} salary received?", p.month), takeHome(d.money(p.takeHome, d.currency(p.currency)),
+            if (p.tax > 0) d.money(p.tax, d.currency(p.currency)) else null))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = vm::salaryReceived) { Text("Received") }
-            OutlinedButton(onClick = vm::salaryNotYet) { Text("Not yet") }
-            TextButton(onClick = onOpenSalary) { Text("Change") }
+            Button(onClick = vm::salaryReceived) { Text(t("Received")) }
+            OutlinedButton(onClick = vm::salaryNotYet) { Text(t("Not yet")) }
+            TextButton(onClick = onOpenSalary) { Text(t("Change")) }
         }
     } else pay?.let { pd ->
         val days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), pd.date)
@@ -398,8 +402,8 @@ private fun PaydayWidget(vm: HomeViewModel, onOpenSalary: () -> Unit, edit: (() 
                 IconBadge(Icons.Filled.Work, MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (days <= 0) "Payday today" else if (days == 1L) "Payday tomorrow" else "Payday in $days days", style = MaterialTheme.typography.titleMedium)
-                    Text("Take-home ${d.money(pd.takeHome.rupees(), d.currency(pd.currency))}" + (if (pd.tax > 0) " after ${d.money(pd.tax.rupees(), d.currency(pd.currency))} tax" else "") +
+                    Text(if (days <= 0) t("Payday today") else if (days == 1L) t("Payday tomorrow") else t("Payday in {0} days", days), style = MaterialTheme.typography.titleMedium)
+                    Text(takeHome(d.money(pd.takeHome.rupees(), d.currency(pd.currency)), if (pd.tax > 0) d.money(pd.tax.rupees(), d.currency(pd.currency)) else null) +
                         " · " + d.date(pd.date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -413,13 +417,14 @@ private fun FlowWidget(vm: HomeViewModel, state: HomeState, onOpenReports: () ->
     val d = LocalDisplay.current
     val spent = s?.spent ?: 0
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        MiniStat("Spent in " + (s?.let { d.month(it.monthStart).substringBefore(' ') } ?: "this month"), if (s == null) "–" else d.money(spent.rupees()), MoneyColors.expense(),
+        MiniStat(s?.let { t("Spent in {0}", d.month(it.monthStart).substringBefore(' ')) } ?: t("Spent this month"),
+            if (s == null) "–" else d.money(spent.rupees()), MoneyColors.expense(),
             s?.let { x ->
                 val diff = x.spent - x.lastMonthSameDays
-                if (x.lastMonthSameDays <= 0) null else (if (diff <= 0) "▼ " else "▲ ") + d.money(kotlin.math.abs(diff).rupees()) + " vs last month"
+                if (x.lastMonthSameDays <= 0) null else (if (diff <= 0) "▼ " else "▲ ") + t("{0} vs last month", d.money(kotlin.math.abs(diff).rupees()))
             }, Modifier.weight(1f), onOpenReports, edit)
-        MiniStat("Came in", d.money(state.monthIncome.rupees()), MoneyColors.income(),
-            if (state.monthIncome > 0) "Saved " + d.percent(((state.monthIncome - spent).toDouble() / state.monthIncome).coerceAtLeast(0.0)) else null,
+        MiniStat(t("Came in"), d.money(state.monthIncome.rupees()), MoneyColors.income(),
+            if (state.monthIncome > 0) t("Saved {0}", d.percent(((state.monthIncome - spent).toDouble() / state.monthIncome).coerceAtLeast(0.0))) else null,
             Modifier.weight(1f), onOpenReports, edit)
     }
 }
@@ -441,12 +446,12 @@ private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) ->
     val d = LocalDisplay.current
     val rows = s?.byCategory?.filter { it.amount > 0 }.orEmpty()
     KCard(onLongClick = edit) {
-        KCardTitle("Where it went", "This month")
-        if (rows.isEmpty()) { Text("Nothing spent yet this month.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); return@KCard }
+        KCardTitle(t("Where it went"), t("This month"))
+        if (rows.isEmpty()) { Text(t("Nothing spent yet this month."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); return@KCard }
         val slices = rows.mapIndexed { i, r -> DonutSlice(r.name, r.amount, r.color?.let { Color(it) } ?: ChartPalette[i % ChartPalette.size]) }
         // A category opens its report; "Uncategorised" opens this month's entries with no category, to sort them out.
         fun open(r: SpendRow) { r.id?.let { onOpenFocus("category", it) } ?: s?.let { onOpenEntries(monthEntries(it, r.name, cat = "-")) } }
-        LabeledDonut(slices, center = "Spent" to d.money(rows.sumOf { it.amount }.rupees(), compact = true), onSlice = { open(rows[it]) })
+        LabeledDonut(slices, center = t("Spent") to d.money(rows.sumOf { it.amount }.rupees(), compact = true), onSlice = { open(rows[it]) })
         val total = rows.sumOf { it.amount }.coerceAtLeast(1)
         rows.take(4).forEachIndexed { i, r ->
             if (i > 0) KDivider()
@@ -472,29 +477,29 @@ private fun AccountsWidget(state: HomeState, onOpenAccount: (String) -> Unit, on
         .sortedBy { it.account.excludeFromReports }
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Accounts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onAddAccount) { Text("Add") }
+            Text(t("Accounts"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onAddAccount) { Text(t("Add")) }
         }
         if (rows.isEmpty() && state.loaded) {
             KCard(onClick = onAddAccount, onLongClick = edit) {
-                KCardTitle("No accounts yet", "Add cash, bank, eSewa or Khalti to start.")
+                KCardTitle(t("No accounts yet"), t("Add cash, bank, eSewa or Khalti to start."))
             }
             return@Column
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 val total = rows.filter { !it.account.excludeFromReports && !it.account.locked && it.account.currency == d.home.code && it.account.kind == AccountKind.NORMAL }.sumOf { it.balance }
-                AccountTile("All your money", d.money(total.rupees()), "${rows.count { !it.account.excludeFromReports }} accounts", dark = true, onClick = {}, onLong = edit)
+                AccountTile(t("All your money"), d.money(total.rupees()), tCount(rows.count { !it.account.excludeFromReports }, "{0} account", "{0} accounts"), dark = true, onClick = {}, onLong = edit)
             }
             items(rows, key = { it.account.id }) { r ->
                 val a = r.account
                 val sub = when {
-                    a.excludeFromReports -> "Held for others"
-                    r.shared -> "Shared with you"
-                    a.locked -> "Locked fund"
-                    a.kind == AccountKind.CREDIT_CARD -> "Credit card"
-                    a.kind == AccountKind.LOAN -> "Loan"
-                    else -> a.institution ?: a.subtype.name.lowercase().replaceFirstChar { it.uppercase() }
+                    a.excludeFromReports -> t("Held for others")
+                    r.shared -> t("Shared with you")
+                    a.locked -> t("Locked fund")
+                    a.kind == AccountKind.CREDIT_CARD -> t("Credit card")
+                    a.kind == AccountKind.LOAN -> t("Loan")
+                    else -> a.institution ?: t(a.subtype.name.lowercase().replaceFirstChar { it.uppercase() })
                 }
                 AccountTile(a.name, d.money(r.balance, d.currency(a.currency)), sub, dark = false, onClick = { onOpenAccount(a.id) }, onLong = edit,
                     negative = r.balance < 0)
@@ -528,8 +533,8 @@ private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBu
     // Nothing to show until a budget exists (Getting started and More → Budgets offer to make one).
     if (live.isEmpty()) return
     KCard(onLongClick = edit) {
-        KCardTitle("Budgets",
-            action = { TextButton(onClick = onOpenBudgets) { Text(if (live.isEmpty()) "Add" else "See all") } })
+        KCardTitle(t("Budgets"),
+            action = { TextButton(onClick = onOpenBudgets) { Text(if (live.isEmpty()) t("Add") else t("See all")) } })
         live.take(3).forEach { b ->
             val used = b.progress.usedFraction
             // Same colours as the Budgets page: orange when the pace runs ahead of the limit, red once it is over.
@@ -538,12 +543,12 @@ private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBu
             Column(Modifier.fillMaxWidth().cardRow().clickable { onOpenBudget(b.budget.id) }.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row {
                     Text(b.budget.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(d.percent(used) + " used", fontWeight = FontWeight.SemiBold, color = if (over) color else MaterialTheme.colorScheme.onSurface)
+                    Text(t("{0} used", d.percent(used)), fontWeight = FontWeight.SemiBold, color = if (over) color else MaterialTheme.colorScheme.onSurface)
                 }
                 LinearProgressIndicator(progress = { used.toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 6.dp).height(8.dp),
                     color = color, drawStopIndicator = {}, gapSize = 0.dp)
                 val left = b.progress.remaining
-                Text(if (left >= 0) d.money(left.rupees()) + " left of " + d.money(b.progress.amount.rupees()) else d.money((-left).rupees()) + " over the limit",
+                Text(if (left >= 0) t("{0} left of {1}", d.money(left.rupees()), d.money(b.progress.amount.rupees())) else t("{0} over the limit", d.money((-left).rupees())),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -555,18 +560,18 @@ private fun UpcomingWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (Stri
     val d = LocalDisplay.current
     if (state.due.isEmpty()) return // only when something is actually due
     KCard(onLongClick = edit) {
-        KCardTitle("Coming up",
-            action = { TextButton(onClick = onOpenBills) { Text(if (state.due.isEmpty()) "Add" else "See all") } })
+        KCardTitle(t("Coming up"),
+            action = { TextButton(onClick = onOpenBills) { Text(if (state.due.isEmpty()) t("Add") else t("See all")) } })
         state.due.take(3).forEachIndexed { i, t ->
             if (i > 0) KDivider()
             Row(Modifier.fillMaxWidth().cardRow().clickable { onOpenTxn(t.txn.id) }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(t.txn.title.ifBlank { "Bill" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.txn.title.ifBlank { app.khutru.ui.i18n.t("Bill") }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(d.money(t.txn.amount, d.currency(state.accountCurrency[t.txn.accountId])) + " · " + d.shortDate(d.localDate(t.txn.date)),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = { vm.skip(t.txn.id) }) { Text("Skip") }
-                FilledTonalButton(onClick = { vm.post(t.txn.id) }) { Text("Paid") }
+                TextButton(onClick = { vm.skip(t.txn.id) }) { Text(app.khutru.ui.i18n.t("Skip")) }
+                FilledTonalButton(onClick = { vm.post(t.txn.id) }) { Text(app.khutru.ui.i18n.t("Paid")) }
             }
         }
     }
@@ -589,14 +594,14 @@ private fun AttentionWidget(vm: HomeViewModel, state: HomeState, onOpenEntries: 
     val dups = state.duplicates
     if (noCategory <= 0 && noPerson <= 0 && negative.isEmpty() && dups.isEmpty()) return
     KCard {
-        KCardTitle("Needs attention")
+        KCardTitle(t("Needs attention"))
         val sum = s
-        if (noCategory > 0 && sum != null) KNavRow("No category", "${d.money(noCategory.rupees())} this month",
-            Icons.AutoMirrored.Filled.HelpOutline) { onOpenEntries(monthEntries(sum, "No category", cat = "-")) }
-        if (noPerson > 0 && sum != null) KNavRow("Nobody set as spender", "${d.money(noPerson.rupees())} this month",
-            Icons.Filled.PersonOff) { onOpenEntries(monthEntries(sum, "Spent by: not set", person = app.khutru.ui.txn.NOT_SET)) }
+        if (noCategory > 0 && sum != null) KNavRow(t("No category"), t("{0} this month", d.money(noCategory.rupees())),
+            Icons.AutoMirrored.Filled.HelpOutline) { onOpenEntries(monthEntries(sum, t("No category"), cat = "-")) }
+        if (noPerson > 0 && sum != null) KNavRow(t("Nobody set as spender"), t("{0} this month", d.money(noPerson.rupees())),
+            Icons.Filled.PersonOff) { onOpenEntries(monthEntries(sum, t("Spent by: not set"), person = app.khutru.ui.txn.NOT_SET)) }
         dups.take(2).forEach { g ->
-            KNavRow("Entered twice?", "${g.title} · ${d.money(g.amount, d.currency(state.accountCurrency[g.accountId]))} × ${g.count} · ${d.shortDate(g.day)}",
+            KNavRow(t("Entered twice?"), "${g.title} · ${d.money(g.amount, d.currency(state.accountCurrency[g.accountId]))} × ${g.count} · ${d.shortDate(g.day)}",
                 Icons.Filled.ContentCopy) {
                 val zone = java.time.ZoneId.systemDefault()
                 onOpenEntries(app.khutru.ui.Routes.entries(g.title, from = g.day.atStartOfDay(zone).toInstant().toEpochMilli(),
@@ -604,7 +609,7 @@ private fun AttentionWidget(vm: HomeViewModel, state: HomeState, onOpenEntries: 
             }
         }
         negative.forEach { r ->
-            KNavRow("${r.account.name} is below zero", "Money in may be missing", Icons.Filled.Warning,
+            KNavRow(t("{0} is below zero", r.account.name), t("Money in may be missing"), Icons.Filled.Warning,
                 value = d.money(r.balance, d.currency(r.account.currency))) { onOpenAccount(r.account.id) }
         }
     }
@@ -626,7 +631,7 @@ private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Uni
     if (rows.size < 2) return
     val total = rows.sumOf { it.amount }.coerceAtLeast(1)
     KCard(onLongClick = edit) {
-        KCardTitle("Who spent", "This month")
+        KCardTitle(t("Who spent"), t("This month"))
         Row(Modifier.fillMaxWidth().height(30.dp).clip(RoundedCornerShape(15.dp))) {
             rows.forEachIndexed { i, r ->
                 val share = r.amount.toFloat() / total
@@ -638,7 +643,7 @@ private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Uni
         }
         rows.forEachIndexed { i, r ->
             // A person opens their report; "Not set" opens this month's expenses nobody is set for, to assign them.
-            Row(Modifier.fillMaxWidth().cardRow().clickable { r.id?.let { onOpenFocus("person", it) } ?: s?.let { onOpenEntries(monthEntries(it, "Spent by: not set", person = app.khutru.ui.txn.NOT_SET)) } }
+            Row(Modifier.fillMaxWidth().cardRow().clickable { r.id?.let { onOpenFocus("person", it) } ?: s?.let { onOpenEntries(monthEntries(it, t("Spent by: not set"), person = app.khutru.ui.txn.NOT_SET)) } }
                 .heightIn(min = 48.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(ChartPalette[i % ChartPalette.size]))
@@ -656,8 +661,8 @@ private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Uni
 private fun RecentWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String) -> Unit, onSeeAll: () -> Unit, edit: (() -> Unit)?) {
     KCard(onLongClick = edit, padding = PaddingValues(start = 0.dp, end = 0.dp, top = 14.dp, bottom = 6.dp)) {
         Box(Modifier.padding(horizontal = 16.dp)) {
-            KCardTitle("Recent", if (state.recent.isEmpty()) "No entries yet" else null,
-                action = { TextButton(onClick = onSeeAll) { Text("See all") } })
+            KCardTitle(t("Recent"), if (state.recent.isEmpty()) t("No entries yet") else null,
+                action = { TextButton(onClick = onSeeAll) { Text(t("See all")) } })
         }
         state.recent.take(5).forEach { t ->
             // Long-press: add it again now (tea, bus fare, the same top-up), or delete it — as in Cashew and YNAB.
@@ -666,10 +671,10 @@ private fun RecentWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String
                 TxnRow(t, state.categories, state.accountNames, state.accountCurrency, onClick = { onOpenTxn(t.txn.id) },
                     onLongClick = { menu = true })
                 androidx.compose.material3.DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(72.dp, 0.dp)) {
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Add again") },
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(app.khutru.ui.i18n.t("Add again")) },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                         onClick = { menu = false; vm.addAgain(t.txn.id) })
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Delete") },
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(app.khutru.ui.i18n.t("Delete")) },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) },
                         onClick = { menu = false; vm.delete(t.txn.id) })
                 }
@@ -689,7 +694,7 @@ private fun TagWidget(vm: HomeViewModel, onOpenTag: (String) -> Unit, edit: (() 
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("#" + tag.name, style = MaterialTheme.typography.titleMedium)
-                Text("On: new entries get this tag · ${tag.count} entries", style = MaterialTheme.typography.bodySmall,
+                Text(app.khutru.ui.i18n.t("On: new entries get this tag") + " · " + tCount(tag.count, "{0} entry", "{0} entries"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(d.money(tag.spent.rupees()), fontWeight = FontWeight.Bold)
@@ -704,7 +709,7 @@ private fun HeatmapWidget(state: HomeState, onOpenEntries: (String) -> Unit, edi
     val max = state.daily.maxOrNull()?.coerceAtLeast(1) ?: 1
     val base = MaterialTheme.colorScheme.primary
     KCard(onLongClick = edit) {
-        KCardTitle("Daily spending", "This month")
+        KCardTitle(t("Daily spending"), t("This month"))
         state.daily.chunked(7).forEachIndexed { w, week ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 week.forEachIndexed { i, v ->
@@ -729,10 +734,15 @@ private fun HeatmapWidget(state: HomeState, onOpenEntries: (String) -> Unit, edi
             }
         }
         val top = state.daily.withIndex().maxByOrNull { it.value }
-        if (top != null && top.value > 0) Text("Biggest day: the ${top.index + 1}${suffix(top.index + 1)}, ${d.money(top.value.rupees())}",
+        if (top != null && top.value > 0) Text(t("Biggest day: the {0}, {1}", if (app.khutru.ui.i18n.Lang.nepali) "${top.index + 1}" else "${top.index + 1}${suffix(top.index + 1)}",
+            d.money(top.value.rupees())),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** "Take-home Rs 50,000" or "Take-home Rs 48,000 after Rs 2,000 tax", in the app's language. */
+private fun takeHome(amount: String, tax: String?): String =
+    if (tax == null) t("Take-home {0}", amount) else t("Take-home {0} after {1} tax", amount, tax)
 
 private fun suffix(n: Int) = if (n in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
 
@@ -746,19 +756,20 @@ private fun NetWorthWidget(state: HomeState, onOpenReports: () -> Unit, edit: ((
     KCard(onClick = onOpenReports, onLongClick = edit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Net worth", style = MaterialTheme.typography.titleMedium)
-                if (loans) Text("Without loans",
+                Text(t("Net worth"), style = MaterialTheme.typography.titleMedium)
+                if (loans) Text(t("Without loans"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(d.money(main.rupees(), compact = true), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                     color = if (main < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
-                if (loans) Text("After loans ${d.money(state.netWorth.rupees(), compact = true)}", style = MaterialTheme.typography.bodySmall,
+                if (loans) Text(t("After loans {0}", d.money(state.netWorth.rupees(), compact = true)), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Text("You have ${d.money(state.have.rupees(), compact = true)}" + (if (state.locked != 0L) " · Funds ${d.money(state.locked.rupees(), compact = true)}" else "") +
-            (if (state.owe > 0) " · You owe ${d.money(state.owe.rupees(), compact = true)}" else ""),
+        Text(t("You have {0}", d.money(state.have.rupees(), compact = true)) +
+            (if (state.locked != 0L) " · " + t("Funds {0}", d.money(state.locked.rupees(), compact = true)) else "") +
+            (if (state.owe > 0) " · " + t("You owe {0}", d.money(state.owe.rupees(), compact = true)) else ""),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.khutru.ui.i18n.t
 
 /*
  * The app's modals, one look everywhere (Cashew style): a bottom sheet with no drag handle, a headline title, the
@@ -104,7 +105,7 @@ fun KConfirmSheet(
     onDismiss: () -> Unit,
     body: String? = null,
     destructive: Boolean = true,
-    dismissLabel: String = "Cancel",
+    dismissLabel: String = t("Cancel"),
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
@@ -173,7 +174,7 @@ fun KOverlaySheet(onDismiss: () -> Unit, animateIn: Boolean = false, content: @C
     Box(Modifier.fillMaxSize()) {
         androidx.compose.animation.AnimatedVisibility(shown, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
-                .clickable(interactionSource = null, indication = null, onClickLabel = "Close", onClick = onDismiss))
+                .clickable(interactionSource = null, indication = null, onClickLabel = t("Close"), onClick = onDismiss))
         }
         // imePadding outside the sheet: it moves up with the keyboard frame by frame; inside, the navigation bar
         // padding is what is left once the keyboard has taken its share.
