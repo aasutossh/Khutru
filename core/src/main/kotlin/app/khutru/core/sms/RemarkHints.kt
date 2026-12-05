@@ -55,27 +55,50 @@ object RemarkHints {
     /** User note after an account-number-like prefix: "23496881Gb4G,chamal" -> "chamal". */
     private val TRAILING_NOTE = Regex("""^[A-Za-z0-9]{8,},\s*(.+)$""")
 
+    /**
+     * The built-in recognitions, shown in the app as templates the user can switch off (Rules → Built-in
+     * recognition). [example] is a bank remark it catches.
+     */
+    enum class Builtin(val title: String, val example: String) {
+        WALLET_LOAD("Wallet top-up → transfer to the wallet", "Load eSewa / 9841…"),
+        CARD_PAYMENT("Credit card bill payment → transfer to the card", "Credit Card PMT 4321"),
+        ATM("ATM withdrawal → transfer to Cash", "ATM / CWDR"),
+        LOAN_INTEREST("Loan interest → the loan's interest", "Interest Recovery, Loan Interest"),
+        LOAN_INSTALLMENT("Loan principal or EMI → the loan's repayment", "Principal Recovery, Installment Recovery, EMI"),
+        QR_PAYMENT("QR payment → the shop's name as the title", "QR PAYMENT-…, SHOP"),
+        BANK_TRANSFER("Bank transfer → names who it was from or to", "FPY, IBFT, CIPS, XFR From …"),
+        NOTE("Your note after the account number → the title", "23496881…, chamal"),
+    }
+
+    /** Built-ins the user switched off (by enum name); set by the app from its settings. */
+    @Volatile var disabled: Set<String> = emptySet()
+    private fun on(b: Builtin) = b.name !in disabled
+
     fun classify(remarks: String?, merchant: String? = null): TxnHint? {
         val r = remarks?.trim().orEmpty()
         val m = merchant?.trim().orEmpty()
 
-        MOS_WALLET.find(r)?.let { g ->
-            return TxnHint(HintKind.WALLET_LOAD, wallet(g.groupValues[1]), g.groupValues[2], g.groupValues[3].trim().ifEmpty { null })
+        if (on(Builtin.WALLET_LOAD)) {
+            MOS_WALLET.find(r)?.let { g ->
+                return TxnHint(HintKind.WALLET_LOAD, wallet(g.groupValues[1]), g.groupValues[2], g.groupValues[3].trim().ifEmpty { null })
+            }
+            LOAD_WALLET.find(r)?.let { g ->
+                return TxnHint(HintKind.WALLET_LOAD, wallet(g.groupValues[1]), g.groupValues[2].ifEmpty { null })
+            }
+            if (m.isNotEmpty() && Regex("""^$WALLETS$""", RE).matches(m)) return TxnHint(HintKind.WALLET_LOAD, wallet(m))
         }
-        LOAD_WALLET.find(r)?.let { g ->
-            return TxnHint(HintKind.WALLET_LOAD, wallet(g.groupValues[1]), g.groupValues[2].ifEmpty { null })
+        if (on(Builtin.CARD_PAYMENT)) CARD_PMT.find(r)?.let { return TxnHint(HintKind.CARD_PAYMENT, reference = it.groupValues[1]) }
+        if (on(Builtin.ATM) && ATM.containsMatchIn(r)) return TxnHint(HintKind.ATM_WITHDRAWAL)
+        if (on(Builtin.LOAN_INTEREST) && INTEREST.containsMatchIn(r)) return TxnHint(HintKind.LOAN_INTEREST)
+        if (on(Builtin.LOAN_INSTALLMENT) && INSTALLMENT.containsMatchIn(r)) return TxnHint(HintKind.LOAN_INSTALLMENT)
+        if (on(Builtin.QR_PAYMENT)) QR.find(r)?.let { return TxnHint(HintKind.QR_PAYMENT, merchant = it.groupValues[1].trim()) }
+        if (on(Builtin.BANK_TRANSFER)) {
+            XFR_FROM.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, counterparty = it.groupValues[1].trim()) }
+            if (TRANSFER.containsMatchIn(r)) return TxnHint(HintKind.BANK_TRANSFER)
+            NPS.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, note = it.groupValues[1].trim().ifEmpty { null }) }
+            BANK_CODE.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, counterparty = it.groupValues[1] + "NPKA") }
         }
-        if (m.isNotEmpty() && Regex("""^$WALLETS$""", RE).matches(m)) return TxnHint(HintKind.WALLET_LOAD, wallet(m))
-        CARD_PMT.find(r)?.let { return TxnHint(HintKind.CARD_PAYMENT, reference = it.groupValues[1]) }
-        if (ATM.containsMatchIn(r)) return TxnHint(HintKind.ATM_WITHDRAWAL)
-        if (INTEREST.containsMatchIn(r)) return TxnHint(HintKind.LOAN_INTEREST)
-        if (INSTALLMENT.containsMatchIn(r)) return TxnHint(HintKind.LOAN_INSTALLMENT)
-        QR.find(r)?.let { return TxnHint(HintKind.QR_PAYMENT, merchant = it.groupValues[1].trim()) }
-        XFR_FROM.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, counterparty = it.groupValues[1].trim()) }
-        if (TRANSFER.containsMatchIn(r)) return TxnHint(HintKind.BANK_TRANSFER)
-        NPS.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, note = it.groupValues[1].trim().ifEmpty { null }) }
-        BANK_CODE.find(r)?.let { return TxnHint(HintKind.BANK_TRANSFER, counterparty = it.groupValues[1] + "NPKA") }
-        TRAILING_NOTE.find(r)?.let { return TxnHint(HintKind.PAYMENT, note = it.groupValues[1].trim()) }
+        if (on(Builtin.NOTE)) TRAILING_NOTE.find(r)?.let { return TxnHint(HintKind.PAYMENT, note = it.groupValues[1].trim()) }
         return null
     }
 

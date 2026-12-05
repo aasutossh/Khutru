@@ -128,7 +128,7 @@ class LoanRepository(
      * message is never recorded twice). Returns the id of the first entry saved, or null when the loan is gone.
      */
     suspend fun recordPayment(loanId: String, payAccountId: String, date: LocalDate, principal: Long, interest: Long,
-                              source: TxnSource = TxnSource.MANUAL, sourceRef: String? = null): String? {
+                              source: TxnSource = TxnSource.MANUAL, sourceRef: String? = null, note: String? = null): String? {
         require(principal >= 0 && interest >= 0 && principal + interest > 0) { "nothing to record" }
         val l = db.loans().get(loanId) ?: return null
         val lent = l.direction == "LENT"
@@ -140,14 +140,14 @@ class LoanRepository(
                 accountId = if (lent) l.accountId else payAccountId, toAccountId = if (lent) payAccountId else l.accountId,
                 amount = principal, date = millis,
                 title = if (lent) "Repayment from ${l.counterparty}" else "EMI principal: ${l.counterparty}", loanId = l.id,
-                source = source, sourceRef = sourceRef,
+                source = source, sourceRef = sourceRef, note = note,
             ))
             if (interest > 0) {
                 val cat = interestCategory(lent)
                 val id = txns.save(TxnDraft(
                     type = if (lent) TxnType.INCOME else TxnType.EXPENSE, accountId = payAccountId, amount = interest, date = millis,
                     title = if (lent) "Interest from ${l.counterparty}" else "Loan interest: ${l.counterparty}",
-                    lines = listOf(LineDraft(cat, interest)), loanId = l.id,
+                    lines = listOf(LineDraft(cat, interest)), loanId = l.id, note = note,
                     source = source, sourceRef = if (first == null) sourceRef else sourceRef?.let { "$it:interest" },
                 ))
                 if (first == null) first = id

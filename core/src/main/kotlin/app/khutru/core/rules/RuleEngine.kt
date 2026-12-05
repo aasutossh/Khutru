@@ -16,6 +16,8 @@ object RuleEngine {
         var transferTo: String? = null
         var ignore: Boolean? = null
         var autoPost: Boolean? = null
+        var loanPart: LoanPart? = null
+        var loanId: String? = null
         val tags = LinkedHashSet<String>()
         val applied = ArrayList<String>()
 
@@ -32,10 +34,12 @@ object RuleEngine {
             transferTo = take(transferTo, a.markTransferTo)
             ignore = take(ignore, a.ignore)
             autoPost = take(autoPost, a.autoPost)
+            // The loan part and its loan come together from one rule.
+            if (loanPart == null && a.loanPayment != null) { loanPart = a.loanPayment; loanId = a.loanId; contributed = true }
             if (tags.addAll(a.addTags)) contributed = true
             if (contributed) applied += rule.id
         }
-        return RuleResult(category, payee, tags, account, title, transferTo, ignore == true, autoPost, applied)
+        return RuleResult(category, payee, tags, account, title, transferTo, ignore == true, autoPost, loanPart, loanId, applied)
     }
 
     fun matches(candidate: Candidate, rule: Rule): Boolean {

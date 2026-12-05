@@ -15,7 +15,7 @@ import java.time.ZoneId
  */
 object EmiAutoRecorder {
     /** The loan and amount recorded, or null when the message was left for review. */
-    suspend fun tryRecord(c: AppContainer, inboxId: String, p: ParsedTxn): Pair<LoanView, Long>? {
+    suspend fun tryRecord(c: AppContainer, inboxId: String, p: ParsedTxn, sender: String = "", raw: String = ""): Pair<LoanView, Long>? {
         val auto = c.settings.autoEmiLoans.first()
         if (auto.isEmpty()) return null
         // Only a message in a known bank's own format, from that bank's sender id, is trusted to post on its own. The
@@ -25,11 +25,15 @@ object EmiAutoRecorder {
         val account = CaptureRepository.matchAccount(p, accs) ?: return null
         if (!CaptureRepository.sameInstitution(account.institution, p.institution)) return null
         val loans = c.loans.views.first()
-        val m = EmiMatcher.match(p, account.id, account.currency, loans) ?: return null
+        // The user's loan rules first ("LN INT" → interest of Home loan); then the built-in wording.
+        val r = c.rules.apply(app.khutru.core.rules.Candidate(p.amountMinor, p.direction, merchant = p.merchant, rawText = raw,
+            sender = sender, institution = p.institution, accountId = account.id))
+        if (r.ignore) return null
+        val m = EmiMatcher.match(p, account.id, account.currency, loans, rulePart = r.loanPayment, ruleLoanId = r.loanId) ?: return null
         if (m.loanId !in auto) return null
         val date = Instant.ofEpochMilli(p.occurredAt).atZone(ZoneId.systemDefault()).toLocalDate()
         val first = c.loans.recordPayment(m.loanId, account.id, date, principal = m.principal, interest = m.interest,
-            source = TxnSource.SMS, sourceRef = inboxId) ?: return null
+            source = TxnSource.SMS, sourceRef = inboxId, note = raw.trim().ifBlank { null }) ?: return null
         c.capture.markPosted(inboxId, first)
         return loans.first { it.loan.id == m.loanId } to p.amountMinor
     }

@@ -362,13 +362,15 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         // A loan EMI the bank took: open as that loan's repayment (principal lowers the loan, interest is the expense),
         // unless a user rule says otherwise.
         val debited = r.accountId?.takeIf { id -> accs.any { it.id == id } } ?: from
-        val emi = if (ruleTransfer == null && r.categoryId == null)
-            app.khutru.data.EmiMatcher.match(p, debited, accs.firstOrNull { it.id == debited }?.currency, c.loans.views.first()) else null
+        val emi = if (r.loanPayment != null || (ruleTransfer == null && r.categoryId == null))
+            app.khutru.data.EmiMatcher.match(p, debited, accs.firstOrNull { it.id == debited }?.currency, c.loans.views.first(),
+                rulePart = r.loanPayment, ruleLoanId = r.loanId) else null
         if (emi != null) return EditTxnUi(
             loaded = true, isNew = true, type = TxnType.EXPENSE, loanMode = LoanMode.REPAY, loanId = emi.loanId,
             expr = if (emi.principal > 0) fmt(emi.principal) else "", interestExpr = if (emi.interest > 0) fmt(emi.interest) else "",
             accountId = debited, title = r.title ?: "Loan EMI",
-            note = listOfNotNull(p.remarks, p.ref?.let { "Ref $it" }).joinToString(" · "),
+            // The whole message, as received: the entry keeps everything the bank said.
+            note = item.raw.trim(),
             date = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalDate(),
             time = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalTime().withSecond(0).withNano(0),
         )
@@ -378,7 +380,8 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             chargeOn = split != null, chargeExpr = split?.let { fmt(it.charge) } ?: "", chargeFromTotal = split?.let { p.amountMinor },
             accountId = r.accountId?.takeIf { id -> accs.any { it.id == id } } ?: from, toAccountId = ruleTransfer ?: to,
             title = r.title ?: chargeMsg?.label ?: title, categoryId = ruleCategory,
-            note = listOfNotNull(p.remarks, p.ref?.let { "Ref $it" }).joinToString(" · "),
+            // The whole message, as received: the entry keeps everything the bank said.
+            note = item.raw.trim(),
             date = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalDate(),
             time = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalTime().withSecond(0).withNano(0),
         )
@@ -547,7 +550,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                     if (entered + interest <= 0) return fail("Enter the principal, the interest or both")
                     val src = inboxId?.let { c.capture.get(it)?.source }
                     val first = c.loans.recordPayment(loanId, account, s.date, principal = entered, interest = interest,
-                        source = src ?: app.khutru.data.db.TxnSource.MANUAL, sourceRef = inboxId)
+                        source = src ?: app.khutru.data.db.TxnSource.MANUAL, sourceRef = inboxId, note = s.note.trim().ifBlank { null })
                     if (inboxId != null && first != null) c.capture.markPosted(inboxId, first)
                 }
                 null -> {}

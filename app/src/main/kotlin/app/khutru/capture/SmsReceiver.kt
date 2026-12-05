@@ -25,6 +25,8 @@ class SmsReceiver : BroadcastReceiver() {
             if (!container.settings.features.first()[app.khutru.settings.Feature.SMS]) return@launch
             // The app may have started just for this message: the notification follows the app's language.
             app.khutru.ui.i18n.Lang.nepali = container.settings.display.first().nepaliLanguage
+            // Read before parsing: the app may have just started for this message.
+            app.khutru.core.sms.RemarkHints.disabled = container.settings.builtinHintsOff.first()
             try {
                 for ((sender, parts) in grouped) {
                     if (sender.isBlank()) continue
@@ -32,7 +34,7 @@ class SmsReceiver : BroadcastReceiver() {
                     val added = container.capture.ingest(sender, body, parts.first().timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis())
                     if (added == null) continue
                     // An EMI for a loan set to "Add EMI automatically" is recorded at once; anything else waits for review.
-                    val emi = runCatching { app.khutru.data.EmiAutoRecorder.tryRecord(container, added.first, added.second) }.getOrNull()
+                    val emi = runCatching { app.khutru.data.EmiAutoRecorder.tryRecord(container, added.first, added.second, sender, body) }.getOrNull()
                     if (emi != null) CaptureNotifier.emiRecorded(context, emi.first.loan.id, emi.first.loan.counterparty, emi.second)
                     else CaptureNotifier.notify(context, added.first, added.second, container.capture.waitingCount())
                 }

@@ -31,9 +31,26 @@ object EmiMatcher {
     private fun dueInterest(v: LoanView): Long? = v.state?.let { s -> if (s.unpaidInterest > 0) s.unpaidInterest else s.nextDue?.interest }?.takeIf { it > 0 }
     private fun duePrincipal(v: LoanView): Long? = dueTotal(v)?.let { t -> dueInterest(v)?.let { t - it } }?.takeIf { it > 0 }
 
-    fun match(p: ParsedTxn, debitedAccountId: String?, accountCurrency: String?, loans: List<LoanView>): EmiMatch? {
+    /**
+     * [rulePart]/[ruleLoanId]: a user rule ("text has 'LN INT' → loan interest of Home loan") decides the part, and the
+     * loan when it names one, before the built-in wording does.
+     */
+    fun match(p: ParsedTxn, debitedAccountId: String?, accountCurrency: String?, loans: List<LoanView>,
+              rulePart: app.khutru.core.rules.LoanPart? = null, ruleLoanId: String? = null): EmiMatch? {
         if (p.direction != Direction.DEBIT || p.amountMinor <= 0) return null
         val amount = p.amountMinor
+        if (rulePart != null) {
+            val usable = loans.filter { !it.loan.closed && !it.loan.deleted && (accountCurrency == null || it.currency == accountCurrency) }
+            val v = ruleLoanId?.let { id -> usable.firstOrNull { it.loan.id == id } }
+                ?: match(p.copy(hint = app.khutru.core.sms.TxnHint(if (rulePart == app.khutru.core.rules.LoanPart.INTEREST) HintKind.LOAN_INTEREST else HintKind.LOAN_INSTALLMENT)),
+                    debitedAccountId, accountCurrency, loans)?.let { m -> usable.firstOrNull { it.loan.id == m.loanId } }
+                ?: return null
+            return when (rulePart) {
+                app.khutru.core.rules.LoanPart.INTEREST -> EmiMatch(v.loan.id, principal = 0, interest = amount)
+                app.khutru.core.rules.LoanPart.PRINCIPAL -> EmiMatch(v.loan.id, principal = amount, interest = 0)
+                app.khutru.core.rules.LoanPart.EMI -> (dueInterest(v) ?: 0).coerceIn(0, amount).let { i -> EmiMatch(v.loan.id, amount - i, i) }
+            }
+        }
         val kind = p.hint?.kind
         val open = loans.filter { v ->
             !v.loan.closed && !v.loan.deleted && v.direction == app.khutru.core.loan.LoanDirection.BORROWED &&

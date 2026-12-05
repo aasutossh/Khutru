@@ -30,7 +30,17 @@ data class Actions(
     val markTransferTo: String? = null,
     val ignore: Boolean? = null,
     val autoPost: Boolean? = null,
+    /**
+     * This message pays a loan: PRINCIPAL (lowers the loan), INTEREST (the interest part) or EMI (the whole instalment,
+     * split interest-first). For banks whose wording the built-in recognition misses.
+     */
+    val loanPayment: LoanPart? = null,
+    /** Which loan [loanPayment] is for; null = worked out from the account and amount. */
+    val loanId: String? = null,
 )
+
+@Serializable
+enum class LoanPart { PRINCIPAL, INTEREST, EMI }
 
 /** Lower [priority] number runs first; ties keep list order. */
 @Serializable
@@ -64,6 +74,8 @@ data class RuleResult(
     val transferToAccountId: String? = null,
     val ignore: Boolean = false,
     val autoPost: Boolean? = null,
+    val loanPayment: LoanPart? = null,
+    val loanId: String? = null,
     /** Matching rules that contributed at least one value, in priority order. */
     val appliedRuleIds: List<String> = emptyList(),
 )

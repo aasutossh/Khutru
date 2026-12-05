@@ -55,6 +55,10 @@ class KhutruApp : Application() {
             perf("start: ensure Me, ${at()}") { container.people.ensureMe() }
             perf("start: generate due, ${at()}") { container.recurring.generateDue() }
         }
+        // Built-in SMS recognitions the user switched off (Rules → Built-in recognition) apply to every message read.
+        container.appScope.launch {
+            container.settings.builtinHintsOff.collect { app.khutru.core.sms.RemarkHints.disabled = it }
+        }
         // The widget hides the amount when privacy mode or the app lock is on: redraw when they change.
         container.appScope.launch {
             kotlinx.coroutines.flow.combine(container.settings.display, container.settings.security) { d, s -> Triple(d.privacyMode, d.homeCurrency, s.appLock) }

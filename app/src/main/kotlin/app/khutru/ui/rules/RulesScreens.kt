@@ -84,13 +84,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
 /** Plain-language summary of a rule: "Contains "bhatbhateni" · money out → Groceries". */
-fun describe(r: Rule, cats: Map<String, CategoryEntity>, accs: Map<String, AccountEntity>): String {
+fun describe(r: Rule, cats: Map<String, CategoryEntity>, accs: Map<String, AccountEntity>, loans: Map<String, String> = emptyMap()): String {
     val c = r.conditions; val a = r.actions
     val ccy = Currencies.NPR
     fun rs(x: Long) = t("Rs {0}", x.toMajorUnits(ccy).stripTrailingZeros().toPlainString())
@@ -105,6 +106,7 @@ fun describe(r: Rule, cats: Map<String, CategoryEntity>, accs: Map<String, Accou
         a.setTitle?.let { t("title \"{0}\"", it) },
         a.markTransferTo?.let { t("transfer to {0}", accs[it]?.name ?: t("an account")) },
         a.setAccount?.let { t("account {0}", accs[it]?.name ?: "") },
+        a.loanPayment?.let { part -> t(loanPartLabel(part)) + (a.loanId?.let { " · " + (loans[it] ?: t("a loan")) } ?: "") },
     ).joinToString(", ")
     return "$whenPart → ${thenPart.ifBlank { t("nothing") }}"
 }
@@ -114,6 +116,10 @@ class RulesViewModel(private val c: AppContainer) : ViewModel() {
     val categories = c.categories.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val accounts = c.accounts.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     fun setEnabled(id: String, on: Boolean) = viewModelScope.launch { c.rules.setEnabled(id, on) }
+    /** Built-in recognitions switched off. */
+    val builtinOff = c.settings.builtinHintsOff.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    fun setBuiltin(name: String, on: Boolean) = viewModelScope.launch { c.settings.setBuiltinHint(name, on) }
+    val loans = c.loans.views.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { RulesViewModel(container()) } } }
 }
 
@@ -125,6 +131,9 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
     val accs by vm.accounts.collectAsStateWithLifecycle()
     val catMap = remember(cats) { cats.associateBy { it.id } }
     val accMap = remember(accs) { accs.associateBy { it.id } }
+    val off by vm.builtinOff.collectAsStateWithLifecycle()
+    val loans by vm.loans.collectAsStateWithLifecycle()
+    val loanNames = remember(loans) { loans.associate { it.loan.id to it.loan.counterparty } }
     KPage(
         title = t("Auto-categorise"),
         onBack = onBack,
@@ -141,9 +150,8 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
                     }
                 }
             }
-            return@KPage
         }
-        item(key = "rules") {
+        if (rules.isNotEmpty()) item(key = "rules") {
             KCard {
                 KCardTitle(t("Your rules"), t("First match wins, from the top"))
                 rules.forEachIndexed { i, (e, r) ->
@@ -153,13 +161,34 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
                         Column(Modifier.weight(1f)) {
                             Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = if (e.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(if (e.enabled) describe(r, catMap, accMap) else t("Off · {0}", describe(r, catMap, accMap)),
+                            Text(if (e.enabled) describe(r, catMap, accMap, loanNames) else t("Off · {0}", describe(r, catMap, accMap, loanNames)),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                         }
                         Switch(e.enabled, { vm.setEnabled(e.id, it) },
                             Modifier.padding(start = 12.dp).semantics { contentDescription = t("Use rule {0}", e.name) })
                     }
                 }
+            }
+        }
+        // What the app already knows from bank wording, as templates: each can be switched off (your rules still run first).
+        item(key = "builtin") {
+            KCard {
+                KCardTitle(t("Built-in recognition"), t("What Khutru reads from bank messages by itself. Your rules come first."))
+                app.khutru.core.sms.RemarkHints.Builtin.entries.forEachIndexed { i, b ->
+                    if (i > 0) KDivider()
+                    val on = b.name !in off
+                    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { vm.setBuiltin(b.name, !on) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t(b.title), style = MaterialTheme.typography.bodyLarge,
+                                color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(t("e.g. {0}", b.example), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(on, { vm.setBuiltin(b.name, it) }, Modifier.padding(start = 12.dp).semantics { contentDescription = t(b.title) })
+                    }
+                }
+                Text(t("Applies to messages that arrive from now on."), Modifier.padding(start = 4.dp, top = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -178,6 +207,9 @@ data class RuleForm(
     val title: String = "",
     val transferTo: String? = null,
     val ignore: Boolean = false,
+    /** "This pays a loan": which part, and which loan (null = worked out from the account and amount). */
+    val loanPart: app.khutru.core.rules.LoanPart? = null,
+    val loanId: String? = null,
     val error: String? = null,
     val done: Boolean = false,
 )
@@ -189,6 +221,9 @@ class RuleEditViewModel(private val c: AppContainer, handle: SavedStateHandle) :
     val form: StateFlow<RuleForm> = _form
     val categories = c.categories.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val accounts = c.accounts.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Open loans you borrowed: what a "This pays a loan" rule can point at. */
+    val loans = c.loans.views.map { l -> l.filter { !it.loan.closed && it.loan.direction == "BORROWED" } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** How many of the last year's captured messages this rule would catch: a quick check before saving. */
     val matches: StateFlow<Int?> = combine(_form, c.db.inbox().observeAll()) { f, items ->
@@ -208,7 +243,7 @@ class RuleEditViewModel(private val c: AppContainer, handle: SavedStateHandle) :
             fun fmt(x: Long?) = x?.toMajorUnits(Currencies.NPR)?.stripTrailingZeros()?.toPlainString().orEmpty()
             _form.value = RuleForm(true, e.id, e.name, r.conditions.textContains.orEmpty(), r.conditions.direction, r.conditions.accountId,
                 fmt(r.conditions.amountMin), fmt(r.conditions.amountMax), r.actions.setCategory, r.actions.setTitle.orEmpty(),
-                r.actions.markTransferTo, r.actions.ignore == true)
+                r.actions.markTransferTo, r.actions.ignore == true, r.actions.loanPayment, r.actions.loanId)
         }
     }
 
@@ -226,10 +261,15 @@ class RuleEditViewModel(private val c: AppContainer, handle: SavedStateHandle) :
     fun save() = viewModelScope.launch {
         val f = _form.value
         val rule = toRule(f) ?: return@launch update { it.copy(error = t("Add the words to look for (or an amount range)")) }
-        if (!f.ignore && f.categoryId == null && f.title.isBlank() && f.transferTo == null)
-            return@launch update { it.copy(error = t("Choose what the rule does: a category, a title, a transfer or ignore")) }
-        val actions = if (f.ignore) Actions(ignore = true) else Actions(setCategory = f.categoryId.takeIf { f.transferTo == null },
-            setTitle = f.title.trim().ifBlank { null }, markTransferTo = f.transferTo)
+        if (!f.ignore && f.categoryId == null && f.title.isBlank() && f.transferTo == null && f.loanPart == null)
+            return@launch update { it.copy(error = t("Choose what the rule does: a category, a title, a transfer, a loan payment or ignore")) }
+        val actions = when {
+            f.ignore -> Actions(ignore = true)
+            // A loan payment decides the whole entry (principal / interest of the loan): no category or transfer with it.
+            f.loanPart != null -> Actions(loanPayment = f.loanPart, loanId = f.loanId, setTitle = f.title.trim().ifBlank { null })
+            else -> Actions(setCategory = f.categoryId.takeIf { f.transferTo == null },
+                setTitle = f.title.trim().ifBlank { null }, markTransferTo = f.transferTo)
+        }
         val name = f.name.trim().ifBlank { rule.conditions.textContains?.replaceFirstChar { it.uppercase() } ?: "Amount rule" }
         c.rules.save(f.id, name, rule.conditions, actions)
         _form.update { it.copy(done = true) }
@@ -253,6 +293,7 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
     val cats by vm.categories.collectAsStateWithLifecycle()
     val accs by vm.accounts.collectAsStateWithLifecycle()
     val matches by vm.matches.collectAsStateWithLifecycle()
+    val loans by vm.loans.collectAsStateWithLifecycle()
     var pickCategory by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     if (f.done) { androidx.compose.runtime.LaunchedEffect(Unit) { onDone() }; return }
@@ -284,6 +325,8 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
                     })
                 when {
                     f.ignore -> RuleNote(t("These messages will be ignored."))
+                    f.loanPart != null -> RuleNote(t("Recorded as {0} of {1}.", t(loanPartLabel(f.loanPart!!)).lowercase(),
+                        f.loanId?.let { id -> loans.firstOrNull { it.loan.id == id }?.loan?.counterparty } ?: t("the loan paid from that account")))
                     f.transferTo != null -> RuleNote(t("Recorded as a transfer to {0}.", accMap[f.transferTo]?.name ?: t("an account")))
                     else -> {
                         Text(t("Put it in"), style = MaterialTheme.typography.labelLarge)
@@ -301,6 +344,7 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
                 amountRange(f.min, f.max),
                 f.accountId?.let { t("Only {0}", accMap[it]?.name ?: t("one account")) },
                 f.transferTo?.let { t("Transfer to {0}", accMap[it]?.name ?: t("an account")) },
+                f.loanPart?.let { t(loanPartLabel(it)) },
                 t("Ignored").takeIf { f.ignore },
                 f.name.trim().takeIf { it.isNotEmpty() }?.let { t("Named \"{0}\"", it) },
             )
@@ -323,6 +367,18 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
                 Text(t("Treat as a transfer to"), style = MaterialTheme.typography.labelLarge)
                 AccountChips(everyday, f.transferTo) { id -> vm.update { it.copy(transferTo = if (it.transferTo == id) null else id) } }
                 KDivider()
+                // For banks whose loan wording the built-in recognition misses ("LN INT", "HL PRIN").
+                Text(t("This pays a loan"), style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf<Pair<app.khutru.core.rules.LoanPart?, String>>(null to t("No")) +
+                    app.khutru.core.rules.LoanPart.entries.map { it to t(loanPartLabel(it)) }, f.loanPart,
+                    { p -> vm.update { it.copy(loanPart = p, loanId = if (p == null) null else it.loanId, transferTo = if (p != null) null else it.transferTo) } })
+                if (f.loanPart != null && loans.isNotEmpty()) {
+                    FilterChip(f.loanId == null, { vm.update { it.copy(loanId = null) } }, label = { Text(t("The loan paid from that account")) })
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        loans.forEach { l -> FilterChip(f.loanId == l.loan.id, { vm.update { it.copy(loanId = l.loan.id) } }, label = { Text(l.loan.counterparty) }) }
+                    }
+                }
+                KDivider()
                 KToggleRow(t("Ignore these messages"), f.ignore, { v -> vm.update { it.copy(ignore = v) } },
                     subtitle = t("For offers, OTPs and failed payments. Search still finds them."))
                 KField(f.name, { v -> vm.update { it.copy(name = v) } }, t("Rule name"))
@@ -337,6 +393,12 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
     if (confirmDelete) app.khutru.ui.components.KConfirmSheet(t("Delete this rule?"), t("Delete"),
         onConfirm = { confirmDelete = false; vm.delete() }, onDismiss = { confirmDelete = false },
         body = t("Entries it already filled in stay as they are."))
+}
+
+internal fun loanPartLabel(p: app.khutru.core.rules.LoanPart) = when (p) {
+    app.khutru.core.rules.LoanPart.PRINCIPAL -> "Loan principal"
+    app.khutru.core.rules.LoanPart.INTEREST -> "Loan interest"
+    app.khutru.core.rules.LoanPart.EMI -> "Whole EMI"
 }
 
 /** Replaces the category field when a More option (transfer, ignore) decides what the rule does. */
