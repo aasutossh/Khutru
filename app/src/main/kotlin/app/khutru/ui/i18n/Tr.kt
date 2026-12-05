@@ -52,6 +52,16 @@ private val NeAgreed: Map<String, String> = mapOf(
     "Tags" to "ट्यागहरू",
     "Person" to "मान्छे",
     "Add people first: More → People." to "पहिले मान्छे थप्नुहोस्: थप → मान्छेहरू।",
+    "In {0}" to "आम्दानी {0}",
+    "In {0} · place" to "{0} मा",
+    "No" to "होइन",
+    "Note" to "टिप्पणी",
+    "Rename" to "नाम बदल्नुहोस्",
+    "Quick entries" to "छिटो कारोबार",
+    "Year in review" to "वर्षको सारांश",
+    "Share {0}" to "{0} सेयर गर्नुहोस्",
+    "Add person" to "मान्छे थप्नुहोस्",
+    "Archived" to "सङ्ग्रहित",
 )
 
 /** [en] in the app's language. Write the English exactly as it shows: it is also the key. */
@@ -72,6 +82,13 @@ fun t(en: String, vararg args: Any?): String {
  * names the meaning for the Nepali list ("Saved · money"), [en] is what English shows.
  */
 fun tOf(key: String, en: String): String = if (!Lang.nepali) en else ne[key] ?: ne[en] ?: en
+
+/** [tOf] with values for {0}, {1} … */
+fun tOf(key: String, en: String, vararg args: Any?): String {
+    var s = tOf(key, en)
+    args.forEachIndexed { i, a -> s = s.replace("{$i}", a.toString()) }
+    return s
+}
 
 /** "1 entry" / "3 entries" in the app's language: [one] and [many] are the English forms, with {0} for the count. */
 fun tCount(n: Int, one: String, many: String, count: String = n.toString()): String = t(if (n == 1) one else many, count)

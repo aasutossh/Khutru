@@ -213,7 +213,7 @@ fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
                     hits.forEachIndexed { i, h ->
                         if (i > 0 || entries.isNotEmpty()) KDivider()
                         val icon = moreEntries.firstOrNull { it.route == h.route }?.icon ?: Icons.Filled.Settings
-                        KNavRow(t(h.title), t("In {0}", t(h.where)), icon) { open(h.route) }
+                        KNavRow(t(h.title), app.khutru.ui.i18n.tOf("In {0} · place", "In {0}", t(h.where)), icon) { open(h.route) }
                     }
                 }
             }
