@@ -113,7 +113,7 @@ fun KPage(
         // bottom bar, which rises with the keyboard). Adding it again left an empty keyboard-sized block over the form.
         LazyColumn(Modifier.fillMaxSize().padding(inner), state = listState ?: rememberLazyListState(), contentPadding = PaddingValues(bottom = 96.dp)) {
             item(key = "k-title") {
-                Row(Modifier.padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.headlineLarge)
                         subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }

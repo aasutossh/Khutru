@@ -7,6 +7,14 @@ package app.khutru.ui.i18n
  */
 object Lang {
     @Volatile var nepali: Boolean = false
+    /** Devanagari digits on: numbers put into phrases ({0} = 4) are written ४. */
+    @Volatile var devanagari: Boolean = false
+}
+
+/** A value for a {n} slot: whole numbers in the app's digits; text (already formatted money, dates) as it is. */
+private fun slot(a: Any?): String = when (a) {
+    is Int, is Long, is Short -> a.toString().let { if (Lang.devanagari) app.khutru.core.calendar.Devanagari.toDevanagariDigits(it) else it }
+    else -> a.toString()
 }
 
 /** Every area's list in one map, built once on first use in Nepali. */
@@ -73,7 +81,7 @@ fun t(en: String): String = if (!Lang.nepali) en else ne[en] ?: en
  */
 fun t(en: String, vararg args: Any?): String {
     var s = t(en)
-    args.forEachIndexed { i, a -> s = s.replace("{$i}", a.toString()) }
+    args.forEachIndexed { i, a -> s = s.replace("{$i}", slot(a)) }
     return s
 }
 
@@ -86,9 +94,9 @@ fun tOf(key: String, en: String): String = if (!Lang.nepali) en else ne[key] ?: 
 /** [tOf] with values for {0}, {1} … */
 fun tOf(key: String, en: String, vararg args: Any?): String {
     var s = tOf(key, en)
-    args.forEachIndexed { i, a -> s = s.replace("{$i}", a.toString()) }
+    args.forEachIndexed { i, a -> s = s.replace("{$i}", slot(a)) }
     return s
 }
 
 /** "1 entry" / "3 entries" in the app's language: [one] and [many] are the English forms, with {0} for the count. */
-fun tCount(n: Int, one: String, many: String, count: String = n.toString()): String = t(if (n == 1) one else many, count)
+fun tCount(n: Int, one: String, many: String, count: String = slot(n)): String = t(if (n == 1) one else many, count)

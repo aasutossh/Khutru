@@ -43,11 +43,19 @@ class Display(val settings: DisplaySettings) {
 
     fun currency(code: String?): Currency = code?.let { Currencies.find(it) } ?: home
 
-    fun money(minor: Long, currency: Currency = home, compact: Boolean = false, showSymbol: Boolean = true): String =
-        MoneyFormatter.format(minor, currency, FormatOptions(
+    fun money(minor: Long, currency: Currency = home, compact: Boolean = false, showSymbol: Boolean = true): String {
+        val s = MoneyFormatter.format(minor, currency, FormatOptions(
             showSymbol = showSymbol, hideZeroDecimals = true, compact = compact,
             devanagariDigits = digits, masked = settings.privacyMode,
         ))
+        if (!settings.nepaliLanguage) return s
+        // In Nepali: रु. for rupees, and short amounts as हजार / लाख / करोड ("रु. १.२ लाख").
+        var n = if (currency.code == "NPR") s.replace("Rs.", "रु.") else s
+        if (compact) n = n.replace(Regex("(?<=[0-9०-९])(Cr|L|K)\\b")) { m ->
+            when (m.value) { "Cr" -> " करोड"; "L" -> " लाख"; else -> " हजार" }
+        }
+        return n
+    }
 
     /**
      * A share as a whole percentage ("38%", or "+12%" with [signed]), in the app's digits: never the phone's, which in

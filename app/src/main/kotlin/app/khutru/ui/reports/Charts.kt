@@ -93,7 +93,8 @@ fun barLabel(d: Display, minor: Long, currency: Currency = d.home): String {
     // Lakh-grouped currencies only shorten from 1 lakh up; "70K" reads better on a bar than "70,000".
     if (currency.grouping == Grouping.LAKH && abs >= 1000 && abs < 100_000) {
         val k = abs / 1000
-        val s = (if (major < 0) "-" else "") + (if (k >= 10) Math.round(k).toString() else "%.1f".format(java.util.Locale.US, k).removeSuffix(".0")) + "K"
+        val s = (if (major < 0) "-" else "") + (if (k >= 10) Math.round(k).toString() else "%.1f".format(java.util.Locale.US, k).removeSuffix(".0")) +
+            (if (d.settings.nepaliLanguage) " हजार" else "K")
         return if (d.settings.devanagariDigits) Devanagari.toDevanagariDigits(s) else s
     }
     // Whole units on a bar: averages ("716.25") read as noise.

@@ -39,3 +39,15 @@ val KhutruTypography = Typography(
     labelMedium = base.labelMedium.k(),
     labelSmall = base.labelSmall.k(),
 )
+
+/**
+ * In Nepali: the page titles without the tight letter spacing, which pulls Devanagari's joined letters apart and made
+ * titles break in the middle of a word ("कारोबा / र").
+ */
+val KhutruTypographyNe: Typography = KhutruTypography.run {
+    // Headings break lines "by phrase" (balanced), which splits Devanagari words; plain breaking keeps them whole.
+    fun TextStyle.ne() = copy(letterSpacing = 0.sp, lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+    copy(displayLarge = displayLarge.ne(), displayMedium = displayMedium.ne(), displaySmall = displaySmall.ne(),
+        headlineLarge = headlineLarge.ne(), headlineMedium = headlineMedium.ne(), headlineSmall = headlineSmall.ne(),
+        titleLarge = titleLarge.ne(), titleMedium = titleMedium.ne(), titleSmall = titleSmall.ne())
+}

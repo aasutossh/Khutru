@@ -109,7 +109,7 @@ fun AppearanceScreen(onBack: () -> Unit) {
             KCard {
                 KCardTitle(t("Language"))
                 KChoiceChips(listOf(false to "English", true to "नेपाली"), disp.nepaliLanguage, { ne ->
-                    scope.launch { settings.setNepaliLanguage(ne); settings.setDevanagariDigits(ne) }
+                    scope.launch { settings.setLanguage(ne) }
                 })
             }
         }

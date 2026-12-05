@@ -30,7 +30,7 @@ val PresetSeeds: List<Pair<String, Color>>
     get() = if (!app.khutru.ui.i18n.Lang.nepali) presetSeedsEn else presetSeedsEn.map { (n, c) -> app.khutru.ui.i18n.t(n) to c }
 
 @Composable
-fun KhutruTheme(settings: AppearanceSettings, content: @Composable () -> Unit) {
+fun KhutruTheme(settings: AppearanceSettings, nepali: Boolean = false, content: @Composable () -> Unit) {
     val dark = when (settings.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
@@ -54,7 +54,8 @@ fun KhutruTheme(settings: AppearanceSettings, content: @Composable () -> Unit) {
         surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFFBFAF8),
         surfaceContainerHigh = Color.White, surfaceContainerHighest = Color.White,
     )
-    MaterialTheme(colorScheme = soft, typography = KhutruTypography, shapes = KhutruShapes, content = content)
+    MaterialTheme(colorScheme = soft, typography = if (nepali) KhutruTypographyNe else KhutruTypography,
+        shapes = KhutruShapes, content = content)
 }
 
 /** The page behind the cards in light mode. */

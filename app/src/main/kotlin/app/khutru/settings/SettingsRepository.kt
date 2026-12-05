@@ -113,6 +113,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAmoledBlack(on: Boolean) = context.dataStore.edit { it[Keys.amoled] = on }
     suspend fun setCalendar(mode: CalendarMode) = context.dataStore.edit { it[Keys.calendar] = mode.name }
     suspend fun setNepaliLanguage(on: Boolean) = context.dataStore.edit { it[Keys.nepali] = on }
+    /** The app's language and its digits in one write: the screen rebuilds on the change, so a second write could be cut off. */
+    suspend fun setLanguage(nepali: Boolean) = context.dataStore.edit { it[Keys.nepali] = nepali; it[Keys.devanagari] = nepali }
     suspend fun setDevanagariDigits(on: Boolean) = context.dataStore.edit { it[Keys.devanagari] = on }
     suspend fun setHomeCurrency(code: String) = context.dataStore.edit { it[Keys.homeCurrency] = code }
     suspend fun setPrivacyMode(on: Boolean) = context.dataStore.edit { it[Keys.privacy] = on }
