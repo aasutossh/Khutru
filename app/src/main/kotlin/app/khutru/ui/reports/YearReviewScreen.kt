@@ -286,7 +286,7 @@ private fun Hero(y: YearReview) {
         Row {
             Stat(t("Earned"), d.money(y.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f))
             Stat(t("Spent"), d.money(y.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
-            Stat(if (y.saved >= 0) t("Saved") else t("Overspent"), d.money(kotlin.math.abs(y.saved), compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+            Stat(if (y.saved >= 0) app.khutru.ui.i18n.tOf("Saved · money", "Saved") else t("Overspent"), d.money(kotlin.math.abs(y.saved), compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
         }
         y.savingsRate?.let { rate ->
             Text(if (rate >= 0) t("You kept {0} of what you earned.", d.percent(rate / 100.0)) else t("You spent {0} more than you earned.", d.percent(-rate / 100.0)),

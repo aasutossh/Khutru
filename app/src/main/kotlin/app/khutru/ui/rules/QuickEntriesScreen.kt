@@ -86,7 +86,7 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
         }
         item(key = "list") {
             KCard {
-                KCardTitle(t("Saved"))
+                KCardTitle(app.khutru.ui.i18n.tOf("Saved · quick entries", "Saved"))
                 all.forEachIndexed { i, q ->
                     if (i > 0) KDivider()
                     val tp = q.template

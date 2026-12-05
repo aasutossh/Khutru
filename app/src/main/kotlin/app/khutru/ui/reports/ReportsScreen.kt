@@ -128,6 +128,8 @@ enum class RangeChoice(private val en: String) {
  * a category's own name stays as the family wrote it.
  */
 internal fun engineName(key: String?, name: String): String = when {
+    // The money-flow "Saved" block is money kept, not "saved" as in stored.
+    (key == null || key.startsWith("\u0000")) && name == "Saved" -> app.khutru.ui.i18n.tOf("Saved · money", name)
     key == null || key.startsWith("\u0000") -> t(name)
     name.endsWith(" (general)") -> t("{0} (general)", name.removeSuffix(" (general)"))
     else -> name

@@ -11,8 +11,48 @@ object Lang {
 
 /** Every area's list in one map, built once on first use in Nepali. */
 private val ne: Map<String, String> by lazy {
-    NeCommon + NeHome + NeTxn + NeReports + NeSettings + NeMoney + NeOther
+    NeCommon + NeHome + NeTxn + NeReports + NeSettings + NeMoney + NeOther + NeAgreed
 }
+
+/**
+ * One word for each idea across the app, where the area lists chose differently (applied last, so it wins), and the
+ * meanings of words used in more than one sense (see [tOf]).
+ */
+private val NeAgreed: Map<String, String> = mapOf(
+    "Category" to "श्रेणी",
+    "No category" to "श्रेणी छैन",
+    "Uncategorised" to "श्रेणी नभएको",
+    "Title" to "शीर्षक",
+    "Transfer" to "स्थानान्तरण",
+    "Entries" to "कारोबारहरू",
+    "{0} entry" to "{0} कारोबार",
+    "{0} entries" to "{0} कारोबार",
+    "Clear" to "खाली गर्नुहोस्",
+    "More" to "थप",
+    "Export" to "निर्यात",
+    "Paid" to "तिरियो",
+    "Received" to "पाइयो",
+    "Saved" to "सेभ भयो",
+    "Saved · money" to "बचत",
+    "Saved · quick entries" to "सेभ गरिएका",
+    "Not set" to "तोकिएको छैन",
+    "Spent by: not set" to "खर्च गर्ने: तोकिएको छैन",
+    "Bank SMS to review" to "जाँच्न बाँकी बैंक SMS",
+    "Where it went" to "पैसा कहाँ गयो",
+    "{0} used" to "{0} खर्च भयो",
+    "Adjustment" to "मिलान",
+    "Show fewer" to "कम देखाउनुहोस्",
+    "Note (optional)" to "टिप्पणी (ऐच्छिक)",
+    "Skipped" to "छोडियो",
+    "Opening balance" to "सुरुको मौज्दात",
+    "Locked" to "रोकिएको",
+    "Paid from" to "तिरेको खाता",
+    "Repayment" to "किस्ता तिराइ",
+    "EMI: {0}" to "किस्ता (EMI): {0}",
+    "Tags" to "ट्यागहरू",
+    "Person" to "मान्छे",
+    "Add people first: More → People." to "पहिले मान्छे थप्नुहोस्: थप → मान्छेहरू।",
+)
 
 /** [en] in the app's language. Write the English exactly as it shows: it is also the key. */
 fun t(en: String): String = if (!Lang.nepali) en else ne[en] ?: en
@@ -26,6 +66,12 @@ fun t(en: String, vararg args: Any?): String {
     args.forEachIndexed { i, a -> s = s.replace("{$i}", a.toString()) }
     return s
 }
+
+/**
+ * For an English word with more than one meaning ("Saved": an entry saved, money saved, saved quick entries): [key]
+ * names the meaning for the Nepali list ("Saved · money"), [en] is what English shows.
+ */
+fun tOf(key: String, en: String): String = if (!Lang.nepali) en else ne[key] ?: ne[en] ?: en
 
 /** "1 entry" / "3 entries" in the app's language: [one] and [many] are the English forms, with {0} for the count. */
 fun tCount(n: Int, one: String, many: String, count: String = n.toString()): String = t(if (n == 1) one else many, count)
