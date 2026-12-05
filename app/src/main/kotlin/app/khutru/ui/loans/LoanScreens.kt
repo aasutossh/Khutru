@@ -481,6 +481,9 @@ class LoanDetailViewModel(private val c: AppContainer, handle: SavedStateHandle)
     val view: StateFlow<LoanView?> = c.loans.views.map { l -> l.firstOrNull { it.loan.id == loanId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     fun setClosed(closed: Boolean) = viewModelScope.launch { c.loans.setClosed(loanId, closed) }
+    /** "Add EMI automatically": this loan's EMI from a bank SMS is recorded without asking. */
+    val autoEmi: StateFlow<Boolean> = c.settings.autoEmiLoans.map { loanId in it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    fun setAutoEmi(on: Boolean) = viewModelScope.launch { c.settings.setAutoEmi(loanId, on) }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { LoanDetailViewModel(container(), createSavedStateHandle()) } } }
 }
@@ -495,6 +498,7 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
     val ccy = d.currency(loan.currency)
     val lent = loan.direction == LoanDirection.LENT
     val closed = loan.loan.closed
+    val smsOn = app.khutru.settings.LocalFeatures.current[app.khutru.settings.Feature.SMS]
 
     KPage(
         title = loan.loan.counterparty,
@@ -533,6 +537,15 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
                         (s.payoffDate?.let { " · " + t("ends {0}", d.date(it)) } ?: ""),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        }
+        // EMIs the bank takes: recognised in its SMS (with Bank SMS on) and, if wanted, recorded without asking.
+        if (!lent && !closed && smsOn) item(key = "auto-emi") {
+            val auto by vm.autoEmi.collectAsStateWithLifecycle()
+            KCard {
+                KToggleRow(t("Add EMI automatically"), auto, vm::setAutoEmi,
+                    subtitle = if (loan.loan.linkedAccountId == null) t("Set the account the EMI is taken from (Edit) so the bank's SMS can be matched")
+                        else t("When the bank's EMI SMS arrives, record it here without asking"))
             }
         }
         if (loan.payments.isNotEmpty()) item(key = "payments") {

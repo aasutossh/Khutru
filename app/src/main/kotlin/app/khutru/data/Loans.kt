@@ -17,6 +17,7 @@ import app.khutru.data.db.KhutruDatabase
 import app.khutru.data.db.LoanEntity
 import app.khutru.data.db.TxnEntity
 import app.khutru.data.db.TxnType
+import app.khutru.data.db.TxnSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -122,27 +123,37 @@ class LoanRepository(
      * Records one payment: principal moves as a transfer between [payAccountId] and the loan account; interest is an
      * expense (borrowed) or income (lent) in the "Loan interest" / "Interest & Dividend" category.
      */
-    suspend fun recordPayment(loanId: String, payAccountId: String, date: LocalDate, principal: Long, interest: Long) {
+    /**
+     * [source]/[sourceRef] mark payments that came from a bank SMS (the inbox item's id on the first entry, so the same
+     * message is never recorded twice). Returns the id of the first entry saved, or null when the loan is gone.
+     */
+    suspend fun recordPayment(loanId: String, payAccountId: String, date: LocalDate, principal: Long, interest: Long,
+                              source: TxnSource = TxnSource.MANUAL, sourceRef: String? = null): String? {
         require(principal >= 0 && interest >= 0 && principal + interest > 0) { "nothing to record" }
-        val l = db.loans().get(loanId) ?: return
+        val l = db.loans().get(loanId) ?: return null
         val lent = l.direction == "LENT"
         val millis = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        var first: String? = null
         db.withTransaction {
-            if (principal > 0) txns.save(TxnDraft(
+            if (principal > 0) first = txns.save(TxnDraft(
                 type = TxnType.TRANSFER,
                 accountId = if (lent) l.accountId else payAccountId, toAccountId = if (lent) payAccountId else l.accountId,
                 amount = principal, date = millis,
                 title = if (lent) "Repayment from ${l.counterparty}" else "EMI principal: ${l.counterparty}", loanId = l.id,
+                source = source, sourceRef = sourceRef,
             ))
             if (interest > 0) {
                 val cat = interestCategory(lent)
-                txns.save(TxnDraft(
+                val id = txns.save(TxnDraft(
                     type = if (lent) TxnType.INCOME else TxnType.EXPENSE, accountId = payAccountId, amount = interest, date = millis,
                     title = if (lent) "Interest from ${l.counterparty}" else "Loan interest: ${l.counterparty}",
                     lines = listOf(LineDraft(cat, interest)), loanId = l.id,
+                    source = source, sourceRef = if (first == null) sourceRef else sourceRef?.let { "$it:interest" },
                 ))
+                if (first == null) first = id
             }
         }
+        return first
     }
 
     private suspend fun interestCategory(lent: Boolean): String? {

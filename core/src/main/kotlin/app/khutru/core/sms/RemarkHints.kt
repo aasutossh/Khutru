@@ -41,8 +41,9 @@ object RemarkHints {
     private val LOAD_WALLET = Regex("""Load\s*$WALLETS(?:\s*/\s*([0-9]+))?""", RE)
     private val CARD_PMT = Regex("""Credit\s*Card\s*(?:PMT|Payment)\s*:?\s*[0-9X*#]*?([0-9]{4})\b""", RE)
     private val ATM = Regex("""^CWDR\b|\bATM\b""", RE)
-    private val INSTALLMENT = Regex("""Installment\s+Recovery|\bEMI\b""", RE)
-    private val INTEREST = Regex("""Interest\s+Recovery""", RE)
+    // Banks that take an EMI as two debits send one SMS for the principal and one for the interest.
+    private val INSTALLMENT = Regex("""Install?ment\s+Recovery|Principal\s+Recovery|Loan\s+Principal|\bEMI\b""", RE)
+    private val INTEREST = Regex("""Interest\s+Recovery|\bInt\.?\s+Recovery|Loan\s+Interest""", RE)
     private val QR = Regex("""^QR\s*PAYMENT[-\s]*[A-Za-z0-9]*\s*,\s*(.+)$""", RE)
     private val XFR_FROM = Regex("""\bXFR\s+(?:From|To)\s+([A-Za-z][A-Za-z ]*)""", RE)
     /** "NPS/pappa": a Nepal Payment System transfer with the user's note. */

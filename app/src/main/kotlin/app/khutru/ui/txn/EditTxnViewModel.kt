@@ -359,6 +359,19 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         val ruleCategory = r.categoryId?.takeIf { ruleTransfer == null }
             ?: chargeMsg?.let { c.categories.chargeCategories()[it] }
         fun fmt(minor: Long) = minor.toMajorUnits(ccy).stripTrailingZeros().toPlainString()
+        // A loan EMI the bank took: open as that loan's repayment (principal lowers the loan, interest is the expense),
+        // unless a user rule says otherwise.
+        val debited = r.accountId?.takeIf { id -> accs.any { it.id == id } } ?: from
+        val emi = if (ruleTransfer == null && r.categoryId == null)
+            app.khutru.data.EmiMatcher.match(p, debited, accs.firstOrNull { it.id == debited }?.currency, c.loans.views.first()) else null
+        if (emi != null) return EditTxnUi(
+            loaded = true, isNew = true, type = TxnType.EXPENSE, loanMode = LoanMode.REPAY, loanId = emi.loanId,
+            expr = if (emi.principal > 0) fmt(emi.principal) else "", interestExpr = if (emi.interest > 0) fmt(emi.interest) else "",
+            accountId = debited, title = r.title ?: "Loan EMI",
+            note = listOfNotNull(p.remarks, p.ref?.let { "Ref $it" }).joinToString(" · "),
+            date = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalDate(),
+            time = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalTime().withSecond(0).withNano(0),
+        )
         return EditTxnUi(
             loaded = true, isNew = true, type = if (ruleTransfer != null) TxnType.TRANSFER else if (chargeMsg != null) TxnType.EXPENSE else type,
             expr = fmt(split?.principal ?: p.amountMinor),
@@ -532,7 +545,10 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                     val interest = if (s.interestExpr.isBlank()) 0 else evalMinor(s.interestExpr, ccy)?.takeIf { it >= 0 } ?: return fail("Fix the interest amount")
                     if (entered < 0) return fail("Fix the principal amount")
                     if (entered + interest <= 0) return fail("Enter the principal, the interest or both")
-                    c.loans.recordPayment(loanId, account, s.date, principal = entered, interest = interest)
+                    val src = inboxId?.let { c.capture.get(it)?.source }
+                    val first = c.loans.recordPayment(loanId, account, s.date, principal = entered, interest = interest,
+                        source = src ?: app.khutru.data.db.TxnSource.MANUAL, sourceRef = inboxId)
+                    if (inboxId != null && first != null) c.capture.markPosted(inboxId, first)
                 }
                 null -> {}
             }

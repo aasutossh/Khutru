@@ -30,7 +30,11 @@ class SmsReceiver : BroadcastReceiver() {
                     if (sender.isBlank()) continue
                     val body = parts.joinToString("") { it.messageBody.orEmpty() }
                     val added = container.capture.ingest(sender, body, parts.first().timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis())
-                    if (added != null) CaptureNotifier.notify(context, added.first, added.second, container.capture.waitingCount())
+                    if (added == null) continue
+                    // An EMI for a loan set to "Add EMI automatically" is recorded at once; anything else waits for review.
+                    val emi = runCatching { app.khutru.data.EmiAutoRecorder.tryRecord(container, added.first, added.second) }.getOrNull()
+                    if (emi != null) CaptureNotifier.emiRecorded(context, emi.first.loan.id, emi.first.loan.counterparty, emi.second)
+                    else CaptureNotifier.notify(context, added.first, added.second, container.capture.waitingCount())
                 }
             } finally {
                 pending.finish()

@@ -52,4 +52,24 @@ object CaptureNotifier {
         // One notification for the inbox, updated as items arrive.
         try { NotificationManagerCompat.from(context).notify(2001, n) } catch (_: SecurityException) { }
     }
+
+    /** A loan EMI from a bank SMS was recorded on its own (Add EMI automatically): says so, opens the loan. */
+    fun emiRecorded(context: Context, loanId: String, loanName: String, amountMinor: Long) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, t("Bank SMS to review"), NotificationManager.IMPORTANCE_DEFAULT))
+        val amount = t("Rs {0}", amountMinor.toMajorUnits(Currencies.NPR).stripTrailingZeros().toPlainString())
+        val publicVersion = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_stat_khutru)
+            .setContentTitle(t("Loan EMI recorded")).build()
+        val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_khutru)
+            .setContentTitle(t("Loan EMI recorded: {0}", amount))
+            .setContentText(loanName)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
+            .setContentIntent(openIntent(context, "loan/$loanId", 2002)).setAutoCancel(true)
+            .build()
+        try { NotificationManagerCompat.from(context).notify(2002, n) } catch (_: SecurityException) { }
+    }
 }

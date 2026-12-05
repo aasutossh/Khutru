@@ -71,6 +71,7 @@ class SettingsRepository(private val context: Context) {
         val pendingInvite = stringPreferencesKey("pending_invite")
         val onboarded = booleanPreferencesKey("onboarded")
         val featuresOff = androidx.datastore.preferences.core.stringSetPreferencesKey("features_off")
+        val autoEmi = androidx.datastore.preferences.core.stringSetPreferencesKey("auto_emi_loans")
         val homeLayout = stringPreferencesKey("home_layout")
         val addSteps = stringPreferencesKey("add_steps")
         val gettingStartedHidden = booleanPreferencesKey("getting_started_hidden")
@@ -112,6 +113,13 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSeedColor(argb: Int) = context.dataStore.edit { it[Keys.seed] = argb }
     suspend fun setAmoledBlack(on: Boolean) = context.dataStore.edit { it[Keys.amoled] = on }
     suspend fun setCalendar(mode: CalendarMode) = context.dataStore.edit { it[Keys.calendar] = mode.name }
+    /** Loans whose EMI, recognised in a bank SMS, is recorded without asking. */
+    val autoEmiLoans: kotlinx.coroutines.flow.Flow<Set<String>> = context.dataStore.data.map { it[Keys.autoEmi] ?: emptySet() }
+    suspend fun setAutoEmi(loanId: String, on: Boolean) = context.dataStore.edit {
+        val now = it[Keys.autoEmi] ?: emptySet()
+        it[Keys.autoEmi] = if (on) now + loanId else now - loanId
+    }
+
     suspend fun setNepaliLanguage(on: Boolean) = context.dataStore.edit { it[Keys.nepali] = on }
     /** The app's language and its digits in one write: the screen rebuilds on the change, so a second write could be cut off. */
     suspend fun setLanguage(nepali: Boolean) = context.dataStore.edit { it[Keys.nepali] = nepali; it[Keys.devanagari] = nepali }

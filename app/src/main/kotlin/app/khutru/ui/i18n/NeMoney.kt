@@ -4,6 +4,11 @@ package app.khutru.ui.i18n
 internal val NeMoney: Map<String, String> = mapOf(
     // ---- shared in this area ----
     "More actions" to "थप विकल्प",
+    "Add EMI automatically" to "किस्ता (EMI) आफैं थप्ने",
+    "Set the account the EMI is taken from (Edit) so the bank's SMS can be matched" to "बैंकको SMS मिलाउन, किस्ता काटिने खाता तोक्नुहोस् (सम्पादन)",
+    "When the bank's EMI SMS arrives, record it here without asking" to "बैंकको किस्ता SMS आउँदा, नसोधी यहाँ राख्ने",
+    "Loan EMI recorded" to "ऋणको किस्ता राखियो",
+    "Loan EMI recorded: {0}" to "ऋणको किस्ता राखियो: {0}",
     "Name" to "नाम",
     "Amount" to "रकम",
     "Amount ({0})" to "रकम ({0})",
