@@ -46,6 +46,7 @@ import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,9 +60,12 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** Ranges for a focus report. */
-enum class FocusRange(val label: String) {
+enum class FocusRange(private val en: String) {
     THIS_MONTH("This month"), LAST_MONTH("Last month"), LAST_12("Last 12 months"),
-    THIS_FY("This fiscal year"), LAST_FY("Last fiscal year"), CUSTOM("Pick dates…"),
+    THIS_FY("This fiscal year"), LAST_FY("Last fiscal year"), CUSTOM("Pick dates…");
+
+    /** Shown in the app's language; the English is the key. */
+    val label: String get() = t(en)
 }
 
 data class FocusReport(
@@ -124,16 +128,16 @@ class FocusReportViewModel(private val c: AppContainer, handle: SavedStateHandle
                 val months = mine.incomeExpense(range, PeriodType.MONTH)
                 val total = months.sumOf { it.expense }
                 val byPerson = entries.filter { it.type == app.khutru.core.report.EntryType.EXPENSE && it.date in range }
-                    .groupBy { it.spentBy }.map { (p, v) -> (people.firstOrNull { it.id == p }?.name ?: "Not set") to v.sumOf { it.amount } }
+                    .groupBy { it.spentBy }.map { (p, v) -> (people.firstOrNull { it.id == p }?.name ?: t("Not set")) to v.sumOf { it.amount } }
                     .sortedByDescending { it.second }
-                FocusReport(people.firstOrNull { it.id == id }?.name ?: "Person", kind, range, total, total.toDouble() / allSpend, months,
+                FocusReport(people.firstOrNull { it.id == id }?.name ?: t("Person"), kind, range, total, total.toDouble() / allSpend, months,
                     months.filter { it.expense > 0 }.let { m -> if (m.isEmpty()) 0 else m.sumOf { it.expense } / m.size },
                     mine.categoryBreakdown(range, income = false), mine.topPayees(range, 8), byPerson)
             } else {
                 val monthly = all.categoryMonthly(range, id)
                 val total = monthly.sumOf { it.second }
                 val months = monthly.map { (p, v) -> FlowBucket(p, 0, v) }
-                FocusReport(cats.firstOrNull { it.id == id }?.name ?: "Category", kind, range, total, total.toDouble() / allSpend, months,
+                FocusReport(cats.firstOrNull { it.id == id }?.name ?: t("Category"), kind, range, total, total.toDouble() / allSpend, months,
                     monthly.filter { it.second > 0 }.let { m -> if (m.isEmpty()) 0 else m.sumOf { it.second } / m.size },
                     all.categoryBreakdown(range, income = false, parentId = id).takeIf { it.size > 1 }.orEmpty(), all.topTitlesIn(range, id))
             }
@@ -156,14 +160,14 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
     val choice by vm.choice.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     KPage(
-        title = s?.title ?: if (vm.kind == "person") "Person" else "Category",
+        title = s?.title ?: if (vm.kind == "person") t("Person") else t("Category"),
         onBack = onBack,
         subtitle = s?.let { d.date(it.range.start) + " – " + d.date(it.range.endInclusive) },
     ) {
         item(key = "range") {
             var picking by remember { mutableStateOf(false) }
             Box(Modifier.padding(horizontal = 16.dp)) {
-                DropPill(if (choice == FocusRange.CUSTOM) "Custom dates" else choice.label, "Period", FocusRange.entries.map { it.label }) { i ->
+                DropPill(if (choice == FocusRange.CUSTOM) t("Custom dates") else choice.label, t("Period"), FocusRange.entries.map { it.label }) { i ->
                     val ch = FocusRange.entries[i]
                     if (ch == FocusRange.CUSTOM) picking = true else vm.choice.value = ch
                 }
@@ -177,24 +181,24 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
         val r = s ?: return@KPage
         item(key = "total") {
             KCard {
-                Text(if (r.kind == "person") "${r.title} spent" else "Spent on ${r.title}", style = MaterialTheme.typography.labelLarge,
+                Text(if (r.kind == "person") t("{0} spent", r.title) else t("Spent on {0}", r.title), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(d.money(r.total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                ChartCaption("${d.percent(r.share)} of all spending · about ${d.money(r.averageMonth / 100 * 100)} a month")
+                ChartCaption(t("{0} of all spending · about {1} a month", d.percent(r.share), d.money(r.averageMonth / 100 * 100)))
                 KDivider()
-                KNavRow("All entries", onClick = { entries(r.title, r.range) })
+                KNavRow(t("All entries"), onClick = { entries(r.title, r.range) })
             }
         }
         // One month has no trend to show.
         if (r.months.size > 1) item(key = "months") {
             KCard {
-                KCardTitle("Month by month")
+                KCardTitle(t("Month by month"))
                 IncomeExpenseBars(r.months, r.months.map { d.month(it.period.start).take(3) }) { i, _ ->
                     val m = r.months[i]
                     entries(r.title + " · " + d.month(m.period.start), m.period.range)
                 }
                 r.months.maxByOrNull { it.expense }?.takeIf { it.expense > 0 }?.let {
-                    Text("Highest: ${d.month(it.period.start)} · ${d.money(it.expense)}", style = MaterialTheme.typography.bodyMedium)
+                    Text(t("Highest: {0} · {1}", d.month(it.period.start), d.money(it.expense)), style = MaterialTheme.typography.bodyMedium)
                 }
                 // Each month with spending opens its entries, as its bar does.
                 r.months.filter { it.expense != 0L }.takeLast(12).forEach { m ->
@@ -205,10 +209,10 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
         }
         if (r.parts.isNotEmpty()) item(key = "parts") {
             KCard {
-                KCardTitle(if (r.kind == "person") "On what" else "Made up of")
+                KCardTitle(if (r.kind == "person") t("On what") else t("Made up of"))
                 ShareList(r.parts.mapIndexed { i, p ->
                     val id = p.categoryId
-                    ShareRow(p.name, p.amount, p.share, chartColor(i),
+                    ShareRow(engineName(id, p.name), p.amount, p.share, chartColor(i),
                         onClick = if (r.kind == "person" && id != null) ({ onOpenCategory(id) }) else null)
                 })
             }
@@ -216,20 +220,20 @@ fun FocusReportScreen(onBack: () -> Unit, onOpenCategory: (String) -> Unit, onOp
         if (r.people.size > 1) item(key = "people") {
             val total = r.people.sumOf { it.second }.coerceAtLeast(1)
             KCard {
-                KCardTitle("Everyone's share")
+                KCardTitle(t("Everyone's share"))
                 ShareList(r.people.mapIndexed { i, (name, amount) -> ShareRow(name, amount, amount.toDouble() / total, chartColor(i)) })
             }
         }
         if (r.titles.isNotEmpty()) item(key = "titles") {
             KCard {
-                KCardTitle("Most spent on")
-                r.titles.forEachIndexed { i, t ->
+                KCardTitle(t("Most spent on"))
+                r.titles.forEachIndexed { i, title ->
                     if (i > 0) KDivider()
                     Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(title.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
-                            Text(d.money(t.amount), fontWeight = FontWeight.SemiBold)
-                            ChartCaption("${t.count}×")
+                            Text(d.money(title.amount), fontWeight = FontWeight.SemiBold)
+                            ChartCaption("${title.count}×")
                         }
                     }
                 }

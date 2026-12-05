@@ -72,6 +72,7 @@ import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -178,38 +179,40 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
     val features = LocalFeatures.current
     val d = LocalDisplay.current
     KPage(
-        title = "Year in review",
+        title = t("Year in review"),
         onBack = onBack,
-        subtitle = s?.let { "FY ${it.fy.label}" + (if (it.running) " so far" else "") + " · " + d.date(it.fy.start) + " – " + d.date(it.fy.endInclusive) },
+        subtitle = s?.let { (if (it.running) t("FY {0} so far", it.fy.label) else t("FY {0}", it.fy.label)) + " · " + d.date(it.fy.start) + " – " + d.date(it.fy.endInclusive) },
     ) {
         val y = s ?: return@KPage
+        val fyLabel = t("FY {0}", y.fy.label)
         item(key = "years") {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                y.years.forEach { fy -> FilterChip(selected = fy == chosen, onClick = { vm.fy.value = fy }, label = { Text("FY " + fy.label) }) }
+                y.years.forEach { fy -> FilterChip(selected = fy == chosen, onClick = { vm.fy.value = fy }, label = { Text(t("FY {0}", fy.label)) }) }
             }
         }
         item(key = "hero") { Hero(y) }
         if (y.flow.total > 0) item(key = "flow") {
             KCard {
-                KCardTitle("Where the money went", "Left: money in · right: spending")
+                KCardTitle(t("Where the money went"), t("Left: money in · right: spending"))
                 MoneyFlowChart(y.flow, y.colors) { n, income ->
-                    onOpenEntries(entriesRoute(n.name + " · FY " + y.fy.label, y.range,
+                    onOpenEntries(entriesRoute(engineName(n.key, n.name) + " · " + fyLabel, y.range,
                         if (income) app.khutru.data.db.TxnType.INCOME else app.khutru.data.db.TxnType.EXPENSE, category = n.key ?: app.khutru.ui.txn.NOT_SET))
                 }
-                if (y.flow.fromSavings > 0) ChartCaption("Spending was more than income, so the gap came from savings.")
+                if (y.flow.fromSavings > 0) ChartCaption(t("Spending was more than income, so the gap came from savings."))
             }
         }
         if (y.months.any { it.income != 0L || it.expense != 0L }) item(key = "months") {
             KCard {
-                KCardTitle("Month by month")
+                KCardTitle(t("Month by month"))
                 IncomeExpenseBars(y.months, y.months.map { d.month(it.period.start).take(3) }) { i, income ->
                     val m = y.months[i]
-                    onOpenEntries(entriesRoute((if (income) "Income · " else "Spent · ") + d.month(m.period.start), m.period.range,
+                    val month = d.month(m.period.start)
+                    onOpenEntries(entriesRoute(if (income) t("Income · {0}", month) else t("Spent · {0}", month), m.period.range,
                         if (income) app.khutru.data.db.TxnType.INCOME else app.khutru.data.db.TxnType.EXPENSE))
                 }
                 y.months.filter { it.income != 0L || it.expense != 0L }.let { active ->
-                    active.maxByOrNull { it.net }?.let { Text("Best: ${d.month(it.period.start)} · saved ${d.money(it.net)}", style = MaterialTheme.typography.bodyMedium) }
-                    active.minByOrNull { it.net }?.takeIf { it.net < 0 }?.let { Text("Hardest: ${d.month(it.period.start)} · overspent ${d.money(-it.net)}", style = MaterialTheme.typography.bodyMedium) }
+                    active.maxByOrNull { it.net }?.let { Text(t("Best: {0} · saved {1}", d.month(it.period.start), d.money(it.net)), style = MaterialTheme.typography.bodyMedium) }
+                    active.minByOrNull { it.net }?.takeIf { it.net < 0 }?.let { Text(t("Hardest: {0} · overspent {1}", d.month(it.period.start), d.money(-it.net)), style = MaterialTheme.typography.bodyMedium) }
                 }
             }
         }
@@ -217,12 +220,13 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
             val total = y.totals.expense.coerceAtLeast(1)
             val up = MoneyColors.expense()
             KCard {
-                KCardTitle("Spending by category", "Change vs the same part of FY ${y.fy.previous().label}")
+                KCardTitle(t("Spending by category"), t("Change vs the same part of FY {0}", y.fy.previous().label))
                 ShareList(y.changes.mapIndexed { i, ch ->
-                    ShareRow(ch.name, ch.now, ch.now.toDouble() / total, chartColor(i), note = changeText(ch.now, ch.before, d.money(kotlin.math.abs(ch.now - ch.before))),
+                    val name = engineName(ch.categoryId, ch.name)
+                    ShareRow(name, ch.now, ch.now.toDouble() / total, chartColor(i), note = changeText(ch.now, ch.before, d.money(kotlin.math.abs(ch.now - ch.before))),
                         noteColor = up.takeIf { ch.now > ch.before && ch.before != 0L },
                         onClick = {
-                            onOpenEntries(entriesRoute(ch.name + " · FY " + y.fy.label, y.range, app.khutru.data.db.TxnType.EXPENSE,
+                            onOpenEntries(entriesRoute(name + " · " + fyLabel, y.range, app.khutru.data.db.TxnType.EXPENSE,
                                 category = ch.categoryId ?: app.khutru.ui.txn.NOT_SET))
                         })
                 })
@@ -232,36 +236,36 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
         val hasTags = features[Feature.TAGS] && tags.any { it.spent > 0 }
         val hasCharges = features[Feature.CHARGES] && y.charges.isNotEmpty()
         val parts = listOfNotNull(
-            if (hasTags) "Trips and events" else null,
-            if (hasCharges) "Bank charges" else null,
-            if (y.largest.isNotEmpty()) "Largest expenses" else null,
+            if (hasTags) t("Trips and events") else null,
+            if (hasCharges) t("Bank charges") else null,
+            if (y.largest.isNotEmpty()) t("Largest expenses") else null,
         )
         if (parts.isNotEmpty()) item(key = "more") {
-            KMoreOptions(title = "More breakdowns", summary = parts.joinToString(" · ")) {
+            KMoreOptions(title = t("More breakdowns"), summary = parts.joinToString(" · ")) {
                 var first = true
                 fun divider(): Boolean = !first.also { first = false }
                 if (hasTags) {
                     if (divider()) KDivider()
                     val spent = tags.filter { it.spent > 0 }
                     val total = spent.sumOf { it.spent }.coerceAtLeast(1)
-                    KCardTitle("Trips and events", "Share of tagged spending")
-                    ShareList(spent.mapIndexed { i, t -> ShareRow("#" + t.name, t.spent, t.spent.toDouble() / total, chartColor(i), onClick = { onOpenTag(t.tagId) }) }, maxRows = 5)
+                    KCardTitle(t("Trips and events"), t("Share of tagged spending"))
+                    ShareList(spent.mapIndexed { i, tag -> ShareRow("#" + tag.name, tag.spent, tag.spent.toDouble() / total, chartColor(i), onClick = { onOpenTag(tag.tagId) }) }, maxRows = 5)
                 }
                 if (hasCharges) {
                     if (divider()) KDivider()
                     val total = y.charges.sumOf { it.amount }
-                    KCardTitle("Bank charges")
+                    KCardTitle(t("Bank charges"))
                     ShareList(y.charges.mapIndexed { i, c -> ShareRow(c.name, c.amount, c.amount.toDouble() / total.coerceAtLeast(1), chartColor(i)) })
-                    Row { Text("Total", Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(d.money(total), fontWeight = FontWeight.SemiBold) }
+                    Row { Text(t("Total"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(d.money(total), fontWeight = FontWeight.SemiBold) }
                 }
                 if (y.largest.isNotEmpty()) {
                     if (divider()) KDivider()
-                    KCardTitle("Largest expenses")
+                    KCardTitle(t("Largest expenses"))
                     y.largest.forEach { e ->
                         Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 48.dp).clickable { onOpenTxn(e.id) }.padding(horizontal = 16.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(e.title.ifBlank { "No title" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(e.title.ifBlank { t("No title") }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 ChartCaption(d.date(e.date))
                             }
                             Text(d.money(e.amount), fontWeight = FontWeight.SemiBold)
@@ -278,19 +282,20 @@ fun YearReviewScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenTag:
 private fun Hero(y: YearReview) {
     val d = LocalDisplay.current
     KCard {
-        KCardTitle("FY ${y.fy.label}" + if (y.running) " so far" else "")
+        KCardTitle(if (y.running) t("FY {0} so far", y.fy.label) else t("FY {0}", y.fy.label))
         Row {
-            Stat("Earned", d.money(y.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f))
-            Stat("Spent", d.money(y.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
-            Stat(if (y.saved >= 0) "Saved" else "Overspent", d.money(kotlin.math.abs(y.saved), compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+            Stat(t("Earned"), d.money(y.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f))
+            Stat(t("Spent"), d.money(y.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f))
+            Stat(if (y.saved >= 0) t("Saved") else t("Overspent"), d.money(kotlin.math.abs(y.saved), compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
         }
         y.savingsRate?.let { rate ->
-            Text(if (rate >= 0) "You kept ${d.percent(rate / 100.0)} of what you earned." else "You spent ${d.percent(-rate / 100.0)} more than you earned.",
+            Text(if (rate >= 0) t("You kept {0} of what you earned.", d.percent(rate / 100.0)) else t("You spent {0} more than you earned.", d.percent(-rate / 100.0)),
                 style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
         }
         if (y.previous.expense > 0) {
             val pct = ((y.totals.expense - y.previous.expense) * 100 / y.previous.expense).toInt()
-            ChartCaption("Spending ${if (pct >= 0) "up" else "down"} ${d.percent(kotlin.math.abs(pct) / 100.0)} on the same part of FY ${y.fy.previous().label}.")
+            val p = d.percent(kotlin.math.abs(pct) / 100.0); val prev = y.fy.previous().label
+            ChartCaption(if (pct >= 0) t("Spending up {0} on the same part of FY {1}.", p, prev) else t("Spending down {0} on the same part of FY {1}.", p, prev))
         }
     }
 }
@@ -299,23 +304,23 @@ private fun Hero(y: YearReview) {
 private fun WorthCard(y: YearReview) {
     val d = LocalDisplay.current
     KCard {
-        KCardTitle("Net worth")
+        KCardTitle(t("Net worth"))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Start of year", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(t("Start of year"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(d.money(y.worthStart), style = MaterialTheme.typography.titleMedium)
             }
             Text("→", style = MaterialTheme.typography.titleLarge)
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(if (y.running) "Today" else "End of year", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (y.running) t("Today") else t("End of year"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(d.money(y.worthEnd), style = MaterialTheme.typography.titleMedium)
             }
         }
         val diff = y.worthEnd - y.worthStart
-        Text((if (diff >= 0) "Up " else "Down ") + d.money(kotlin.math.abs(diff)),
+        Text(if (diff >= 0) t("Up {0}", d.money(diff)) else t("Down {0}", d.money(-diff)),
             color = if (diff >= 0) MoneyColors.income() else MoneyColors.expense(), fontWeight = FontWeight.SemiBold)
         if (y.worthStartAfterLoans != y.worthStart || y.worthEndAfterLoans != y.worthEnd)
-            Text("Without loans. After loans: ${d.money(y.worthStartAfterLoans, compact = true)} → ${d.money(y.worthEndAfterLoans, compact = true)}",
+            Text(t("Without loans. After loans: {0} → {1}", d.money(y.worthStartAfterLoans, compact = true), d.money(y.worthEndAfterLoans, compact = true)),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -327,10 +332,10 @@ private fun Stat(label: String, value: String, color: Color, modifier: Modifier)
 }
 
 private fun changeText(now: Long, before: Long, diff: String): String = when {
-    before == 0L && now > 0 -> "New this year"
-    now == before -> "Same as last year"
-    now > before -> "▲ $diff more than last year"
-    else -> "▼ $diff less than last year"
+    before == 0L && now > 0 -> t("New this year")
+    now == before -> t("Same as last year")
+    now > before -> t("▲ {0} more than last year", diff)
+    else -> t("▼ {0} less than last year", diff)
 }
 
 /**
@@ -364,8 +369,8 @@ fun MoneyFlowChart(flow: MoneyFlow, colors: Map<String, Int>, onNode: ((node: Fl
     val rightColors = flow.uses.mapIndexed { i, n -> colorOf(n, i + 2) }
     val whole = flow.total.coerceAtLeast(1).toDouble()
     fun label(amount: Long) = d.money(amount, compact = true) + " · " + d.percent(amount / whole)
-    val described = "Money flow. In: " + flow.sources.joinToString(", ") { it.name + " " + d.percent(it.amount / whole) } +
-        ". Out: " + flow.uses.joinToString(", ") { it.name + " " + d.percent(it.amount / whole) }
+    val described = t("Money flow. In: {0}. Out: {1}", flow.sources.joinToString(", ") { engineName(it.key, it.name) + " " + d.percent(it.amount / whole) },
+        flow.uses.joinToString(", ") { engineName(it.key, it.name) + " " + d.percent(it.amount / whole) })
     // A category block (its label, bar or ribbon end) opens its entries; Saved, From savings and Other have none.
     fun tappable(n: FlowNode) = n.key != app.khutru.core.report.Reports.SAVED && n.key != app.khutru.core.report.Reports.FROM_SAVINGS &&
         n.key != app.khutru.core.report.Reports.OTHER
@@ -438,7 +443,7 @@ private fun Labels(nodes: List<FlowNode>, pos: List<Pair<Dp, Dp>>, modifier: Mod
             Column(Modifier.fillMaxWidth().offset(y = top).height(h).then(if (onClick != null) Modifier.clickable { onClick(i) } else Modifier)
                 .padding(horizontal = 6.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
-                Text(n.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(engineName(n.key, n.name), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(money(n.amount), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }

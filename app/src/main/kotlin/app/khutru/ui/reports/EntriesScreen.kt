@@ -59,6 +59,8 @@ import app.khutru.ui.components.KDivider
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 import app.khutru.ui.txn.NOT_SET
 import app.khutru.ui.txn.TxnRow
 import kotlinx.coroutines.Dispatchers
@@ -152,7 +154,7 @@ data class EntriesState(
 
 class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : ViewModel() {
     private val zone = ZoneId.systemDefault()
-    val title: String = handle.get<String>("title") ?: "Entries"
+    val title: String = handle.get<String>("title") ?: t("Entries")
     val from: Long = handle.get<String>("from")?.toLongOrNull() ?: 0L
     val to: Long = handle.get<String>("to")?.toLongOrNull() ?: Long.MAX_VALUE
     val query = EntriesQuery(
@@ -218,7 +220,7 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     fun clearSelection() { selected.value = emptySet() }
     fun assignSelected(personId: String?) = viewModelScope.launch {
         val n = c.txns.setSpentBy(selected.value, personId)
-        bulkMessage.value = "Updated $n ${if (n == 1) "entry" else "entries"}" + (if (n < selected.value.size) " (only expenses have a person)" else "")
+        bulkMessage.value = tCount(n, "Updated {0} entry", "Updated {0} entries") + (if (n < selected.value.size) " " + t("(only expenses have a person)") else "")
         selected.value = emptySet()
     }
 
@@ -242,22 +244,24 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
     val toolCount = app.khutru.ui.txn.toolCount(s.filter, s.personFilter, s.sort)
     val personNames = s.people.associate { it.id to it.name }
     val choices = remember(s.categories, s.accounts, s.people, s.tags) { app.khutru.ui.txn.FilterChoices(s.categories, s.accounts, s.people, s.tags) }
-    val dates = if (vm.from > 0 && vm.to < Long.MAX_VALUE) d.date(vm.from) + " – " + d.date(vm.to) else "All dates"
+    val dates = if (vm.from > 0 && vm.to < Long.MAX_VALUE) d.date(vm.from) + " – " + d.date(vm.to) else t("All dates")
+    // Today and Yesterday get the date after them; decided on the day itself, not on the (translated) header text.
+    val today = LocalDate.now(d.zone)
     KPage(
         title = vm.title,
         onBack = onBack,
-        subtitle = if (!s.ready) dates else dates + "\n" + "${s.count} ${if (s.count == 1) "entry" else "entries"} · ${d.money(s.total)} total",
+        subtitle = if (!s.ready) dates else dates + "\n" + tCount(s.count, "{0} entry", "{0} entries") + " · " + t("{0} total", d.money(s.total)),
         actions = {
             if (selecting) {
-                Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 4.dp))
-                TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" Spent by") }
-                IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Cancel selection") }
+                Text(t("{0} selected", selected.size), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 4.dp))
+                TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" " + t("Spent by")) }
+                IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, t("Cancel selection")) }
             } else app.khutru.ui.txn.FilterButton(toolCount) { filtering = true }
         },
     ) {
         if (!s.ready) return@KPage
         item(key = "search") {
-            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = "Search these entries", autoFocus = false,
+            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = t("Search these entries"), autoFocus = false,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         }
         // What is on, each with ✕ to take it off; tapping one opens the sheet.
@@ -272,18 +276,18 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
             }
         }
         if (s.days.isEmpty()) item(key = "empty") {
-            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "No entries",
-                if (s.query.isNotBlank()) "No entry matches \"${s.query.trim()}\"." else if (toolCount > 0) "None match these filters." else null)
+            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, t("No entries"),
+                if (s.query.isNotBlank()) t("No entry matches \"{0}\".", s.query.trim()) else if (toolCount > 0) t("None match these filters.") else null)
         }
         s.days.forEach { (day, list) ->
             if (day == null) item(key = "h-sorted") {
-                Text("${s.sort.label} first", Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 6.dp),
+                Text(t("{0} first", t(s.sort.label)), Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 6.dp),
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else item(key = "h-$day") {
                 val head = d.dayHeader(day)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.Bottom) {
-                    Text(if (head == "Today" || head == "Yesterday") "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
+                    Text(if (day == today || day == today.minusDays(1)) "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val sum = list.sumOf { it.counted }
                     if (sum != 0L) Text(d.money(sum, compact = true), style = MaterialTheme.typography.labelLarge,
@@ -305,7 +309,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                     TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
                         onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = day == null,
                         personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected)
-                    if (e.counted != t.txn.amount && (t.txn.type == TxnType.EXPENSE || t.txn.type == TxnType.INCOME)) Text("Counted here: " + d.money(e.counted),
+                    if (e.counted != t.txn.amount && (t.txn.type == TxnType.EXPENSE || t.txn.type == TxnType.INCOME)) Text(app.khutru.ui.i18n.t("Counted here: {0}", d.money(e.counted)),
                         Modifier.padding(start = 68.dp, end = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -317,11 +321,11 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
         onDismiss = { filtering = false }, onFilter = vm::setFilter, onPerson = vm::setPerson, onSort = vm::setSort, onClear = vm::clearTools,
         showType = vm.query.type == null, showCategory = vm.query.category == null, showAccount = vm.query.account == null,
         showPerson = vm.query.person == null)
-    if (pickPerson) app.khutru.ui.components.KSheet("Spent by", onDismiss = { pickPerson = false },
-        secondaryLabel = "Nobody (clear)", onSecondary = { vm.assignSelected(null); pickPerson = false }) {
-        Text("For the ${selected.size} selected entries (expenses only).", Modifier.padding(start = 4.dp),
+    if (pickPerson) app.khutru.ui.components.KSheet(t("Spent by"), onDismiss = { pickPerson = false },
+        secondaryLabel = t("Nobody (clear)"), onSecondary = { vm.assignSelected(null); pickPerson = false }) {
+        Text(tCount(selected.size, "For the {0} selected entry (expenses only).", "For the {0} selected entries (expenses only)."), Modifier.padding(start = 4.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (s.people.isEmpty()) Text("Add people first: More → People.", Modifier.padding(start = 4.dp))
+        if (s.people.isEmpty()) Text(t("Add people first: More → People."), Modifier.padding(start = 4.dp))
         app.khutru.ui.components.KSheetOptions {
             s.people.forEach { p ->
                 app.khutru.ui.components.KSheetOption(p.name, false, onClick = { vm.assignSelected(p.id); pickPerson = false },

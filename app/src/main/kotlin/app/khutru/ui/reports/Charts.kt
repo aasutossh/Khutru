@@ -64,6 +64,8 @@ import app.khutru.ui.components.Display
 import app.khutru.ui.components.KCardTitle
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
+import app.khutru.ui.i18n.Lang
+import app.khutru.ui.i18n.t
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -75,6 +77,11 @@ val ChartPalette = listOf(
 
 /** Colour for the [i]th item of a ranked list: the palette in order, then grey ("Other") for the long tail. */
 fun chartColor(i: Int): Color = if (i < ChartPalette.size - 1) ChartPalette[i] else ChartPalette.last()
+
+private val nepaliLocale: java.util.Locale = java.util.Locale.forLanguageTag("ne-NP")
+
+/** Locale for weekday names, in the app's language. */
+internal fun dayLocale(): java.util.Locale = if (Lang.nepali) nepaliLocale else java.util.Locale.ENGLISH
 
 /**
  * A short amount for a bar label: "850", "70K", "1.2L", "3Cr" (no symbol). Respects privacy mode and Nepali digits.
@@ -115,8 +122,11 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
     val labelBoth = !single && buckets.size <= 6
     val max = buckets.maxOfOrNull { maxOf(it.income, it.expense) }?.takeIf { it > 0 } ?: 1L
     val described = buckets.zip(labels).joinToString("; ") { (b, l) ->
-        if (single) "$l ${barLabel(d, b.expense, ccy)}" else "$l in ${barLabel(d, b.income, ccy)}, out ${barLabel(d, b.expense, ccy)}"
+        if (single) "$l ${barLabel(d, b.expense, ccy)}" else t("{0} in {1}, out {2}", l, barLabel(d, b.income, ccy), barLabel(d, b.expense, ccy))
     }
+    val chartDescription = t("Bar chart: {0}", described)
+    // Tooltip wording, looked up once here rather than on every frame while scrubbing.
+    val inFmt = t("In {0}"); val outFmt = t("Out {0}")
     // The touched column is read only while drawing, so a press or scrub redraws the chart without recomposing it.
     val touch = rememberChartTouch()
     val tipBg = MaterialTheme.colorScheme.inverseSurface
@@ -127,9 +137,9 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
         .semantics {
             customActions = buckets.indices.flatMap { i ->
                 val l = labels.getOrElse(i) { "" }
-                if (single) listOf(CustomAccessibilityAction("Open $l entries") { tap?.invoke(i, false); true })
-                else listOf(CustomAccessibilityAction("Open $l money in") { tap?.invoke(i, true); true },
-                    CustomAccessibilityAction("Open $l spending") { tap?.invoke(i, false); true })
+                if (single) listOf(CustomAccessibilityAction(t("Open {0} entries", l)) { tap?.invoke(i, false); true })
+                else listOf(CustomAccessibilityAction(t("Open {0} money in", l)) { tap?.invoke(i, true); true },
+                    CustomAccessibilityAction(t("Open {0} spending", l)) { tap?.invoke(i, false); true })
             }
         }
         .pointerInput(buckets.size) {
@@ -142,7 +152,7 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
             }
         }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = "Bar chart: $described" }.then(tapModifier)) {
+        Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = chartDescription }.then(tapModifier)) {
             val top = 16.dp.toPx()
             val h = size.height - top
             val n = buckets.size.coerceAtLeast(1)
@@ -179,7 +189,7 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
                 val b = buckets[hover]
                 val name = labels.getOrElse(hover) { "" }
                 val text = if (single) "$name\n${d.money(b.expense, ccy)}"
-                    else "$name\nIn ${d.money(b.income, ccy)}\nOut ${d.money(b.expense, ccy)}"
+                    else name + "\n" + inFmt.replace("{0}", d.money(b.income, ccy)) + "\n" + outFmt.replace("{0}", d.money(b.expense, ccy))
                 drawChartTooltip(measurer, text, style.copy(color = tipInk, fontSize = 11.sp), tipBg, slot * hover + slot / 2, 0f, 0f)
             }
         }
@@ -190,9 +200,9 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
             }
         }
         if (!single) Row(verticalAlignment = Alignment.CenterVertically) {
-            LegendDot(inc); Spacer(Modifier.width(4.dp)); ChartCaption("Money in")
+            LegendDot(inc); Spacer(Modifier.width(4.dp)); ChartCaption(t("Money in"))
             Spacer(Modifier.width(12.dp))
-            LegendDot(exp); Spacer(Modifier.width(4.dp)); ChartCaption("Spending" + if (labelBoth) "" else " (numbers show spending)")
+            LegendDot(exp); Spacer(Modifier.width(4.dp)); ChartCaption(if (labelBoth) t("Spending") else t("Spending (numbers show spending)"))
         }
     }
 }
@@ -218,7 +228,7 @@ fun ValueBars(values: List<Long>, labels: List<String>?, color: Color, descripti
     val tapModifier = if (onBar == null) Modifier else Modifier
         .semantics {
             customActions = values.indices.map { i ->
-                CustomAccessibilityAction("Open " + (barNames?.getOrNull(i) ?: "bar ${i + 1}")) { tap?.invoke(i); true }
+                CustomAccessibilityAction(t("Open {0}", barNames?.getOrNull(i) ?: t("bar {0}", i + 1))) { tap?.invoke(i); true }
             }
         }
         .pointerInput(values.size) {
@@ -306,7 +316,7 @@ fun ShareList(rows: List<ShareRow>, maxRows: Int = 6, currency: Currency? = null
                 if (click != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.padding(start = 4.dp), tint = MaterialTheme.colorScheme.outline)
             }
         }
-        if (rows.size > maxRows) TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "Show all ${rows.size}") }
+        if (rows.size > maxRows) TextButton(onClick = { all = !all }) { Text(if (all) t("Show fewer") else t("Show all {0}", rows.size)) }
     }
 }
 
@@ -337,7 +347,7 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) 
     if (points.isEmpty()) return
     val tapModifier = if (onPoint == null) Modifier else Modifier
         .semantics {
-            customActions = points.mapIndexed { i, p -> CustomAccessibilityAction("Open ${d.month(p.date)}") { tap?.invoke(i); true } }
+            customActions = points.mapIndexed { i, p -> CustomAccessibilityAction(t("Open {0}", d.month(p.date))) { tap?.invoke(i); true } }
         }
         .pointerInput(points.size) {
             val n = points.size
@@ -349,8 +359,10 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) 
     fun WorthPoint.second(): Long = main() - locked
     val values = points.flatMap { listOf(it.main(), it.second()) } + 0L
     val min = values.min(); val max = values.max().takeIf { it != min } ?: (min + 1)
-    val described = "Net worth${if (loans) " without loans" else ""} from ${d.money(points.first().main(), compact = true)} in ${d.month(points.first().date)} " +
-        "to ${d.money(points.last().main(), compact = true)} in ${d.month(points.last().date)}"
+    val described = t(if (loans) "Net worth without loans from {0} in {1} to {2} in {3}" else "Net worth from {0} in {1} to {2} in {3}",
+        d.money(points.first().main(), compact = true), d.month(points.first().date), d.money(points.last().main(), compact = true), d.month(points.last().date))
+    // Looked up once here rather than on every frame while scrubbing.
+    val withoutLockedFmt = t("Without locked {0}")
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = described }.then(tapModifier)) {
             fun x(i: Int) = if (points.size == 1) size.width / 2 else size.width * i / (points.size - 1)
@@ -373,7 +385,7 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) 
             val hover = touch.hover
             if (hover in points.indices) {
                 val p = points[hover]
-                val text = d.month(p.date) + "\n" + d.money(p.main()) + (if (p.locked != 0L) "\nWithout locked ${d.money(p.second())}" else "")
+                val text = d.month(p.date) + "\n" + d.money(p.main()) + (if (p.locked != 0L) "\n" + withoutLockedFmt.replace("{0}", d.money(p.second())) else "")
                 val py = y(p.main())
                 drawChartTooltip(measurer, text, TextStyle(fontSize = 11.sp, color = tipInk, fontFamily = font, fontWeight = FontWeight.Medium),
                     tipBg, x(hover), py - 6.dp.toPx(), py + 6.dp.toPx())
@@ -411,15 +423,15 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>, 
     val weeks = (ChronoUnit.DAYS.between(firstSunday, end).toInt() / 7) + 1
     val top = daily.maxByOrNull { it.value }
     val byDow = daily.entries.groupBy { it.key.dayOfWeek }.mapValues { (_, v) -> v.sumOf { it.value } }
-    val topDow = byDow.maxByOrNull { it.value }?.key?.name?.lowercase()?.replaceFirstChar { it.uppercase() }
-    val described = "Calendar of daily spending, ${daily.count { it.value > 0 }} days with spending" +
-        (top?.let { ". Biggest day ${d.date(it.key)}, ${d.money(it.value)}" } ?: "")
+    val topDow = byDow.maxByOrNull { it.value }?.key?.getDisplayName(java.time.format.TextStyle.FULL, dayLocale())
+    val described = t("Calendar of daily spending, {0} days with spending", daily.count { it.value > 0 }) +
+        (top?.let { t(". Biggest day {0}, {1}", d.date(it.key), d.money(it.value)) } ?: "")
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // Up to ~2 months: a calendar (weeks as rows, Sunday to Saturday across), big enough to read.
         // Longer ranges: weeks as columns, like a contribution graph.
         val calendar = weeks <= 10
         if (calendar) Row(Modifier.fillMaxWidth()) {
-            listOf("S", "M", "T", "W", "T", "F", "S").forEach {
+            t("S M T W T F S").split(" ").forEach {
                 Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center)
             }
@@ -428,7 +440,7 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>, 
             .semantics {
                 // A long range has hundreds of days; TalkBack lists the days with spending in a calendar-sized one.
                 if (calendar) customActions = daily.keys.filter { (daily[it] ?: 0L) > 0 && !it.isBefore(start) && !it.isAfter(end) }.sorted()
-                    .map { day -> CustomAccessibilityAction("Open ${d.date(day)}") { tap?.invoke(day); true } }
+                    .map { day -> CustomAccessibilityAction(t("Open {0}", d.date(day))) { tap?.invoke(day); true } }
             }
             .pointerInput(start, end, calendar) {
                 fun hit(o: Offset): Int {
@@ -467,14 +479,14 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>, 
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            ChartCaption("Less")
+            ChartCaption(t("Less"))
             listOf(empty, base.copy(alpha = 0.25f), base.copy(alpha = 0.45f), base.copy(alpha = 0.7f), base).forEach {
                 Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(it))
             }
-            ChartCaption("More")
+            ChartCaption(t("More"))
         }
-        if (top != null) ChartCaption("Biggest day: ${d.date(top.key)} · ${d.money(top.value)}")
-        topDow?.let { ChartCaption("You spend most on ${it}s") }
+        if (top != null) ChartCaption(t("Biggest day: {0} · {1}", d.date(top.key), d.money(top.value)))
+        topDow?.let { ChartCaption(t("You spend most on {0}s", it)) }
     }
 }
 
@@ -494,16 +506,16 @@ fun CashFlowTrendCard(buckets: List<FlowBucket>, currency: Currency, modifier: M
     // Callers place this card with their own margins, so it is drawn like a KCard without KCard's outer padding.
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            KCardTitle("Cash in and out")
+            KCardTitle(t("Cash in and out"))
             IncomeExpenseBars(buckets, buckets.map { d.month(it.period.start).take(3) }, currency = currency,
                 onBar = onBar?.let { open -> { i, income -> open(buckets[i], income) } })
             val last = buckets.last()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("In " + d.money(last.income, currency), color = MoneyColors.income(), style = MaterialTheme.typography.bodySmall)
-                Text("Out " + d.money(last.expense, currency), color = MoneyColors.expense(), style = MaterialTheme.typography.bodySmall)
-                Text("Net " + d.money(last.net, currency), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Text(t("In {0}", d.money(last.income, currency)), color = MoneyColors.income(), style = MaterialTheme.typography.bodySmall)
+                Text(t("Out {0}", d.money(last.expense, currency)), color = MoneyColors.expense(), style = MaterialTheme.typography.bodySmall)
+                Text(t("Net {0}", d.money(last.net, currency)), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             }
-            ChartCaption("Totals for ${d.month(last.period.start)}, without transfers between these accounts or corrections.")
+            ChartCaption(t("Totals for {0}, without transfers between these accounts or corrections.", d.month(last.period.start)))
         }
     }
 }

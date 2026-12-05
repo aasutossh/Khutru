@@ -60,6 +60,7 @@ import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -113,9 +114,9 @@ class ForecastViewModel(c: AppContainer) : ViewModel() {
         }
 
         val events = mutableListOf<ForecastEvent>()
-        s.due.forEach { t ->
-            val x = t.txn
-            effect(x.type, x.accountId, x.toAccountId, x.amount, x.toAmount)?.let { events += ForecastEvent(x.date.day(), it, x.title.ifBlank { "Due payment" }, ForecastSource.DUE) }
+        s.due.forEach { due ->
+            val x = due.txn
+            effect(x.type, x.accountId, x.toAccountId, x.amount, x.toAmount)?.let { events += ForecastEvent(x.date.day(), it, x.title.ifBlank { t("Due payment") }, ForecastSource.DUE) }
         }
         s.rules.filter { it.active }.forEach { r ->
             val t = c.recurring.template(r) ?: return@forEach
@@ -132,10 +133,11 @@ class ForecastViewModel(c: AppContainer) : ViewModel() {
             // What is actually unpaid from past instalments (a short payment leaves only the gap, not a whole EMI).
             val coming = open.filter { !it.dueDate.isBefore(today) }
             if (st.arrears > 0) events += ForecastEvent(today, sign * st.arrears,
-                "${v.loan.counterparty}: overdue" + (if (st.overdue.size > 1) " (${st.overdue.size} EMIs)" else ""), ForecastSource.LOAN)
+                if (st.overdue.size > 1) t("{0}: overdue ({1} EMIs)", v.loan.counterparty, st.overdue.size) else t("{0}: overdue", v.loan.counterparty),
+                ForecastSource.LOAN)
             coming.forEachIndexed { i, ins ->
                 val amount = if (i == 0 && st.arrears == 0L) st.nextDueAmount.takeIf { it > 0 } ?: ins.emi else ins.emi
-                events += ForecastEvent(ins.dueDate, sign * amount, "EMI: ${v.loan.counterparty}", ForecastSource.LOAN)
+                events += ForecastEvent(ins.dueDate, sign * amount, t("EMI: {0}", v.loan.counterparty), ForecastSource.LOAN)
             }
         }
         s.accounts.filter { it.kind == AccountKind.CREDIT_CARD && !it.archived && it.id in homeIds }.forEach { card ->
@@ -145,7 +147,7 @@ class ForecastViewModel(c: AppContainer) : ViewModel() {
                 val cyc = CreditCardCycle(card.statementDay ?: return@forEach, card.dueDay ?: return@forEach)
                 cyc.dueDateFor(cyc.periodFor(today).start.minusDays(1)).let { d -> if (d.isBefore(today)) cyc.dueDateFor(cyc.periodFor(today).end) else d }
             }.getOrNull() ?: return@forEach
-            events += ForecastEvent(due, -owed, "${card.name} bill", ForecastSource.CARD_BILL)
+            events += ForecastEvent(due, -owed, t("{0} bill", card.name), ForecastSource.CARD_BILL)
         }
         // Salary: take-home (after SSF, CIT and tax) into the bank on each pay day not yet recorded.
         val salaryCounted = s.salary?.let { it.gross > 0 && it.bankAccountId in liquidIds } == true
@@ -155,7 +157,7 @@ class ForecastViewModel(c: AppContainer) : ViewModel() {
             while (!monthStart.isAfter(end)) {
                 val pay = c.salary.payDate(p, monthStart)
                 if (!pay.isBefore(today) && !pay.isAfter(end) && !c.salary.alreadyRecorded(pay, p.payCalendar)) {
-                    events += ForecastEvent(pay, net - c.salary.taxFor(p, pay), "Salary (take-home)", ForecastSource.SALARY)
+                    events += ForecastEvent(pay, net - c.salary.taxFor(p, pay), t("Salary (take-home)"), ForecastSource.SALARY)
                 }
                 monthStart = if (p.payCalendar == "AD") monthStart.plusMonths(1)
                     else monthStart.plusDays(monthStart.toBsDate().lengthOfMonth().toLong())
@@ -178,21 +180,21 @@ fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: Foreca
     fun m(x: Long) = d.money(x.rupees(), ccy)
     val r = ui.result
     KPage(
-        title = "Forecast",
+        title = t("Forecast"),
         onBack = onBack,
     ) {
         if (r == null) return@KPage
         val neg = r.firstNegative
         item(key = "summary") {
             KCard {
-                Text("Expected on ${d.date(r.days.last().date)}", style = MaterialTheme.typography.labelLarge,
+                Text(t("Expected on {0}", d.date(r.days.last().date)), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(m(r.end), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                     color = if (r.end < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                 Row(Modifier.fillMaxWidth()) {
-                    Stat("Now", m(r.start), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                    Stat("Coming in", (if (r.totalIn > 0) "+" else "") + m(r.totalIn), MoneyColors.income(), Modifier.weight(1f))
-                    Stat("Going out", (if (r.totalOut > 0) "−" else "") + m(r.totalOut), MoneyColors.expense(), Modifier.weight(1f))
+                    Stat(t("Now"), m(r.start), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                    Stat(t("Coming in"), (if (r.totalIn > 0) "+" else "") + m(r.totalIn), MoneyColors.income(), Modifier.weight(1f))
+                    Stat(t("Going out"), (if (r.totalOut > 0) "−" else "") + m(r.totalOut), MoneyColors.expense(), Modifier.weight(1f))
                 }
                 BalanceLine(r, Modifier.fillMaxWidth().height(120.dp))
                 Row(Modifier.fillMaxWidth()) {
@@ -206,8 +208,8 @@ fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: Foreca
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (neg != null) Icons.Filled.Warning else Icons.Filled.CheckCircle, null, tint = fg)
                     Text(
-                        if (neg != null) "Runs short on ${d.date(neg.date)}. Lowest point ${m(r.lowest.balance)} on ${d.date(r.lowest.date)}."
-                        else "Never goes below ${m(r.lowest.balance)} (on ${d.date(r.lowest.date)}).",
+                        if (neg != null) t("Runs short on {0}. Lowest point {1} on {2}.", d.date(neg.date), m(r.lowest.balance), d.date(r.lowest.date))
+                        else t("Never goes below {0} (on {1}).", m(r.lowest.balance), d.date(r.lowest.date)),
                         color = fg, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -215,19 +217,19 @@ fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: Foreca
         }
         item(key = "options") {
             KCard {
-                Text("Look ahead", style = MaterialTheme.typography.labelLarge)
-                KChoiceChips(listOf(30 to "30 days", 60 to "60 days", 90 to "90 days"), ui.horizon, { h -> vm.horizon.value = h })
-                KToggleRow("Count loan EMIs", ui.includeLoans, { vm.includeLoans.value = it })
-                Text("${ui.liquidCount} cash, bank and wallet accounts in ${ui.currency}; locked savings left out." +
-                    (if (!ui.salarySet) " Payday isn't counted: set up Salary with a bank account." else ""),
+                Text(t("Look ahead"), style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(30, 60, 90).map { it to t("{0} days", it) }, ui.horizon, { h -> vm.horizon.value = h })
+                KToggleRow(t("Count loan EMIs"), ui.includeLoans, { vm.includeLoans.value = it })
+                Text(t("{0} cash, bank and wallet accounts in {1}; locked savings left out.", ui.liquidCount, ui.currency) +
+                    (if (!ui.salarySet) " " + t("Payday isn't counted: set up Salary with a bank account.") else ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        item(key = "coming-h") { KSectionLabel("Coming up") }
+        item(key = "coming-h") { KSectionLabel(t("Coming up")) }
         if (r.timeline.isEmpty()) item(key = "empty") {
             KCard {
-                Text("Nothing scheduled", style = MaterialTheme.typography.titleMedium)
-                Text("Bills, loan EMIs, payday and card due days show here.",
+                Text(t("Nothing scheduled"), style = MaterialTheme.typography.titleMedium)
+                Text(t("Bills, loan EMIs, payday and card due days show here."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -235,8 +237,8 @@ fun ForecastScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: Foreca
             item(key = date.toString()) {
                 KCard {
                     val after = evs.last().second
-                    KCardTitle(if (date == r.days.first().date) "Today · " + d.date(date) else d.date(date), action = {
-                        Text("Then " + m(after), style = MaterialTheme.typography.labelMedium,
+                    KCardTitle(if (date == r.days.first().date) t("Today · {0}", d.date(date)) else d.date(date), action = {
+                        Text(t("Then {0}", m(after)), style = MaterialTheme.typography.labelMedium,
                             color = if (after < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     })
                     evs.forEach { (e, _) ->

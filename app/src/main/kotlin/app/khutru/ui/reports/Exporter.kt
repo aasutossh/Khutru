@@ -15,6 +15,7 @@ import app.khutru.core.report.Cell
 import app.khutru.core.report.CsvExport
 import app.khutru.core.report.ReportTable
 import app.khutru.core.report.XlsxExport
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -38,7 +39,8 @@ object Exporter {
         val file = withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "exports").apply { mkdirs() }
             dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
-            val safe = table.title.replace(Regex("""[^\p{L}\p{N}]+"""), "-").trim('-').ifEmpty { "report" }
+            // \p{M}: Nepali vowel signs are marks, so a Nepali title keeps its words whole in the file name.
+            val safe = table.title.replace(Regex("""[^\p{L}\p{M}\p{N}]+"""), "-").trim('-').ifEmpty { "report" }
             val f = File(dir, "khutru-$safe-${System.currentTimeMillis() / 1000}.${format.ext}")
             f.outputStream().use { out ->
                 when (format) {
@@ -59,7 +61,7 @@ object Exporter {
             clipData = ClipData.newRawUri(table.title, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(send, "Share ${table.title}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(send, t("Share {0}", table.title)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun json(t: ReportTable): String = buildJsonObject {
@@ -130,7 +132,7 @@ object Exporter {
             if (y > h - margin - 20) newPage()
             drawRow(r.map(::cellText), body)
         }
-        canvas!!.drawText("Page $page", w - margin - 40, h - 20f, small)
+        canvas!!.drawText(app.khutru.ui.i18n.t("Page {0}", page), w - margin - 40, h - 20f, small)
         doc.finishPage(current!!)
         doc.writeTo(out)
         doc.close()
