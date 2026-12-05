@@ -30,6 +30,7 @@ class DueWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         val due = c.txns.due.first()
         val today = System.currentTimeMillis()
         val overdueOrToday = due.count { it.txn.date <= today + 12 * 3_600_000L }
+        app.khutru.ui.i18n.Lang.nepali = c.settings.display.first().nepaliLanguage
         if (created > 0 || overdueOrToday > 0) notifyDue(applicationContext, overdueOrToday, due.size)
         return Result.success()
     }
@@ -51,17 +52,17 @@ class DueWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             ) return
             val nm = context.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26) {
-                nm.createNotificationChannel(NotificationChannel(CHANNEL, "Due payments", NotificationManager.IMPORTANCE_DEFAULT))
+                nm.createNotificationChannel(NotificationChannel(CHANNEL, app.khutru.ui.i18n.t("Due payments"), NotificationManager.IMPORTANCE_DEFAULT))
             }
             val open = PendingIntent.getActivity(
                 context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            val title = if (dueNow > 0) "$dueNow payment${if (dueNow > 1) "s" else ""} due" else "Upcoming payments"
+            val title = if (dueNow > 0) app.khutru.ui.i18n.tCount(dueNow, "{0} payment due", "{0} payments due") else app.khutru.ui.i18n.t("Upcoming payments")
             val n = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_khutru)
                 .setContentTitle(title)
-                .setContentText("Open Khutru to post or skip ($total waiting).")
+                .setContentText(app.khutru.ui.i18n.t("Open Khutru to post or skip ({0} waiting).", total))
                 .setContentIntent(open).setAutoCancel(true)
                 .build()
             try { NotificationManagerCompat.from(context).notify(1001, n) } catch (e: SecurityException) { /* permission revoked */ }

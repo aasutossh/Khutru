@@ -16,6 +16,7 @@ import app.khutru.data.db.TxnType
 import app.khutru.settings.SettingsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -126,19 +127,19 @@ class SalaryRepository(
 
     /** The split for a profile; throws [SalaryException] for an incomplete setup. [preview] allows unchosen fund accounts. */
     fun split(p: SalaryProfile, preview: Boolean = false): SalarySplit {
-        if (p.gross <= 0) throw SalaryException("Enter the gross salary")
+        if (p.gross <= 0) throw SalaryException(t("Enter the gross salary"))
         val rules = buildList {
             if (p.ssf) {
-                val acc = p.ssfAccountId ?: if (preview) "" else throw SalaryException("Choose the SSF account")
+                val acc = p.ssfAccountId ?: if (preview) "" else throw SalaryException(t("Choose the SSF account"))
                 add(DeductionRule("SSF (employee 11%)".replace("11", (p.ssfEmployeeBp / 100.0).fmt()), DeductionShare.EMPLOYEE, acc, percentOfBasicBp = p.ssfEmployeeBp))
                 add(DeductionRule("SSF (employer 20%)".replace("20", (p.ssfEmployerBp / 100.0).fmt()), DeductionShare.EMPLOYER, acc, percentOfBasicBp = p.ssfEmployerBp))
             }
-            if (p.citAmount > 0) add(DeductionRule("CIT", DeductionShare.EMPLOYEE, p.citAccountId ?: if (preview) "" else throw SalaryException("Choose the CIT account"), fixedAmount = p.citAmount))
+            if (p.citAmount > 0) add(DeductionRule("CIT", DeductionShare.EMPLOYEE, p.citAccountId ?: if (preview) "" else throw SalaryException(t("Choose the CIT account")), fixedAmount = p.citAmount))
         }
         val s = try {
             SalaryDeductions.split(p.gross, rules, if (p.basic > 0) p.basic else p.gross, EmployerShareMode.valueOf(p.employerMode))
-        } catch (e: IllegalArgumentException) { throw SalaryException(e.message ?: "Deductions are larger than the salary") }
-        if (!p.autoTax && p.tds > s.netTakeHome) throw SalaryException("Tax is larger than the take-home pay")
+        } catch (e: IllegalArgumentException) { throw SalaryException(e.message?.let { t(it) } ?: t("Deductions are larger than the salary")) }
+        if (!p.autoTax && p.tds > s.netTakeHome) throw SalaryException(t("Tax is larger than the take-home pay"))
         return s
     }
 
@@ -216,7 +217,7 @@ class SalaryRepository(
     suspend fun recordBonus(p: SalaryProfile, date: LocalDate, amount: Long, accountId: String, title: String = "Bonus", tax: Long? = null): Long {
         require(amount > 0)
         val tds = tax ?: if (p.autoTax) estimate(p, date, amount)?.bonusTax ?: 0 else 0
-        if (tds > amount) throw SalaryException("Tax is larger than the bonus")
+        if (tds > amount) throw SalaryException(t("Tax is larger than the bonus"))
         val ms = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         val (_, bonusCat, taxCat) = salaryCategories()
         // "salary:bonus:…" so the year's tax counts it as income and its TDS as withheld, but not as a month of salary.
@@ -256,24 +257,24 @@ class SalaryRepository(
      * tax as an expense. The take-home that stays in the bank equals the payslip's net pay minus tax.
      */
     suspend fun preview(p: SalaryProfile, date: LocalDate, extra: Long = 0, edits: SalaryEdits = SalaryEdits()): SalaryPreview {
-        val q = edits.gross?.let { g -> if (g <= 0) throw SalaryException("Enter the gross salary") else p.copy(gross = g) } ?: p
+        val q = edits.gross?.let { g -> if (g <= 0) throw SalaryException(t("Enter the gross salary")) else p.copy(gross = g) } ?: p
         val s = split(q)
         val transfers = s.lines.filter { it.kind == SalaryLineKind.TRANSFER }.map { l ->
-            edits.lines[l.name]?.let { v -> if (v < 0) throw SalaryException("${l.name} can't be negative") else l.copy(amount = v) } ?: l
+            edits.lines[l.name]?.let { v -> if (v < 0) throw SalaryException(t("{0} can't be negative", l.name)) else l.copy(amount = v) } ?: l
         }
         val onTop = EmployerShareMode.valueOf(q.employerMode) == EmployerShareMode.ON_TOP
         val income = q.gross + if (onTop) transfers.filter { it.share == DeductionShare.EMPLOYER }.sumOf { it.amount } else 0L
         val tds = edits.tds ?: taxFor(q, date, extra)
-        if (tds < 0) throw SalaryException("Tax can't be negative")
+        if (tds < 0) throw SalaryException(t("Tax can't be negative"))
         return SalaryPreview(income, transfers, extra, tds)
     }
 
     suspend fun record(p: SalaryProfile, date: LocalDate, extra: Long = 0, edits: SalaryEdits = SalaryEdits()): Long {
         val pv = preview(p, date, extra, edits)
-        if (pv.income + extra < pv.transfers.sumOf { it.amount }) throw SalaryException("Contributions are larger than the salary")
-        if (pv.takeHome < 0) throw SalaryException("Tax is larger than the take-home pay")
+        if (pv.income + extra < pv.transfers.sumOf { it.amount }) throw SalaryException(t("Contributions are larger than the salary"))
+        if (pv.takeHome < 0) throw SalaryException(t("Tax is larger than the take-home pay"))
         val tds = pv.tds
-        val bank = p.bankAccountId ?: throw SalaryException("Choose the account the salary comes into")
+        val bank = p.bankAccountId ?: throw SalaryException(t("Choose the account the salary comes into"))
         val ms = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         val (salaryCat, bonusCat, taxCat) = salaryCategories()
         val ref = refFor(date, p.payCalendar)

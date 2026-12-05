@@ -74,6 +74,8 @@ import app.khutru.ui.components.KMoreOptions
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 import app.khutru.ui.txn.AccountChips
 import app.khutru.ui.txn.CategoryField
 import app.khutru.ui.txn.CategoryPickerSheet
@@ -91,20 +93,20 @@ import java.math.BigDecimal
 fun describe(r: Rule, cats: Map<String, CategoryEntity>, accs: Map<String, AccountEntity>): String {
     val c = r.conditions; val a = r.actions
     val ccy = Currencies.NPR
-    fun rs(x: Long) = "Rs " + x.toMajorUnits(ccy).stripTrailingZeros().toPlainString()
+    fun rs(x: Long) = t("Rs {0}", x.toMajorUnits(ccy).stripTrailingZeros().toPlainString())
     val whenPart = listOfNotNull(
-        c.textContains?.let { "contains \"$it\"" },
-        c.direction?.let { if (it == Direction.DEBIT) "money out" else "money in" },
-        c.accountId?.let { "in ${accs[it]?.name ?: "an account"}" },
-        c.amountMin?.let { "from ${rs(it)}" }, c.amountMax?.let { "up to ${rs(it)}" },
+        c.textContains?.let { t("contains \"{0}\"", it) },
+        c.direction?.let { if (it == Direction.DEBIT) t("money out") else t("money in") },
+        c.accountId?.let { t("in {0}", accs[it]?.name ?: t("an account")) },
+        c.amountMin?.let { t("from {0}", rs(it)) }, c.amountMax?.let { t("up to {0}", rs(it)) },
     ).joinToString(" · ").replaceFirstChar { it.uppercase() }
-    val thenPart = if (a.ignore == true) "ignore" else listOfNotNull(
-        a.setCategory?.let { cats[it]?.name ?: "a category" },
-        a.setTitle?.let { "title \"$it\"" },
-        a.markTransferTo?.let { "transfer to ${accs[it]?.name ?: "an account"}" },
-        a.setAccount?.let { "account ${accs[it]?.name ?: ""}" },
+    val thenPart = if (a.ignore == true) t("ignore") else listOfNotNull(
+        a.setCategory?.let { cats[it]?.name ?: t("a category") },
+        a.setTitle?.let { t("title \"{0}\"", it) },
+        a.markTransferTo?.let { t("transfer to {0}", accs[it]?.name ?: t("an account")) },
+        a.setAccount?.let { t("account {0}", accs[it]?.name ?: "") },
     ).joinToString(", ")
-    return "$whenPart → ${thenPart.ifBlank { "nothing" }}"
+    return "$whenPart → ${thenPart.ifBlank { t("nothing") }}"
 }
 
 class RulesViewModel(private val c: AppContainer) : ViewModel() {
@@ -124,18 +126,18 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
     val catMap = remember(cats) { cats.associateBy { it.id } }
     val accMap = remember(accs) { accs.associateBy { it.id } }
     KPage(
-        title = "Auto-categorise",
+        title = t("Auto-categorise"),
         onBack = onBack,
         floatingActionButton = {
-            if (rules.isNotEmpty()) ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New rule") })
+            if (rules.isNotEmpty()) ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text(t("New rule")) })
         },
     ) {
         if (rules.isEmpty()) {
             item(key = "empty") {
                 KCard {
-                    EmptyState(Icons.Filled.AutoFixHigh, "No rules yet",
-                        "For example: SMS that say \"Bhatbhateni\" go to Groceries.") {
-                        Button(onClick = { onEdit(null) }, Modifier.heightIn(min = 48.dp)) { Text("Add a rule") }
+                    EmptyState(Icons.Filled.AutoFixHigh, t("No rules yet"),
+                        t("For example: SMS that say \"Bhatbhateni\" go to Groceries.")) {
+                        Button(onClick = { onEdit(null) }, Modifier.heightIn(min = 48.dp)) { Text(t("Add a rule")) }
                     }
                 }
             }
@@ -143,7 +145,7 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
         }
         item(key = "rules") {
             KCard {
-                KCardTitle("Your rules", "First match wins, from the top")
+                KCardTitle(t("Your rules"), t("First match wins, from the top"))
                 rules.forEachIndexed { i, (e, r) ->
                     if (i > 0) KDivider()
                     Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { onEdit(e.id) }.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -151,11 +153,11 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
                         Column(Modifier.weight(1f)) {
                             Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = if (e.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(if (e.enabled) describe(r, catMap, accMap) else "Off · " + describe(r, catMap, accMap),
+                            Text(if (e.enabled) describe(r, catMap, accMap) else t("Off · {0}", describe(r, catMap, accMap)),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                         }
                         Switch(e.enabled, { vm.setEnabled(e.id, it) },
-                            Modifier.padding(start = 12.dp).semantics { contentDescription = "Use rule ${e.name}" })
+                            Modifier.padding(start = 12.dp).semantics { contentDescription = t("Use rule {0}", e.name) })
                     }
                 }
             }
@@ -223,9 +225,9 @@ class RuleEditViewModel(private val c: AppContainer, handle: SavedStateHandle) :
 
     fun save() = viewModelScope.launch {
         val f = _form.value
-        val rule = toRule(f) ?: return@launch update { it.copy(error = "Add the words to look for (or an amount range)") }
+        val rule = toRule(f) ?: return@launch update { it.copy(error = t("Add the words to look for (or an amount range)")) }
         if (!f.ignore && f.categoryId == null && f.title.isBlank() && f.transferTo == null)
-            return@launch update { it.copy(error = "Choose what the rule does: a category, a title, a transfer or ignore") }
+            return@launch update { it.copy(error = t("Choose what the rule does: a category, a title, a transfer or ignore")) }
         val actions = if (f.ignore) Actions(ignore = true) else Actions(setCategory = f.categoryId.takeIf { f.transferTo == null },
             setTitle = f.title.trim().ifBlank { null }, markTransferTo = f.transferTo)
         val name = f.name.trim().ifBlank { rule.conditions.textContains?.replaceFirstChar { it.uppercase() } ?: "Amount rule" }
@@ -259,35 +261,35 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
     val everyday = accs.filter { !it.archived && it.kind != AccountKind.LOAN }
     var menu by remember { mutableStateOf(false) }
     KPage(
-        title = if (f.id == null) "New rule" else "Edit rule",
+        title = if (f.id == null) t("New rule") else t("Edit rule"),
         onBack = onDone,
         actions = {
             if (f.id != null) Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, t("More actions")) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Delete rule", color = MaterialTheme.colorScheme.error) },
+                    DropdownMenuItem(text = { Text(t("Delete rule"), color = MaterialTheme.colorScheme.error) },
                         onClick = { menu = false; confirmDelete = true })
                 }
             }
         },
-        bottomBar = { if (f.loaded) KBottomAction("Save rule", vm::save) },
+        bottomBar = { if (f.loaded) KBottomAction(t("Save rule"), vm::save) },
     ) {
         if (!f.loaded) return@KPage
         item(key = "main") {
             KCard {
-                KField(f.contains, { v -> vm.update { it.copy(contains = v) } }, "When the SMS or title contains",
-                    placeholder = "e.g. Bhatbhateni, NEA, Daraz",
+                KField(f.contains, { v -> vm.update { it.copy(contains = v) } }, t("When the SMS or title contains"),
+                    placeholder = t("e.g. Bhatbhateni, NEA, Daraz"),
                     hint = matches?.let { n ->
-                        if (n == 0) "No message from the last year matches yet" else "Matches $n ${if (n == 1) "message" else "messages"} from the last year"
+                        if (n == 0) t("No message from the last year matches yet") else tCount(n, "Matches {0} message from the last year", "Matches {0} messages from the last year")
                     })
                 when {
-                    f.ignore -> RuleNote("These messages will be ignored.")
-                    f.transferTo != null -> RuleNote("Recorded as a transfer to ${accMap[f.transferTo]?.name ?: "an account"}.")
+                    f.ignore -> RuleNote(t("These messages will be ignored."))
+                    f.transferTo != null -> RuleNote(t("Recorded as a transfer to {0}.", accMap[f.transferTo]?.name ?: t("an account")))
                     else -> {
-                        Text("Put it in", style = MaterialTheme.typography.labelLarge)
+                        Text(t("Put it in"), style = MaterialTheme.typography.labelLarge)
                         CategoryField(f.categoryId?.let { catMap[it] }, catMap) { pickCategory = true }
-                        KField(f.title, { v -> vm.update { it.copy(title = v) } }, "Also set the title (optional)",
-                            placeholder = "e.g. Groceries at Bhatbhateni")
+                        KField(f.title, { v -> vm.update { it.copy(title = v) } }, t("Also set the title (optional)"),
+                            placeholder = t("e.g. Groceries at Bhatbhateni"))
                     }
                 }
                 f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
@@ -295,35 +297,35 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
         }
         item(key = "more") {
             val summary = listOfNotNull(
-                f.direction?.let { if (it == Direction.DEBIT) "Money out only" else "Money in only" },
+                f.direction?.let { if (it == Direction.DEBIT) t("Money out only") else t("Money in only") },
                 amountRange(f.min, f.max),
-                f.accountId?.let { "Only ${accMap[it]?.name ?: "one account"}" },
-                f.transferTo?.let { "Transfer to ${accMap[it]?.name ?: "an account"}" },
-                "Ignored".takeIf { f.ignore },
-                f.name.trim().takeIf { it.isNotEmpty() }?.let { "Named \"$it\"" },
+                f.accountId?.let { t("Only {0}", accMap[it]?.name ?: t("one account")) },
+                f.transferTo?.let { t("Transfer to {0}", accMap[it]?.name ?: t("an account")) },
+                t("Ignored").takeIf { f.ignore },
+                f.name.trim().takeIf { it.isNotEmpty() }?.let { t("Named \"{0}\"", it) },
             )
             KMoreOptions(
-                summary = summary.joinToString(" · ").ifEmpty { "Money in or out, amount, account, transfer, ignore" },
+                summary = summary.joinToString(" · ").ifEmpty { t("Money in or out, amount, account, transfer, ignore") },
                 initiallyOpen = f.id != null && summary.isNotEmpty(),
             ) {
-                Text("Money in or out", style = MaterialTheme.typography.labelLarge)
-                KChoiceChips(listOf(null to "Either", Direction.DEBIT to "Money out", Direction.CREDIT to "Money in"), f.direction,
+                Text(t("Money in or out"), style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(null to t("Either"), Direction.DEBIT to t("Money out"), Direction.CREDIT to t("Money in")), f.direction,
                     { d -> vm.update { it.copy(direction = d) } })
-                Text("Amount", style = MaterialTheme.typography.labelLarge)
+                Text(t("Amount"), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KField(f.min, { v -> vm.update { it.copy(min = v) } }, "From Rs", Modifier.weight(1f), number = true)
-                    KField(f.max, { v -> vm.update { it.copy(max = v) } }, "Up to Rs", Modifier.weight(1f), number = true)
+                    KField(f.min, { v -> vm.update { it.copy(min = v) } }, t("From Rs"), Modifier.weight(1f), number = true)
+                    KField(f.max, { v -> vm.update { it.copy(max = v) } }, t("Up to Rs"), Modifier.weight(1f), number = true)
                 }
-                Text("Only from this account", style = MaterialTheme.typography.labelLarge)
-                FilterChip(f.accountId == null, { vm.update { it.copy(accountId = null) } }, label = { Text("Any account") })
+                Text(t("Only from this account"), style = MaterialTheme.typography.labelLarge)
+                FilterChip(f.accountId == null, { vm.update { it.copy(accountId = null) } }, label = { Text(t("Any account")) })
                 AccountChips(everyday, f.accountId) { id -> vm.update { it.copy(accountId = if (it.accountId == id) null else id) } }
                 KDivider()
-                Text("Treat as a transfer to", style = MaterialTheme.typography.labelLarge)
+                Text(t("Treat as a transfer to"), style = MaterialTheme.typography.labelLarge)
                 AccountChips(everyday, f.transferTo) { id -> vm.update { it.copy(transferTo = if (it.transferTo == id) null else id) } }
                 KDivider()
-                KToggleRow("Ignore these messages", f.ignore, { v -> vm.update { it.copy(ignore = v) } },
-                    subtitle = "For offers, OTPs and failed payments. Search still finds them.")
-                KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Rule name")
+                KToggleRow(t("Ignore these messages"), f.ignore, { v -> vm.update { it.copy(ignore = v) } },
+                    subtitle = t("For offers, OTPs and failed payments. Search still finds them."))
+                KField(f.name, { v -> vm.update { it.copy(name = v) } }, t("Rule name"))
             }
         }
     }
@@ -332,23 +334,23 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
         onDismiss = { pickCategory = false },
         onPick = { id -> vm.update { it.copy(categoryId = id) }; pickCategory = false },
     )
-    if (confirmDelete) app.khutru.ui.components.KConfirmSheet("Delete this rule?", "Delete",
+    if (confirmDelete) app.khutru.ui.components.KConfirmSheet(t("Delete this rule?"), t("Delete"),
         onConfirm = { confirmDelete = false; vm.delete() }, onDismiss = { confirmDelete = false },
-        body = "Entries it already filled in stay as they are.")
+        body = t("Entries it already filled in stay as they are."))
 }
 
 /** Replaces the category field when a More option (transfer, ignore) decides what the rule does. */
 @Composable
 private fun RuleNote(text: String) {
-    Text("$text Change it under More options.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text + " " + t("Change it under More options."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun amountRange(min: String, max: String): String? {
     val a = min.trim(); val b = max.trim()
     return when {
-        a.isNotEmpty() && b.isNotEmpty() -> "Rs $a – $b"
-        a.isNotEmpty() -> "From Rs $a"
-        b.isNotEmpty() -> "Up to Rs $b"
+        a.isNotEmpty() && b.isNotEmpty() -> t("Rs {0} – {1}", a, b)
+        a.isNotEmpty() -> t("From Rs {0}", a)
+        b.isNotEmpty() -> t("Up to Rs {0}", b)
         else -> null
     }
 }

@@ -17,6 +17,7 @@ import app.khutru.core.money.Currencies
 import app.khutru.core.money.toMajorUnits
 import app.khutru.core.sms.Direction
 import app.khutru.core.sms.ParsedTxn
+import app.khutru.ui.i18n.t
 
 /** "New bank SMS" notification that opens the inbox. Lock screen shows only a generic line, never the amount. */
 object CaptureNotifier {
@@ -34,16 +35,16 @@ object CaptureNotifier {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val nm = context.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Bank SMS to review", NotificationManager.IMPORTANCE_DEFAULT))
-        val amount = "Rs " + p.amountMinor.toMajorUnits(Currencies.NPR).stripTrailingZeros().toPlainString()
-        val what = (if (p.direction == Direction.DEBIT) "$amount out" else "$amount in") +
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, t("Bank SMS to review"), NotificationManager.IMPORTANCE_DEFAULT))
+        val amount = t("Rs {0}", p.amountMinor.toMajorUnits(Currencies.NPR).stripTrailingZeros().toPlainString())
+        val what = (if (p.direction == Direction.DEBIT) t("{0} out", amount) else t("{0} in", amount)) +
             (p.merchant?.let { " · $it" } ?: p.hint?.counterparty?.let { " · $it" } ?: "")
         val publicVersion = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_stat_khutru)
-            .setContentTitle("New bank SMS to review").build()
+            .setContentTitle(t("New bank SMS to review")).build()
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_khutru)
             .setContentTitle("${p.institution}: $what")
-            .setContentText(if (waiting > 1) "Tap to review · $waiting waiting" else "Tap to review and save")
+            .setContentText(if (waiting > 1) t("Tap to review · {0} waiting", waiting) else t("Tap to review and save"))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
             .setContentIntent(openIntent(context, "inbox", 2001)).setAutoCancel(true)
             .setOnlyAlertOnce(true)

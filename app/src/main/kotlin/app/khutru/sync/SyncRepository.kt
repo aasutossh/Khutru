@@ -1,6 +1,7 @@
 package app.khutru.sync
 
 import app.khutru.data.Session
+import app.khutru.ui.i18n.t
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
@@ -43,13 +44,13 @@ class SyncRepository(
         val u = url.trim().trimEnd('/'); val k = anonKey.trim()
         val api = apiFactory(u, k)
         val tables = api.schema(k)
-        if ("txn" !in tables || "account" !in tables) throw SyncException("Connected, but the Khutru tables are missing. Run supabase/schema.sql in the SQL editor first.")
+        if ("txn" !in tables || "account" !in tables) throw SyncException(t("Connected, but the Khutru tables are missing. Run supabase/schema.sql in the SQL editor first."))
         save(current().copy(url = u, anonKey = k, lastError = null))
     }
 
     suspend fun sendCode(email: String) = withContext(Dispatchers.IO) {
         val s = current()
-        if (!s.configured) throw SyncException("Connect to your Supabase project first")
+        if (!s.configured) throw SyncException(t("Connect to your Supabase project first"))
         apiFactory(s.url, s.anonKey).sendOtp(email.trim())
         save(s.copy(email = email.trim(), lastError = null))
     }
@@ -57,7 +58,7 @@ class SyncRepository(
     /** Verifies the emailed code, moves local data to the signed-in user, then runs the first sync. */
     suspend fun verifyCode(code: String): SyncReport = withContext(Dispatchers.IO) {
         val s = current()
-        val email = s.email ?: throw SyncException("Send a code first")
+        val email = s.email ?: throw SyncException(t("Send a code first"))
         val auth = apiFactory(s.url, s.anonKey).verifyOtp(email, code)
         val old = session.userId()
         if (old != auth.userId) {
@@ -81,11 +82,11 @@ class SyncRepository(
     /** A valid access token, refreshing it when it is about to expire. */
     suspend fun token(): Pair<SupabaseApi, String> {
         var s = current()
-        if (!s.signedIn) throw SyncException("Not signed in")
+        if (!s.signedIn) throw SyncException(t("Not signed in"))
         val api = apiFactory(s.url, s.anonKey)
         if (s.accessToken == null || s.expiresAt - System.currentTimeMillis() < 60_000) {
             val a = try { api.refresh(s.refreshToken!!) } catch (e: SyncException) {
-                if (e.status in 400..499) { save(s.copy(accessToken = null, refreshToken = null, lastError = "Signed out: please sign in again")) }
+                if (e.status in 400..499) { save(s.copy(accessToken = null, refreshToken = null, lastError = t("Signed out: please sign in again"))) }
                 throw e
             }
             s = s.copy(accessToken = a.accessToken, refreshToken = a.refreshToken, expiresAt = a.expiresAt)
@@ -144,7 +145,7 @@ class SyncRepository(
         if (ids.isEmpty()) return@withContext emptyList()
         api.select(tok, "profile", "select=id,display_name,email&id=in.(${ids.joinToString(",")})").map { p ->
             fun f(k: String) = (p[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
-            FamilyMember(f("id") ?: "", f("display_name")?.ifBlank { null } ?: f("email") ?: "Family member")
+            FamilyMember(f("id") ?: "", f("display_name")?.ifBlank { null } ?: f("email") ?: t("Family member"))
         }.filter { it.userId.isNotEmpty() }
     }
 

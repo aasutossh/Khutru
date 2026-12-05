@@ -1,6 +1,7 @@
 package app.khutru.data
 
 import android.content.ContentValues
+import app.khutru.ui.i18n.t
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.util.Base64
@@ -69,14 +70,14 @@ object BackupCrypto {
         val head = ByteArray(MAGIC.size + 28)
         var n = 0
         while (n < head.size) { val r = input.read(head, n, head.size - n); if (r < 0) break; n += r }
-        if (n < head.size || !head.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) throw BackupException("This is not a Khutru backup.")
+        if (n < head.size || !head.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) throw BackupException(t("This is not a Khutru backup."))
         val salt = head.copyOfRange(MAGIC.size, MAGIC.size + 16); val nonce = head.copyOfRange(MAGIC.size + 16, head.size)
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key(password, salt), javax.crypto.spec.GCMParameterSpec(128, nonce))
         cipher.updateAAD(MAGIC)
         // GCM only releases data once the tag checks out, so decrypt fully before parsing anything.
         val plain = try { cipher.doFinal(input.readBytes()) } catch (e: javax.crypto.AEADBadTagException) {
-            throw BackupException("Wrong password, or the file is damaged.")
+            throw BackupException(t("Wrong password, or the file is damaged."))
         }
         return java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(plain))
     }
@@ -174,7 +175,7 @@ class BackupManager(private val db: KhutruDatabase) {
                 }
                 s.insert("`$table`", SQLiteDatabase.CONFLICT_REPLACE, cv)
             }
-            if (info.schemaVersion > s.version) throw BackupException("This backup is from a newer Khutru. Update the app first.")
+            if (info.schemaVersion > s.version) throw BackupException(t("This backup is from a newer Khutru. Update the app first."))
         }
         info
     }
@@ -188,11 +189,11 @@ class BackupManager(private val db: KhutruDatabase) {
                 while (r.hasNext()) {
                     when (r.nextName()) {
                         "app" -> app = r.nextString()
-                        "format" -> if (r.nextInt() > FORMAT) throw BackupException("Backup format is newer than this app understands.")
+                        "format" -> if (r.nextInt() > FORMAT) throw BackupException(t("Backup format is newer than this app understands."))
                         "schemaVersion" -> version = r.nextInt()
                         "createdAt" -> created = r.nextLong()
                         "tables" -> {
-                            if (app != "khutru") throw BackupException("Not a Khutru backup.")
+                            if (app != "khutru") throw BackupException(t("Not a Khutru backup."))
                             r.beginObject()
                             while (r.hasNext()) {
                                 val table = r.nextName()
@@ -210,8 +211,8 @@ class BackupManager(private val db: KhutruDatabase) {
                 r.endObject()
             }
         } catch (e: BackupException) { throw e }
-        catch (e: Exception) { throw BackupException("The file is damaged or not a Khutru backup (${e.javaClass.simpleName}).") }
-        if (app != "khutru" || version < 1) throw BackupException("Not a Khutru backup.")
+        catch (e: Exception) { throw BackupException(t("The file is damaged or not a Khutru backup ({0}).", e.javaClass.simpleName)) }
+        if (app != "khutru" || version < 1) throw BackupException(t("Not a Khutru backup."))
         return BackupInfo(version, created, counts)
     }
 

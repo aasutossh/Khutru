@@ -39,7 +39,8 @@ class BalanceWidget : AppWidgetProvider() {
             val display = c.settings.display.first()
             val security = c.settings.security.first()
             val d = Display(display)
-            val text = if (display.privacyMode || security.appLock) "Open to see" else {
+            app.khutru.ui.i18n.Lang.nepali = display.nepaliLanguage
+            val text = if (display.privacyMode || security.appLock) app.khutru.ui.i18n.t("Open to see") else {
                 // Spent this month (BS or AD month, as the app is set), like the card on Home.
                 val zone = java.time.ZoneId.systemDefault()
                 val today = java.time.LocalDate.now(zone)

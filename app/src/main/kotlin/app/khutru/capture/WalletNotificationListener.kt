@@ -23,6 +23,7 @@ class WalletNotificationListener : NotificationListenerService() {
         val container = (applicationContext as KhutruApp).container
         container.appScope.launch {
             if (!container.settings.features.first()[app.khutru.settings.Feature.SMS]) return@launch
+            app.khutru.ui.i18n.Lang.nepali = container.settings.display.first().nepaliLanguage
             val added = container.capture.ingestNotification(sbn.packageName, title, text, sbn.postTime)
             if (added != null) CaptureNotifier.notify(applicationContext, added.first, added.second, container.capture.waitingCount())
         }

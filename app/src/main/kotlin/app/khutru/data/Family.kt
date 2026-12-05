@@ -1,6 +1,7 @@
 package app.khutru.data
 
 import app.khutru.data.db.AccountShareEntity
+import app.khutru.ui.i18n.t
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.data.db.ShareRole
 import app.khutru.sync.SyncRepository
@@ -22,10 +23,10 @@ data class Invite(val url: String, val anonKey: String, val code: String) {
     fun message(familyName: String): String {
         // The name is free text: keep it to one plain line so it can never look like (or break) the invite line.
         val name = familyName.replace(Regex("""[\r\n"]"""), " ").replace(PREFIX, "").replace(Regex("""\s+"""), " ").trim().take(60)
-        return "Join \"$name\" on Khutru, our family cashbook.\n" +
-            "1. Install Khutru, open More → Sync and tap \"Paste an invite\".\n" +
-            "2. Sign in with your email, then More → Family → Join.\n" +
-            "Family members see none of your accounts until you share one. The project's owner runs the server your data syncs to.\n\n" +
+        return t("Join \"{0}\" on Khutru, our family cashbook.", name) + "\n" +
+            t("1. Install Khutru, open More → Sync and tap \"Paste an invite\".") + "\n" +
+            t("2. Sign in with your email, then More → Family → Join.") + "\n" +
+            t("Family members see none of your accounts until you share one. The project's owner runs the server your data syncs to.") + "\n\n" +
             "$PREFIX;url=$url;key=$anonKey;code=$code"
     }
 
@@ -57,10 +58,10 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
 
     private suspend fun <T> remote(block: suspend (api: app.khutru.sync.SupabaseApi, tok: String, me: String) -> T): T = withContext(Dispatchers.IO) {
         val st = sync.state.first()
-        if (!st.signedIn) throw FamilyException("Sign in first: More → Sync")
+        if (!st.signedIn) throw FamilyException(t("Sign in first: More → Sync"))
         val (api, tok) = sync.token()
         try { block(api, tok, st.userId!!) } catch (e: app.khutru.sync.SyncException) {
-            throw FamilyException(if (e.message?.contains("invalid invite code") == true) "That invite code is not valid. Ask for a new one." else e.message ?: "Could not reach the server")
+            throw FamilyException(if (e.message?.contains("invalid invite code") == true) t("That invite code is not valid. Ask for a new one.") else e.message ?: t("Could not reach the server"))
         }
     }
 
@@ -76,10 +77,11 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
         val rows = api.select(tok, "family_member", "select=user_id,role&family_id=eq.$familyId")
         val ids = rows.mapNotNull { it.str("user_id") }
         val names = if (ids.isEmpty()) emptyMap() else api.select(tok, "profile", "select=id,display_name,email&id=in.(${ids.joinToString(",")})")
-            .associate { (it.str("id") ?: "") to (it.str("display_name")?.ifBlank { null } ?: it.str("email") ?: "Family member") }
+            .associate { (it.str("id") ?: "") to (it.str("display_name")?.ifBlank { null } ?: it.str("email") ?: t("Family member")) }
         rows.map { r ->
             val id = r.str("user_id")!!
-            Member(id, if (id == me) "You" else names[id] ?: "Family member", r.str("role") ?: "member")
+            // "You" stays English: FamilyScreen compares the name to it.
+            Member(id, if (id == me) "You" else names[id] ?: t("Family member"), r.str("role") ?: "member")
         }.sortedWith(compareBy({ it.userId != me }, { it.role != "owner" }, { it.name }))
     }
 
