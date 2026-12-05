@@ -3,7 +3,6 @@ package app.khutru.ui.reports
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import app.khutru.ui.components.cardRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,8 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -120,8 +117,10 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
     val described = buckets.zip(labels).joinToString("; ") { (b, l) ->
         if (single) "$l ${barLabel(d, b.expense, ccy)}" else "$l in ${barLabel(d, b.income, ccy)}, out ${barLabel(d, b.expense, ccy)}"
     }
-    // The tapped column is read only while drawing, so a press redraws the chart without recomposing it.
-    var pressed by remember { mutableIntStateOf(-1) }
+    // The touched column is read only while drawing, so a press or scrub redraws the chart without recomposing it.
+    val touch = rememberChartTouch()
+    val tipBg = MaterialTheme.colorScheme.inverseSurface
+    val tipInk = MaterialTheme.colorScheme.inverseOnSurface
     val tap by rememberUpdatedState(onBar)
     val current by rememberUpdatedState(buckets)
     val tapModifier = if (onBar == null) Modifier else Modifier
@@ -134,16 +133,13 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
             }
         }
         .pointerInput(buckets.size) {
-            detectTapGestures(
-                onPress = { o -> pressed = ChartHit.column(o.x, size.width.toFloat(), current.size) ?: -1; tryAwaitRelease(); pressed = -1 },
-                onTap = { o ->
-                    val b = current
-                    ChartHit.column(o.x, size.width.toFloat(), b.size)?.let { i ->
-                        val slot = size.width.toFloat() / b.size
-                        tap?.invoke(i, ChartHit.incomeBar(o.x < slot * i + slot / 2, b.all { it.income == 0L }, b[i].income, b[i].expense))
-                    }
-                },
-            )
+            detectTapOrScrub(touch, hit = { o -> ChartHit.column(o.x, size.width.toFloat(), current.size) ?: -1 }) { o ->
+                val b = current
+                ChartHit.column(o.x, size.width.toFloat(), b.size)?.let { i ->
+                    val slot = size.width.toFloat() / b.size
+                    tap?.invoke(i, ChartHit.incomeBar(o.x < slot * i + slot / 2, b.all { it.income == 0L }, b[i].income, b[i].expense))
+                }
+            }
         }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = "Bar chart: $described" }.then(tapModifier)) {
@@ -159,6 +155,7 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
                 if (t.size.width > room) return
                 drawText(t, topLeft = Offset(cx - t.size.width / 2, barTop - t.size.height - 2.dp.toPx()))
             }
+            val pressed = touch.index
             if (pressed in buckets.indices) drawRoundRect(press, Offset(slot * pressed, 0f), Size(slot, size.height), CornerRadius(6.dp.toPx()))
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
             buckets.forEachIndexed { i, b ->
@@ -176,6 +173,14 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
                         label(b.expense, cx + barW / 2 + 1.dp.toPx(), size.height - he, slot / 2 - 1.dp.toPx())
                     } else label(b.expense, cx, size.height - maxOf(he, hi), slot - 2.dp.toPx())
                 }
+            }
+            val hover = touch.hover
+            if (hover in buckets.indices) {
+                val b = buckets[hover]
+                val name = labels.getOrElse(hover) { "" }
+                val text = if (single) "$name\n${d.money(b.expense, ccy)}"
+                    else "$name\nIn ${d.money(b.income, ccy)}\nOut ${d.money(b.expense, ccy)}"
+                drawChartTooltip(measurer, text, style.copy(color = tipInk, fontSize = 11.sp), tipBg, slot * hover + slot / 2, 0f, 0f)
             }
         }
         Row(Modifier.fillMaxWidth()) {
@@ -206,7 +211,9 @@ fun ValueBars(values: List<Long>, labels: List<String>?, color: Color, descripti
     val font = MaterialTheme.typography.labelSmall.fontFamily
     val measurer = rememberTextMeasurer()
     val max = (scaleMax ?: values.maxOrNull())?.takeIf { it > 0 } ?: 1L
-    var pressed by remember { mutableIntStateOf(-1) }
+    val touch = rememberChartTouch()
+    val tipBg = MaterialTheme.colorScheme.inverseSurface
+    val tipInk = MaterialTheme.colorScheme.inverseOnSurface
     val tap by rememberUpdatedState(onBar)
     val tapModifier = if (onBar == null) Modifier else Modifier
         .semantics {
@@ -216,10 +223,9 @@ fun ValueBars(values: List<Long>, labels: List<String>?, color: Color, descripti
         }
         .pointerInput(values.size) {
             val n = values.size
-            detectTapGestures(
-                onPress = { o -> pressed = ChartHit.column(o.x, size.width.toFloat(), n) ?: -1; tryAwaitRelease(); pressed = -1 },
-                onTap = { o -> ChartHit.column(o.x, size.width.toFloat(), n)?.let { tap?.invoke(it) } },
-            )
+            detectTapOrScrub(touch, hit = { o -> ChartHit.column(o.x, size.width.toFloat(), n) ?: -1 }) { o ->
+                ChartHit.column(o.x, size.width.toFloat(), n)?.let { tap?.invoke(it) }
+            }
         }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = description }.then(tapModifier)) {
@@ -229,6 +235,7 @@ fun ValueBars(values: List<Long>, labels: List<String>?, color: Color, descripti
             val slot = size.width / n
             val barW = (slot * 0.6f).coerceAtMost(36.dp.toPx())
             val style = TextStyle(fontSize = 10.sp, color = ink, fontFamily = font, fontWeight = FontWeight.Medium)
+            val pressed = touch.index
             if (pressed in values.indices) drawRoundRect(press, Offset(slot * pressed, 0f), Size(slot, size.height), CornerRadius(6.dp.toPx()))
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
             values.forEachIndexed { i, v ->
@@ -240,6 +247,12 @@ fun ValueBars(values: List<Long>, labels: List<String>?, color: Color, descripti
                     val t = measurer.measure(barLabel(d, v), style, maxLines = 1)
                     if (t.size.width <= slot - 2.dp.toPx()) drawText(t, topLeft = Offset(cx - t.size.width / 2, size.height - bh - t.size.height - 2.dp.toPx()))
                 }
+            }
+            val hover = touch.hover
+            if (hover in values.indices) {
+                val name = barNames?.getOrNull(hover) ?: labels?.getOrNull(hover)
+                val text = (name?.let { "$it\n" } ?: "") + d.money(values[hover])
+                drawChartTooltip(measurer, text, style.copy(color = tipInk, fontSize = 11.sp), tipBg, slot * hover + slot / 2, 0f, 0f)
             }
         }
         labels?.let {
@@ -315,7 +328,11 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) 
     val liquid = MaterialTheme.colorScheme.tertiary
     val zero = MaterialTheme.colorScheme.outlineVariant
     val press = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    var pressed by remember { mutableIntStateOf(-1) }
+    val touch = rememberChartTouch()
+    val tipBg = MaterialTheme.colorScheme.inverseSurface
+    val tipInk = MaterialTheme.colorScheme.inverseOnSurface
+    val measurer = rememberTextMeasurer()
+    val font = MaterialTheme.typography.labelSmall.fontFamily
     val tap by rememberUpdatedState(onPoint)
     if (points.isEmpty()) return
     val tapModifier = if (onPoint == null) Modifier else Modifier
@@ -324,10 +341,9 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) 
         }
         .pointerInput(points.size) {
             val n = points.size
-            detectTapGestures(
-                onPress = { o -> pressed = ChartHit.nearestPoint(o.x, size.width.toFloat(), n) ?: -1; tryAwaitRelease(); pressed = -1 },
-                onTap = { o -> ChartHit.nearestPoint(o.x, size.width.toFloat(), n)?.let { tap?.invoke(it) } },
-            )
+            detectTapOrScrub(touch, hit = { o -> ChartHit.nearestPoint(o.x, size.width.toFloat(), n) ?: -1 }) { o ->
+                ChartHit.nearestPoint(o.x, size.width.toFloat(), n)?.let { tap?.invoke(it) }
+            }
         }
     fun WorthPoint.main() = if (loans) withoutLoans else net
     fun WorthPoint.second(): Long = main() - locked
@@ -339,6 +355,7 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) 
         Canvas(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = described }.then(tapModifier)) {
             fun x(i: Int) = if (points.size == 1) size.width / 2 else size.width * i / (points.size - 1)
             fun y(v: Long) = size.height - size.height * (v - min).toFloat() / (max - min)
+            val pressed = touch.index
             if (pressed in points.indices) drawLine(press, Offset(x(pressed), 0f), Offset(x(pressed), size.height), 24.dp.toPx())
             drawLine(zero, Offset(0f, y(0)), Offset(size.width, y(0)), 1.dp.toPx())
             val path = Path(); val area = Path()
@@ -353,6 +370,14 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) 
             points.forEachIndexed { i, p -> if (i == 0) lp.moveTo(x(i), y(p.second())) else lp.lineTo(x(i), y(p.second())) }
             drawPath(lp, liquid, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
             points.forEachIndexed { i, p -> drawCircle(line, if (i == pressed) 6.dp.toPx() else 3.dp.toPx(), Offset(x(i), y(p.main()))) }
+            val hover = touch.hover
+            if (hover in points.indices) {
+                val p = points[hover]
+                val text = d.month(p.date) + "\n" + d.money(p.main()) + (if (p.locked != 0L) "\nWithout locked ${d.money(p.second())}" else "")
+                val py = y(p.main())
+                drawChartTooltip(measurer, text, TextStyle(fontSize = 11.sp, color = tipInk, fontFamily = font, fontWeight = FontWeight.Medium),
+                    tipBg, x(hover), py - 6.dp.toPx(), py + 6.dp.toPx())
+            }
         }
         Row(Modifier.fillMaxWidth()) {
             Text(d.month(points.first().date) + "\n" + barLabel(d, points.first().main()), Modifier.weight(1f),
@@ -370,7 +395,12 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>, 
     val base = MoneyColors.expense()
     val empty = MaterialTheme.colorScheme.surfaceVariant
     val press = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-    var pressed by remember { mutableStateOf<LocalDate?>(null) }
+    // Touched cell as days after the first Sunday of the grid; read only while drawing.
+    val touch = rememberChartTouch()
+    val tipBg = MaterialTheme.colorScheme.inverseSurface
+    val tipInk = MaterialTheme.colorScheme.inverseOnSurface
+    val measurer = rememberTextMeasurer()
+    val font = MaterialTheme.typography.labelSmall.fontFamily
     val tap by rememberUpdatedState(onDay)
     val days = ChronoUnit.DAYS.between(start, end).toInt() + 1
     if (days > 400) return
@@ -401,19 +431,16 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>, 
                     .map { day -> CustomAccessibilityAction("Open ${d.date(day)}") { tap?.invoke(day); true } }
             }
             .pointerInput(start, end, calendar) {
-                fun hit(o: Offset): LocalDate? {
+                fun hit(o: Offset): Int {
                     val cell = if (calendar) size.width / 7f else minOf(size.width.toFloat() / weeks, size.height / 7f)
-                    return ChartHit.heatmapDay(o.x, o.y, cell, calendar, weeks, firstSunday, start, end)
+                    return ChartHit.heatmapCell(o.x, o.y, cell, calendar, weeks, firstSunday, start, end)
                 }
-                detectTapGestures(
-                    onPress = { o -> pressed = hit(o); tryAwaitRelease(); pressed = null },
-                    onTap = { o -> hit(o)?.let { tap?.invoke(it) } },
-                )
+                detectTapOrScrub(touch, hit = ::hit) { o -> hit(o).takeIf { it >= 0 }?.let { tap?.invoke(firstSunday.plusDays(it.toLong())) } }
             }
         Canvas((if (calendar) Modifier.fillMaxWidth().aspectRatio(7f / weeks) else Modifier.fillMaxWidth().height((7 * 16).dp))
             .semantics { contentDescription = described }.then(tapModifier)) {
             val cell = if (calendar) size.width / 7 else minOf(size.width / weeks, size.height / 7)
-            val hit = pressed
+            val hit = touch.index.takeIf { it >= 0 }?.let { firstSunday.plusDays(it.toLong()) }
             for (w in 0 until weeks) for (r in 0 until 7) {
                 val date = firstSunday.plusDays((w * 7 + r).toLong())
                 if (date.isBefore(start) || date.isAfter(end)) continue
@@ -429,6 +456,14 @@ fun SpendHeatmap(start: LocalDate, end: LocalDate, daily: Map<LocalDate, Long>, 
                 val gap = if (calendar) 3.dp.toPx() else 1f
                 drawRoundRect(color, Offset(x + gap, y + gap), Size(cell - 2 * gap, cell - 2 * gap), CornerRadius(if (calendar) 6.dp.toPx() else 3f))
                 if (date == hit) drawRoundRect(press, Offset(x + gap, y + gap), Size(cell - 2 * gap, cell - 2 * gap), CornerRadius(if (calendar) 6.dp.toPx() else 3f))
+            }
+            val hover = touch.hover
+            if (hover >= 0) {
+                val day = firstSunday.plusDays(hover.toLong())
+                val (w, r) = hover / 7 to hover % 7
+                val (x, y) = if (calendar) r * cell to w * cell else w * cell to r * cell
+                drawChartTooltip(measurer, d.date(day) + "\n" + d.money(daily[day] ?: 0L),
+                    TextStyle(fontSize = 11.sp, color = tipInk, fontFamily = font, fontWeight = FontWeight.Medium), tipBg, x + cell / 2, y, y + cell)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {

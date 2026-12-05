@@ -6,12 +6,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -29,6 +26,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.khutru.ui.reports.ChartHit
+import app.khutru.ui.reports.detectTapOrScrub
+import app.khutru.ui.reports.rememberChartTouch
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -61,8 +61,8 @@ fun LabeledDonut(
             (if (small.isNotEmpty()) listOf(DonutSlice("Other", small.sumOf { it.value.value }, otherColor) to -1) else emptyList())
     }
     val shown = remember(shownWithIndex) { shownWithIndex.map { it.first } }
-    // The pressed slice is read only while drawing, so a press redraws the donut without recomposing it.
-    var pressed by remember { mutableIntStateOf(-1) }
+    // The touched slice is read only while drawing, so a press or scrub redraws the donut without recomposing it.
+    val touch = rememberChartTouch()
     val tap by rememberUpdatedState(onSlice)
     val tapModifier = if (onSlice == null) Modifier else Modifier
         .semantics {
@@ -70,17 +70,20 @@ fun LabeledDonut(
         }
         .pointerInput(shownWithIndex) {
             val values = shownWithIndex.map { it.first.value }
+            fun angleHit(o: Offset): Int =
+                ChartHit.slice(ChartHit.clockAngle(o.x - size.width / 2f, o.y - size.height / 2f), values) ?: -1
             fun hit(o: Offset): Int {
                 val r = minOf(size.height * 0.30f, size.width * 0.20f)
                 val dx = o.x - size.width / 2f; val dy = o.y - size.height / 2f
                 // The hole (with the total in it) is not part of any slice.
                 if (dx * dx + dy * dy < (r * 0.75f) * (r * 0.75f)) return -1
-                return app.khutru.ui.reports.ChartHit.slice(app.khutru.ui.reports.ChartHit.clockAngle(dx, dy), values) ?: -1
+                return angleHit(o)
             }
-            detectTapGestures(
-                onPress = { o -> pressed = hit(o).takeIf { it >= 0 && shownWithIndex[it].second >= 0 } ?: -1; tryAwaitRelease(); pressed = -1 },
-                onTap = { o -> hit(o).takeIf { it >= 0 }?.let { shownWithIndex[it].second }?.takeIf { it >= 0 }?.let { tap?.invoke(it) } },
-            )
+            // A scrub follows the finger's angle round the ring (even across the hole) and also names "Other"; only a
+            // press on an openable slice shades it.
+            detectTapOrScrub(touch, hit = ::hit, scrubHit = ::angleHit, pressable = { shownWithIndex[it].second >= 0 }) { o ->
+                hit(o).takeIf { it >= 0 }?.let { shownWithIndex[it].second }?.takeIf { it >= 0 }?.let { tap?.invoke(it) }
+            }
         }
     val d = LocalDisplay.current
     val measurer = rememberTextMeasurer()
@@ -138,13 +141,23 @@ fun LabeledDonut(
         }
         val arcTopLeft = Offset(c.x - r, c.y - r); val arcSize = Size(2 * r, 2 * r)
         onDrawBehind {
-            val p = pressed
+            val p = touch.index
             arcs.forEachIndexed { i, it -> drawArc(it.color, it.start, it.sweep, false, arcTopLeft, arcSize, style = if (i == p) pressedStroke else stroke) }
             placed.forEach { p ->
                 drawLine(line, p.from, p.elbow, lineW); drawLine(line, p.elbow, p.end, lineW)
                 drawText(p.name, topLeft = p.nameAt); drawText(p.pct, topLeft = p.pctAt)
             }
-            centerText?.let { (t, b) ->
+            // While scrubbing, the hole names the slice under the finger and its amount instead of the total.
+            val hover = touch.hover
+            val hoverText = shown.getOrNull(hover)?.let { s ->
+                val holeW = (r * 1.4f).roundToInt().coerceAtLeast(1)
+                val t = measurer.measure(s.name, TextStyle(fontSize = 11.sp, color = sub, fontFamily = font), maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, constraints = androidx.compose.ui.unit.Constraints(maxWidth = holeW))
+                val b = measurer.measure(d.money(s.value, compact = true), TextStyle(fontSize = 15.sp, color = ink, fontWeight = FontWeight.Bold, fontFamily = font),
+                    maxLines = 1, constraints = androidx.compose.ui.unit.Constraints(maxWidth = holeW))
+                Pair(t, b)
+            }
+            (hoverText ?: centerText)?.let { (t, b) ->
                 drawText(t, topLeft = Offset(c.x - t.size.width / 2, c.y - t.size.height))
                 drawText(b, topLeft = Offset(c.x - b.size.width / 2, c.y))
             }
