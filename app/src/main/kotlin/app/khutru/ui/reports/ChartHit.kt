@@ -55,6 +55,26 @@ object ChartHit {
         return values.indexOfLast { it > 0 }
     }
 
+    /** Left edge of a tooltip [boxWidth] wide centred on [anchorX], kept inside 0..[width] (pinned left when too wide). */
+    fun tooltipLeft(anchorX: Float, boxWidth: Float, width: Float): Float =
+        (anchorX - boxWidth / 2).coerceAtMost(width - boxWidth).coerceAtLeast(0f)
+
+    /**
+     * Top edge of a tooltip [boxHeight] tall: [gap] above [anchorTop] when it fits, else [gap] below [anchorBottom]
+     * when that fits, else pinned to the top of a canvas [height] tall.
+     */
+    fun tooltipTop(anchorTop: Float, anchorBottom: Float, boxHeight: Float, gap: Float, height: Float): Float = when {
+        anchorTop - gap - boxHeight >= 0f -> anchorTop - gap - boxHeight
+        anchorBottom + gap + boxHeight <= height -> anchorBottom + gap
+        else -> 0f
+    }
+
+    /**
+     * The grid cell (days after [firstSunday]) under (x, y) on [SpendHeatmap], or -1; see [heatmapDay].
+     */
+    fun heatmapCell(x: Float, y: Float, cell: Float, calendar: Boolean, weeks: Int, firstSunday: LocalDate, start: LocalDate, end: LocalDate): Int =
+        heatmapDay(x, y, cell, calendar, weeks, firstSunday, start, end)?.let { java.time.temporal.ChronoUnit.DAYS.between(firstSunday, it).toInt() } ?: -1
+
     /**
      * The day under a tap on [SpendHeatmap]: in [calendar] layout weeks are rows and weekdays columns, otherwise weeks
      * are columns and weekdays rows. Days outside [start]..[end] give null.

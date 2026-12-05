@@ -60,6 +60,24 @@ class ChartHitTest {
         assertNull(ChartHit.block(91f, tops, heights))
     }
 
+    @Test fun tooltipStaysInsideTheChart() {
+        assertEquals(40f, ChartHit.tooltipLeft(50f, 20f, 100f), 0.01f)
+        assertEquals(0f, ChartHit.tooltipLeft(5f, 20f, 100f), 0.01f)
+        assertEquals(80f, ChartHit.tooltipLeft(98f, 20f, 100f), 0.01f)
+        assertEquals(0f, ChartHit.tooltipLeft(50f, 150f, 100f), 0.01f) // wider than the chart: pinned left
+        // Above when there is room, below when not, else pinned to the top.
+        assertEquals(24f, ChartHit.tooltipTop(50f, 50f, 20f, 6f, 100f), 0.01f)
+        assertEquals(16f, ChartHit.tooltipTop(10f, 10f, 20f, 6f, 100f), 0.01f)
+        assertEquals(0f, ChartHit.tooltipTop(10f, 90f, 20f, 6f, 100f), 0.01f)
+    }
+
+    @Test fun heatmapCellCountsDaysFromTheFirstSunday() {
+        val start = LocalDate.of(2026, 12, 1); val end = LocalDate.of(2026, 12, 31)
+        val sunday = LocalDate.of(2026, 11, 29)
+        assertEquals(2, ChartHit.heatmapCell(2 * 10f + 5, 5f, 10f, true, 5, sunday, start, end))
+        assertEquals(-1, ChartHit.heatmapCell(5f, 5f, 10f, true, 5, sunday, start, end))
+    }
+
     @Test fun heatmapDayInBothLayouts() {
         // 2026-12-01 is a Tuesday; the grid starts on Sunday 2026-11-29.
         val start = LocalDate.of(2026, 12, 1); val end = LocalDate.of(2026, 12, 31)
