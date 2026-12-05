@@ -29,6 +29,8 @@ import app.khutru.ui.components.IconBadge
 import app.khutru.ui.components.KIcons
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.colorOf
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 
 /** One transaction in a list. [perspectiveAccountId] flips transfer sign when viewing the destination account. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -60,11 +62,11 @@ fun TxnRow(
     }
     val title = x.title.ifBlank {
         when {
-            x.type == TxnType.TRANSFER -> "Transfer"
-            x.type == TxnType.ADJUSTMENT -> "Balance correction"
-            split -> "Split · ${live.size} items"
+            x.type == TxnType.TRANSFER -> t("Transfer")
+            x.type == TxnType.ADJUSTMENT -> t("Balance correction")
+            split -> tCount(live.size, "Split · {0} item", "Split · {0} items")
             cat != null -> cat.name
-            else -> "Uncategorised"
+            else -> t("Uncategorised")
         }
     }
     val sub = buildList {

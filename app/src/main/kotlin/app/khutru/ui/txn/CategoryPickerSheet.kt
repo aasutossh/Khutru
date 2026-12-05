@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import app.khutru.ui.components.IconBadge
 import app.khutru.ui.components.KIcons
 import app.khutru.ui.components.colorOf
+import app.khutru.ui.i18n.t
 
 /** Two-step picker: tap a top-level category, then optionally a subcategory. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -73,7 +74,7 @@ fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) ->
     Column {
         val p = parent
         if (p == null) {
-            if (showTitle) Text("Category", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.headlineSmall,
+            if (showTitle) Text(t("Category"),Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.headlineSmall,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
             LazyVerticalGrid(
                 modifier = Modifier.weight(1f, fill = false),
@@ -86,14 +87,14 @@ fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) ->
                     }
                 }
             }
-            TextButton(onClick = { onPick(null) }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("No category") }
+            TextButton(onClick = { onPick(null) }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("No category")) }
         } else {
             // A parent's subcategories: a back arrow and the parent as the heading, then the same icon grid as the top
             // level, starting with the parent itself ("All Groceries") for anything that fits no part.
             BackHandler { parent = null }
             val color = colorOf(p.color, MaterialTheme.colorScheme.primary)
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { parent = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "All categories") }
+                IconButton(onClick = { parent = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("All categories")) }
                 IconBadge(KIcons.of(p.icon), color, size = 36.dp)
                 Spacer(Modifier.width(12.dp))
                 Text(p.name, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
@@ -105,7 +106,7 @@ fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) ->
                 columns = GridCells.Adaptive(88.dp), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(key = "all") { CategoryCell("All ${p.name}", KIcons.of(p.icon), color) { onPick(p.id) } }
+                item(key = "all") { CategoryCell(t("All {0}", p.name), KIcons.of(p.icon), color) { onPick(p.id) } }
                 items(subs, key = { it.id }) { c -> CategoryCell(c.name, KIcons.of(c.icon ?: p.icon), color.copy(alpha = 0.75f)) { onPick(c.id) } }
             }
         }

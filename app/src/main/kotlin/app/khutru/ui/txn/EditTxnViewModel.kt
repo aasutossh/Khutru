@@ -29,6 +29,7 @@ import app.khutru.data.db.CategoryType
 import app.khutru.data.db.TxnType
 import app.khutru.data.newId
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -109,7 +110,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     /** Fills the form from a quick entry; the date stays today. */
     fun applyQuick(q: app.khutru.data.QuickEntry) {
         val t = q.template
-        if (accounts.value.none { it.id == t.accountId && !it.archived }) return fail("The account of \"${q.name}\" no longer exists")
+        if (accounts.value.none { it.id == t.accountId && !it.archived }) return fail("The account of \"{0}\" no longer exists", q.name)
         val ccy = currencyOf(t.accountId)
         fun fmt(minor: Long) = if (minor > 0) minor.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else ""
         _ui.update {
@@ -474,7 +475,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         val fromCcy = currencyOf(account)
         val toCcy = currencyOf(s.toAccountId)
         val toAmount = if (s.type == TxnType.TRANSFER && fromCcy.code != toCcy.code)
-            evalMinor(s.toExpr, toCcy) ?: return@launch fail("Enter the amount received in ${toCcy.code}") else null
+            evalMinor(s.toExpr, toCcy) ?: return@launch fail("Enter the amount received in {0}", toCcy.code) else null
         val lines = when {
             s.type == TxnType.TRANSFER -> emptyList()
             s.split -> s.lines.map { l -> LineDraft(l.categoryId, lineMinor(l) ?: return@launch fail("Fix the split amounts"), l.note.ifBlank { null }, l.id) }
@@ -501,7 +502,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             // marked as added).
             if (s.isNew && inboxId == null) {
                 val id = s.id
-                app.khutru.ui.components.Notices.undoable("Saved") { c.txns.saveCharge(id, null, ""); c.txns.delete(id) }
+                app.khutru.ui.components.Notices.undoable(t("Saved")) { c.txns.saveCharge(id, null, ""); c.txns.delete(id) }
             }
             _ui.update { it.copy(saved = true) }
         } catch (e: TxnValidationException) {
@@ -547,12 +548,13 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             val id = _ui.value.id
             val chargeId = c.txns.chargeFor(id)?.txn?.id
             c.txns.delete(id); c.txns.saveCharge(id, null, "")
-            app.khutru.ui.components.Notices.undoable("Deleted") { c.txns.restore(id); chargeId?.let { c.txns.restore(it) } }
+            app.khutru.ui.components.Notices.undoable(t("Deleted")) { c.txns.restore(id); chargeId?.let { c.txns.restore(it) } }
         }
         _ui.update { it.copy(saved = true) }
     }
 
-    private fun fail(msg: String) { _ui.update { it.copy(error = msg) } }
+    /** Shows [en] (the English, with {0} for [args]) under the form, in the app's language. */
+    private fun fail(en: String, vararg args: Any?) { val msg = t(en, *args); _ui.update { it.copy(error = msg) } }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {

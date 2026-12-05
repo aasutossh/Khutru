@@ -60,6 +60,7 @@ import app.khutru.ui.components.CalculatorPad
 import app.khutru.ui.components.KDatePickerDialog
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.launch
 
 /** Whether [step] is worth asking for the entry as it is now (a category set from the title skips Category). */
@@ -102,7 +103,7 @@ internal fun AddPromptSheet(
     }
     // The button names what comes next ("Select category", "Enter amount"), as Cashew does; the last one adds.
     val nextStep = cfg.next(step, applies)
-    val nextLabel = nextStep?.prompt ?: if (cfg.addImmediately) "Add" else "Done"
+    val nextLabel = nextStep?.prompt ?: t(if (cfg.addImmediately) "Add" else "Done")
     val first = cfg.steps.firstOrNull() == step
     val typeColor = when (s.type) { TxnType.INCOME -> MoneyColors.income(); TxnType.EXPENSE -> MoneyColors.expense(); else -> MaterialTheme.colorScheme.primary }
 
@@ -118,9 +119,9 @@ internal fun AddPromptSheet(
             .padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(step.prompt, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = onChangeSteps) { Icon(Icons.Filled.Tune, "Change the questions") }
+                IconButton(onClick = onChangeSteps) { Icon(Icons.Filled.Tune, t("Change the questions")) }
             }
-            val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer")
+            val types = listOf(TxnType.EXPENSE to t("Expense"), TxnType.INCOME to t("Income"), TxnType.TRANSFER to t("Transfer"))
             if (first) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 types.forEachIndexed { i, (t, label) ->
                     SegmentedButton(selected = s.type == t, onClick = { vm.setType(t) }, shape = SegmentedButtonDefaults.itemShape(i, types.size),
@@ -129,7 +130,7 @@ internal fun AddPromptSheet(
             }
 
             if (!stepApplies(step, s, features) && step != AddStep.CATEGORY) {
-                Text("Not needed for this kind of entry.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(t("Not needed for this kind of entry."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 NextButton()
             } else when (step) {
                 AddStep.TITLE -> {
@@ -137,14 +138,14 @@ internal fun AddPromptSheet(
                     LaunchedEffect(Unit) { focus.requestFocus() }
                     OutlinedTextField(
                         value = s.title, onValueChange = vm::setTitle, singleLine = true, shape = MaterialTheme.shapes.small,
-                        label = { Text("Title (e.g. Momo, Groceries, Rent)") },
+                        label = { Text(t("Title (e.g. Momo, Groceries, Rent)")) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                         keyboardActions = KeyboardActions(onNext = { titleNext(vm); advance() }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
                     // The category the title points to (a rule or past entries): used when moving on, so Category is skipped.
                     val suggestion = s.suggestedCategoryId?.takeIf { s.categoryId == null }?.let { id -> categories.firstOrNull { it.id == id } }
-                    if (suggestion != null) SuggestedCategoryPill("Category: ${suggestion.name}") { vm.setCategory(suggestion.id); advance() }
+                    if (suggestion != null) SuggestedCategoryPill(t("Category: {0}", suggestion.name)) { vm.setCategory(suggestion.id); advance() }
                     if (quick.isNotEmpty() && features[Feature.QUICK]) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(quick.size) { i ->
@@ -165,7 +166,7 @@ internal fun AddPromptSheet(
                 }
                 AddStep.CATEGORY -> {
                     if (s.type == TxnType.TRANSFER) {
-                        Text("Transfers have no category.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(t("Transfers have no category."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         NextButton()
                     } else {
                         val type = vm.categoryTypeFor(s.type)
@@ -179,7 +180,7 @@ internal fun AddPromptSheet(
                     AmountDisplay(label = ccy.code, expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
                         color = typeColor, focused = true, onClick = {})
                     PromptAccounts(vm, s, accounts)
-                    if (error) Text("Enter the amount", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (error) Text(t("Enter the amount"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     CalculatorPad(
                         onKey = { k -> error = false; vm.setExpr(CalcInput.apply(vm.ui.value.expr, k, ccy.decimals)) },
                         onDone = {
@@ -196,9 +197,9 @@ internal fun AddPromptSheet(
                     val today = java.time.LocalDate.now()
                     Text(d.date(s.date) + "  ·  " + d.altDate(s.date), style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(s.date == today, { vm.setDate(today); advance() }, label = { Text("Today") })
-                        FilterChip(s.date == today.minusDays(1), { vm.setDate(today.minusDays(1)); advance() }, label = { Text("Yesterday") })
-                        AssistChip(onClick = { picking = true }, label = { Text("Another day…") })
+                        FilterChip(s.date == today, { vm.setDate(today); advance() }, label = { Text(t("Today")) })
+                        FilterChip(s.date == today.minusDays(1), { vm.setDate(today.minusDays(1)); advance() }, label = { Text(t("Yesterday")) })
+                        AssistChip(onClick = { picking = true }, label = { Text(t("Another day…")) })
                     }
                     NextButton()
                     if (picking) KDatePickerDialog(s.date, onDismiss = { picking = false }) { vm.setDate(it); picking = false; advance() }
@@ -207,8 +208,8 @@ internal fun AddPromptSheet(
                     var picking by remember { mutableStateOf(false) }
                     Text(d.time(s.time), style = MaterialTheme.typography.headlineMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(onClick = { vm.setTime(java.time.LocalTime.now().withSecond(0).withNano(0)); advance() }, label = { Text("Now") })
-                        AssistChip(onClick = { picking = true }, label = { Text("Another time…") })
+                        AssistChip(onClick = { vm.setTime(java.time.LocalTime.now().withSecond(0).withNano(0)); advance() }, label = { Text(t("Now")) })
+                        AssistChip(onClick = { picking = true }, label = { Text(t("Another time…")) })
                     }
                     NextButton()
                     if (picking) TimeDialog(s.time, onDismiss = { picking = false }) { vm.setTime(it); picking = false; advance() }
@@ -216,12 +217,12 @@ internal fun AddPromptSheet(
                 AddStep.NOTE -> {
                     val focus = remember { FocusRequester() }
                     LaunchedEffect(Unit) { focus.requestFocus() }
-                    OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note") }, minLines = 2,
+                    OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text(t("Note")) }, minLines = 2,
                         shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().focusRequester(focus))
                     NextButton()
                 }
                 AddStep.SPENT_BY -> {
-                    if (people.isEmpty()) Text("Add people first: More → People.",
+                    if (people.isEmpty()) Text(t("Add people first: More → People."),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         people.forEach { p ->
@@ -268,11 +269,11 @@ private fun PromptAccounts(vm: EditTxnViewModel, s: EditTxnUi, accounts: List<ap
     val active = accounts.filter { !it.archived }
     val everyday = if (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)
         active.filter { (it.kind != AccountKind.LOAN && !it.locked) || it.id == s.accountId } else active
-    Text(when (s.type) { TxnType.TRANSFER -> "From"; TxnType.INCOME -> "Received into"; else -> "Paid from" },
+    Text(t(when (s.type) { TxnType.TRANSFER -> "From"; TxnType.INCOME -> "Received into"; else -> "Paid from" }),
         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     AccountChips(everyday, s.accountId, onPick = vm::setAccount)
     if (s.type == TxnType.TRANSFER) {
-        Text("To", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(t("To"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
     }
 }

@@ -123,6 +123,7 @@ import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.components.colorOf
+import app.khutru.ui.i18n.t
 
 /** What the calculator keypad types into: the main amount, the received amount, or a split line (by line id). */
 private const val MAIN = "main"
@@ -214,14 +215,14 @@ fun EditTxnScreen(
     keypadFor?.let { lastTarget = it }
 
     KPage(
-        title = if (s.isNew) "New entry" else "Edit entry",
+        title = t(if (s.isNew) "New entry" else "Edit entry"),
         onBack = onDone,
         actions = {
-            if (!s.isNew) IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.History, "History") }
+            if (!s.isNew) IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.History, t("History")) }
             // Deletes at once; "Deleted · Undo" shows after (and the trash keeps it for 30 days).
-            if (!s.isNew) IconButton(onClick = { vm.delete() }) { Icon(Icons.Filled.Delete, "Delete") }
+            if (!s.isNew) IconButton(onClick = { vm.delete() }) { Icon(Icons.Filled.Delete, t("Delete")) }
             if (s.loanMode == null && s.type != TxnType.ADJUSTMENT && features[app.khutru.settings.Feature.QUICK]) IconButton(onClick = { namingQuick = true }) {
-                Icon(Icons.Filled.BookmarkAdd, "Save as quick entry")
+                Icon(Icons.Filled.BookmarkAdd, t("Save as quick entry"))
             }
         },
         // Save is one wide button at the bottom; the calculator keypad sits under it while an amount is being typed, and
@@ -231,7 +232,7 @@ fun EditTxnScreen(
             pad.targetState = keypadFor != null
             Column {
                 // With the keypad up, its own wide Done button replaces Save (Cashew style), so only one big button shows.
-                if (!pad.currentState && !pad.targetState) KBottomAction(if (s.isNew) "Save" else "Save changes", onClick = { vm.save() })
+                if (!pad.currentState && !pad.targetState) KBottomAction(t(if (s.isNew) "Save" else "Save changes"), onClick = { vm.save() })
             AnimatedVisibility(
                 visibleState = pad,
                 enter = slideInVertically(tween(220)) { it } + fadeIn(tween(160)),
@@ -276,7 +277,7 @@ fun EditTxnScreen(
         }
         quickSaved?.let { n ->
             Column {
-                Text("Saved \"$n\" as a quick entry: it shows here on new entries.", Modifier.padding(horizontal = 20.dp),
+                Text(t("Saved \"{0}\" as a quick entry: it shows here on new entries.", n), Modifier.padding(horizontal = 20.dp),
                     color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -286,8 +287,8 @@ fun EditTxnScreen(
         if (s.type != TxnType.ADJUSTMENT) Column {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // "Loan" starts a loan or pays one; only for new entries (saved loan entries edit as transfers).
-                val types = listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer") +
-                    (if (s.isNew && features[app.khutru.settings.Feature.LOANS]) listOf(null to "Loan") else emptyList())
+                val types = listOf(TxnType.EXPENSE to t("Expense"), TxnType.INCOME to t("Income"), TxnType.TRANSFER to t("Transfer")) +
+                    (if (s.isNew && features[app.khutru.settings.Feature.LOANS]) listOf(null to t("Loan")) else emptyList())
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     types.forEachIndexed { i, (t, label) ->
                         SegmentedButton(
@@ -302,24 +303,24 @@ fun EditTxnScreen(
                 // Salary and bonus have their own sheets (SSF, CIT and tax split out), opened right here.
                 if (s.isNew && loanMode == null && s.type == TxnType.INCOME && features[app.khutru.settings.Feature.SALARY]) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AssistChip(onClick = { salarySheet = "record" }, label = { Text("Salary") },
+                        AssistChip(onClick = { salarySheet = "record" }, label = { Text(t("Salary")) },
                             leadingIcon = { Icon(Icons.Filled.Work, null, Modifier.size(18.dp)) })
-                        AssistChip(onClick = { salarySheet = "bonus" }, label = { Text("Bonus") },
+                        AssistChip(onClick = { salarySheet = "bonus" }, label = { Text(t("Bonus")) },
                             leadingIcon = { Icon(Icons.Filled.Redeem, null, Modifier.size(18.dp)) })
                     }
                 }
                 if (loanMode != null) {
-                    val modes = listOf(LoanMode.BORROW to "I borrowed", LoanMode.LEND to "I lent", LoanMode.REPAY to "Repayment")
+                    val modes = listOf(LoanMode.BORROW to t("I borrowed"), LoanMode.LEND to t("I lent"), LoanMode.REPAY to t("Repayment"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         modes.forEach { (m, label) -> FilterChip(selected = loanMode == m, onClick = { vm.setLoanMode(m) }, label = { Text(label) }) }
                     }
                     if (loanMode == LoanMode.REPAY) {
-                        Label("Loan")
-                        if (loans.isEmpty()) Text("No open loans yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Label(t("Loan"))
+                        if (loans.isEmpty()) Text(t("No open loans yet."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             loans.forEach { l ->
                                 FilterChip(selected = l.loan.id == s.loanId, onClick = { vm.setLoan(l.loan.id) },
-                                    label = { Text((if (l.direction == app.khutru.core.loan.LoanDirection.LENT) "Lent · " else "") + l.loan.counterparty +
+                                    label = { Text((if (l.direction == app.khutru.core.loan.LoanDirection.LENT) t("Lent") + " · " else "") + l.loan.counterparty +
                                         " · " + d.money(l.outstanding, d.currency(l.currency), compact = true)) })
                             }
                         }
@@ -355,10 +356,10 @@ fun EditTxnScreen(
                     Box(Modifier.weight(1f)) {
                         AmountDisplay(
                             label = when (loanMode) {
-                                LoanMode.BORROW -> "Amount borrowed (${ccy.code})"
-                                LoanMode.LEND -> "Amount lent (${ccy.code})"
-                                LoanMode.REPAY -> "Principal" + (if (lentSide) " received back" else "") + " (${ccy.code})"
-                                null -> if (crossCurrency) "Sent (${ccy.code})" else ccy.code
+                                LoanMode.BORROW -> t("Amount borrowed ({0})", ccy.code)
+                                LoanMode.LEND -> t("Amount lent ({0})", ccy.code)
+                                LoanMode.REPAY -> t(if (lentSide) "Principal received back ({0})" else "Principal ({0})", ccy.code)
+                                null -> if (crossCurrency) t("Sent ({0})", ccy.code) else ccy.code
                             },
                             expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
                             color = typeColor, focused = keypadFor == MAIN,
@@ -369,7 +370,7 @@ fun EditTxnScreen(
                 // The category the title points to (a rule or past entries). Hidden while a prompt is open: it shows its own.
                 val suggestion = s.suggestedCategoryId?.takeIf { it != s.categoryId }?.let { catById[it] }
                 if (suggestion != null && plain && !s.split && promptStep == null) {
-                    SuggestedCategoryPill("Use ${suggestion.name}") { vm.setCategory(suggestion.id) }
+                    SuggestedCategoryPill(t("Use {0}", suggestion.name)) { vm.setCategory(suggestion.id) }
                 }
                 if (plain && s.split) {
                     SplitEditor(s, vm, catById, ccy, typeColor, keypadFor, onFocusLine = { openKeypad(it) },
@@ -378,7 +379,7 @@ fun EditTxnScreen(
                 }
                 if (crossCurrency) {
                     AmountDisplay(
-                        label = "Received (${toCcy.code})", expr = s.toExpr,
+                        label = t("Received ({0})", toCcy.code), expr = s.toExpr,
                         preview = vm.evalMinor(s.toExpr, toCcy)?.let { d.money(it, toCcy) },
                         color = typeColor, focused = keypadFor == RECEIVED,
                         onClick = { openKeypad(RECEIVED) },
@@ -390,32 +391,33 @@ fun EditTxnScreen(
 
                 if (loanMode == LoanMode.REPAY && s.loanId != null) {
                     AmountDisplay(
-                        label = "Interest (${ccy.code})", expr = s.interestExpr,
+                        label = t("Interest ({0})", ccy.code), expr = s.interestExpr,
                         preview = vm.evalMinor(s.interestExpr, ccy)?.let { d.money(it, ccy) },
                         color = MaterialTheme.colorScheme.onSurfaceVariant, focused = keypadFor == INTEREST,
                         onClick = { openKeypad(INTEREST) },
                     )
                     val principal = vm.amountMinor(s) ?: 0
                     val interest = vm.evalMinor(s.interestExpr, ccy) ?: 0
-                    Text((if (lentSide) "Total received " else "Total paid ") + d.money(principal + interest, ccy),
+                    Text(t(if (lentSide) "Total received {0}" else "Total paid {0}", d.money(principal + interest, ccy)),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Principal reduces what is ${if (lentSide) "owed to you" else "owed"}; interest is recorded as ${if (lentSide) "income" else "an expense"}.",
+                    Text(t(if (lentSide) "Principal reduces what is owed to you; interest is recorded as income."
+                        else "Principal reduces what is owed; interest is recorded as an expense."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 // The account the money left or came into; a transfer shows both.
                 if (transfer) {
-                    Label("From")
+                    Label(t("From"))
                     AccountChips(active, s.accountId, onPick = vm::setAccount)
-                    Label("To")
+                    Label(t("To"))
                     AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
                 } else {
-                    Label(when {
+                    Label(t(when {
                         loanMode != null -> if (lentSide) (if (loanMode == LoanMode.LEND) "Paid from" else "Received into") else (if (loanMode == LoanMode.BORROW) "Received into" else "Paid from")
                         s.type == TxnType.EXPENSE -> "Paid from"
                         s.type == TxnType.INCOME -> "Received into"
                         else -> "Account"
-                    })
+                    }))
                     // Spending and income happen in everyday accounts: loan and locked accounts (SSF, FD) only clutter the
                     // choice there; they stay available for transfers, and an entry already in one keeps showing it.
                     val everyday = if (plain) active.filter { (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == s.accountId } else active
@@ -424,12 +426,12 @@ fun EditTxnScreen(
 
                 // Who spent it: with the account it was paid from.
                 if (spentByOn) {
-                    IconLabel(Icons.Filled.Person, "Spent by")
+                    IconLabel(Icons.Filled.Person, t("Spent by"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         people.forEach { p ->
                             FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
                         }
-                        AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(if (people.isEmpty()) "Add person" else "Person") },
+                        AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(t(if (people.isEmpty()) "Add person" else "Person")) },
                             leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
                     }
                 }
@@ -438,8 +440,8 @@ fun EditTxnScreen(
                 val splitAdd = extras && plain && !s.split
                 val chargeAdd = chargeAllowed && !s.chargeOn
                 if (splitAdd || chargeAdd) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (splitAdd) DetailChip(Icons.AutoMirrored.Filled.CallSplit, "Split") { vm.toggleSplit() }
-                    if (chargeAdd) DetailChip(Icons.Filled.AccountBalance, "Bank charge") { vm.setChargeOn(true); keypadFor = null }
+                    if (splitAdd) DetailChip(Icons.AutoMirrored.Filled.CallSplit, t("Split")) { vm.toggleSplit() }
+                    if (chargeAdd) DetailChip(Icons.Filled.AccountBalance, t("Bank charge")) { vm.setChargeOn(true); keypadFor = null }
                 }
             }
         }
@@ -447,7 +449,7 @@ fun EditTxnScreen(
         // 4. When.
         Column {
             KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Change date") { showDate = true; keypadFor = null }
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = t("Change date")) { showDate = true; keypadFor = null }
                     .heightIn(min = 56.dp).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(Icons.Filled.CalendarMonth, MaterialTheme.colorScheme.primary, size = 36.dp)
@@ -458,14 +460,15 @@ fun EditTxnScreen(
                     }
                     AssistChip(onClick = { showTime = true; keypadFor = null }, label = { Text(d.time(s.time)) },
                         leadingIcon = { Icon(Icons.Filled.Schedule, null, Modifier.size(18.dp)) },
-                        modifier = Modifier.semantics { contentDescription = "Time, " + d.time(s.time) })
+                        modifier = Modifier.semantics { contentDescription = t("Time, {0}", d.time(s.time)) })
                 }
                 // The bill it pays: with the date, since it names which month's payment.
                 if (billAllowed) {
                     val rule = s.recurringId?.let { id -> rules.firstOrNull { it.id == id } }
                     if (s.recurringId != null) AssistChip(onClick = { pickRecurring = true; keypadFor = null }, leadingIcon = { Icon(Icons.Filled.EventRepeat, null, Modifier.size(18.dp)) },
-                        label = { Text("Pays ${rule?.name ?: "a bill"}" + (s.occurrence?.let { " for " + d.shortDate(it) } ?: "")) })
-                    else DetailChip(Icons.Filled.EventRepeat, "Bill it pays") { pickRecurring = true; keypadFor = null }
+                        label = { Text(s.occurrence?.let { t("Pays {0} for {1}", rule?.name ?: t("a bill"), d.shortDate(it)) }
+                            ?: t("Pays {0}", rule?.name ?: t("a bill"))) })
+                    else DetailChip(Icons.Filled.EventRepeat, t("Bill it pays")) { pickRecurring = true; keypadFor = null }
                 }
             }
         }
@@ -475,11 +478,11 @@ fun EditTxnScreen(
             KCard {
                 OutlinedTextField(
                     value = s.title, onValueChange = vm::setTitle,
-                    label = { Text(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title (e.g. Momo, Groceries, Rent)" }) },
+                    label = { Text(t(when (loanMode) { LoanMode.BORROW -> "Lender (bank or person)"; LoanMode.LEND -> "Lent to"; else -> "Title (e.g. Momo, Groceries, Rent)" })) },
                     singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).then(closesKeypad), shape = MaterialTheme.shapes.small,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
-                if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text("Note (optional)") },
+                if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text(t("Note (optional)")) },
                     modifier = Modifier.fillMaxWidth().then(closesKeypad), shape = MaterialTheme.shapes.small,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
                 // Tags and receipts describe the entry, like the title and note.
@@ -487,14 +490,14 @@ fun EditTxnScreen(
                 if (tagsOn) TagsRow(s, vm, openPicker = showTags && s.tagIds.isEmpty(), onFocus = { keypadFor = null })
                 if (receiptOn) ReceiptsRow(vm, onClose = { keypadFor = null })
                 if ((tagsAllowed && !tagsOn) || (receiptAllowed && !receiptOn)) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (tagsAllowed && !tagsOn) DetailChip(Icons.Filled.Tag, "Tag") { showTags = true; keypadFor = null }
-                    if (receiptAllowed && !receiptOn) DetailChip(Icons.AutoMirrored.Filled.ReceiptLong, "Receipt") { showReceipt = true; keypadFor = null }
+                    if (tagsAllowed && !tagsOn) DetailChip(Icons.Filled.Tag, t("Tag")) { showTags = true; keypadFor = null }
+                    if (receiptAllowed && !receiptOn) DetailChip(Icons.AutoMirrored.Filled.ReceiptLong, t("Receipt")) { showReceipt = true; keypadFor = null }
                 }
             }
         }
 
         if (loanMode == LoanMode.BORROW || loanMode == LoanMode.LEND) Column {
-            Text("Interest and EMIs can be added later in Loans.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            Text(t("Interest and EMIs can be added later in Loans."), Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         s.error?.let { e -> Text(e, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error) }
@@ -517,7 +520,7 @@ fun EditTxnScreen(
                     vm.save().join()
                     promptSaving = false
                     val after = vm.ui.value
-                    if (after.saved) android.widget.Toast.makeText(context, "Added" + (if (what.isNotEmpty()) ": $what" else ""), android.widget.Toast.LENGTH_SHORT).show()
+                    if (after.saved) android.widget.Toast.makeText(context, if (what.isNotEmpty()) t("Added: {0}", what) else t("Added"), android.widget.Toast.LENGTH_SHORT).show()
                     else {
                         // Not complete (e.g. no account yet): the full form shows what is missing.
                         promptStep = null
@@ -546,9 +549,9 @@ fun EditTxnScreen(
     if (showHistory) HistorySheet(vm, accounts, catById, people, onDismiss = { showHistory = false })
     if (addingPerson) {
         var name by remember { mutableStateOf("") }
-        KSheet("Add person", onDismiss = { addingPerson = false }, primaryLabel = "Add", primaryEnabled = name.isNotBlank(),
+        KSheet(t("Add person"), onDismiss = { addingPerson = false }, primaryLabel = t("Add"), primaryEnabled = name.isNotBlank(),
             onPrimary = { vm.addPerson(name); addingPerson = false }) {
-            OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(name, { name = it }, label = { Text(t("Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
         }
     }
@@ -556,23 +559,23 @@ fun EditTxnScreen(
     if (showTime) TimeDialog(s.time, onDismiss = { showTime = false }) { vm.setTime(it); showTime = false }
     if (namingQuick) {
         var name by remember { mutableStateOf(s.title.ifBlank { catById[s.categoryId]?.name.orEmpty() }) }
-        KSheet("Save as quick entry", onDismiss = { namingQuick = false }, primaryLabel = "Save", primaryEnabled = name.isNotBlank(),
+        KSheet(t("Save as quick entry"), onDismiss = { namingQuick = false }, primaryLabel = t("Save"), primaryEnabled = name.isNotBlank(),
             onPrimary = { namingQuick = false; vm.saveAsQuick(name) }) {
-            Text("Keeps the account, category, title and amount (leave the amount empty to type it each time).",
+            Text(t("Keeps the account, category, title and amount (leave the amount empty to type it each time)."),
                 Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(t("Name")) }, modifier = Modifier.fillMaxWidth())
         }
     }
     // Recorded salary or bonus entries are saved by the sheet: leave the editor as a save does.
     when (salarySheet) {
         "record" -> app.khutru.ui.settings.RecordSalarySheet(onDismiss = { salarySheet = null }, onRecorded = {
             salarySheet = null
-            android.widget.Toast.makeText(context, "Salary recorded", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, t("Salary recorded"), android.widget.Toast.LENGTH_SHORT).show()
             onDone()
         })
         "bonus" -> app.khutru.ui.settings.RecordBonusSheet(onDismiss = { salarySheet = null }, onRecorded = {
             salarySheet = null
-            android.widget.Toast.makeText(context, "Bonus recorded", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, t("Bonus recorded"), android.widget.Toast.LENGTH_SHORT).show()
             onDone()
         })
     }
@@ -602,11 +605,11 @@ internal fun TimeDialog(initial: java.time.LocalTime, onDismiss: () -> Unit, onP
     val state = androidx.compose.material3.rememberTimePickerState(initial.hour, initial.minute, is24Hour = false)
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onPick(java.time.LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },
+        confirmButton = { TextButton(onClick = { onPick(java.time.LocalTime.of(state.hour, state.minute)) }) { Text(t("OK")) } },
         dismissButton = {
             Row {
-                TextButton(onClick = { onPick(java.time.LocalTime.now().withSecond(0).withNano(0)) }) { Text("Now") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = { onPick(java.time.LocalTime.now().withSecond(0).withNano(0)) }) { Text(t("Now")) }
+                TextButton(onClick = onDismiss) { Text(t("Cancel")) }
             }
         },
         text = { androidx.compose.material3.TimePicker(state) },
@@ -620,7 +623,7 @@ internal fun AmountDisplay(label: String, expr: String, preview: String?, color:
         // A soft tint of the entry's colour; a border while the keypad types into it.
         color = color.copy(alpha = 0.06f),
         border = if (focused) androidx.compose.foundation.BorderStroke(1.5.dp, color) else null,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Amount" },
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = t("Amount") },
     ) {
         // As in Cashew: while a sum is typed, the sum shows small and the worked-out amount big.
         val sum = CalcInput.isExpression(expr) && preview != null
@@ -655,9 +658,9 @@ internal fun AccountChips(accounts: List<AccountEntity>, selected: String?, onAd
     }
     val add = onAdd?.let { go -> { waiting = accounts.map { it.id }; go() } }
     if (accounts.isEmpty()) {
-        if (add != null) androidx.compose.material3.AssistChip(onClick = add, label = { Text("Add an account") },
+        if (add != null) androidx.compose.material3.AssistChip(onClick = add, label = { Text(t("Add an account")) },
             leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
-        else Text("No account yet", color = MaterialTheme.colorScheme.error)
+        else Text(t("No account yet"), color = MaterialTheme.colorScheme.error)
         return
     }
     // One scrolling row (your own accounts first, family members' last) instead of rows of chips; it opens scrolled to
@@ -674,8 +677,8 @@ internal fun AccountChips(accounts: List<AccountEntity>, selected: String?, onAd
             )
         }
         if (add != null) item(key = "add") {
-            androidx.compose.material3.AssistChip(onClick = add, label = { Text("Account") },
-                leadingIcon = { Icon(Icons.Filled.Add, "Add", Modifier.size(18.dp)) })
+            androidx.compose.material3.AssistChip(onClick = add, label = { Text(t("Account")) },
+                leadingIcon = { Icon(Icons.Filled.Add, t("Add"), Modifier.size(18.dp)) })
         }
     }
 }
@@ -687,13 +690,13 @@ internal fun CategoryTile(cat: CategoryEntity?, all: Map<String, CategoryEntity>
     // Foundation only (no Surface): see the crash note on the form's list item.
     Column(
         Modifier.width(84.dp).clip(MaterialTheme.shapes.medium).background(tint.copy(alpha = 0.10f))
-            .clickable(onClickLabel = "Choose category", onClick = onClick).padding(vertical = 12.dp, horizontal = 6.dp)
-            .semantics { contentDescription = "Category, " + (cat?.name ?: "not chosen") },
+            .clickable(onClickLabel = t("Choose category"), onClick = onClick).padding(vertical = 12.dp, horizontal = 6.dp)
+            .semantics { contentDescription = t("Category, {0}", cat?.name ?: t("not chosen")) },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         IconBadge(KIcons.of(cat?.icon), tint, size = 44.dp)
         Spacer(Modifier.height(6.dp))
-        Text(cat?.name ?: "Category", style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = TextAlign.Center,
+        Text(cat?.name ?: t("Category"), style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = TextAlign.Center,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             color = if (cat == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
     }
@@ -708,7 +711,7 @@ internal fun CategoryField(cat: CategoryEntity?, all: Map<String, CategoryEntity
             IconBadge(KIcons.of(cat?.icon), colorOf(cat?.color ?: parent?.color, MaterialTheme.colorScheme.outline))
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(cat?.name ?: "Choose category", style = MaterialTheme.typography.titleMedium)
+                Text(cat?.name ?: t("Choose category"), style = MaterialTheme.typography.titleMedium)
                 parent?.let { Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
@@ -725,8 +728,8 @@ private fun SplitEditor(
     val total = vm.amountMinor(s) ?: 0
     val allocated = s.lines.sumOf { vm.lineMinor(it) ?: 0 }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Label("Split into items", Modifier.weight(1f))
-        TextButton(onClick = vm::toggleSplit) { Text("Unsplit") }
+        Label(t("Split into items"), Modifier.weight(1f))
+        TextButton(onClick = vm::toggleSplit) { Text(t("Unsplit")) }
     }
     s.lines.forEachIndexed { i, l ->
         val cat = l.categoryId?.let { cats[it] }
@@ -738,7 +741,7 @@ private fun SplitEditor(
                     IconBadge(KIcons.of(cat?.icon), colorOf(cat?.color ?: parent?.color, MaterialTheme.colorScheme.outline), size = 32.dp)
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(cat?.name ?: "Item ${i + 1}: choose category", style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                        Text(cat?.name ?: t("Item {0}: choose category", i + 1), style = MaterialTheme.typography.titleSmall, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, color = if (cat == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                         parent?.let { Text(it.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
@@ -756,15 +759,15 @@ private fun SplitEditor(
                         }
                     }
                 }
-                IconButton(onClick = { onRemoveLine(l.id) }, enabled = s.lines.size > 2) { Icon(Icons.Filled.Close, "Remove item") }
+                IconButton(onClick = { onRemoveLine(l.id) }, enabled = s.lines.size > 2) { Icon(Icons.Filled.Close, t("Remove item")) }
             }
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { vm.addLine(); vm.ui.value.lines.lastOrNull()?.let { onFocusLine(it.id) } }) { Text("+ Add item") }
+        TextButton(onClick = { vm.addLine(); vm.ui.value.lines.lastOrNull()?.let { onFocusLine(it.id) } }) { Text(t("+ Add item")) }
         Spacer(Modifier.weight(1f))
         val left = total - allocated
-        Text(if (left == 0L) "Balanced" else (if (left > 0) "Left: " else "Over: ") + d.money(kotlin.math.abs(left), ccy),
+        Text(if (left == 0L) t("Balanced") else t(if (left > 0) "Left: {0}" else "Over: {0}", d.money(kotlin.math.abs(left), ccy)),
             color = if (left == 0L) MoneyColors.income() else MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.labelLarge)
     }
@@ -785,15 +788,15 @@ private fun HistorySheet(
     val personName = people.associate { it.id to it.name }
     val ccy = vm.currencyOf(vm.ui.value.accountId)
     val names = app.khutru.data.HistoryNames(
-        account = { it?.let { id -> accName[id] ?: "removed account" } ?: "—" },
-        category = { it?.let { id -> cats[id]?.name ?: "removed category" } ?: "Uncategorised" },
-        person = { it?.let { id -> personName[id] ?: "removed person" } ?: "—" },
+        account = { it?.let { id -> accName[id] ?: t("removed account") } ?: "—" },
+        category = { it?.let { id -> cats[id]?.name ?: t("removed category") } ?: t("Uncategorised") },
+        person = { it?.let { id -> personName[id] ?: t("removed person") } ?: "—" },
         money = { d.money(it, ccy) }, date = { d.date(it) },
     )
     val timeFmt = remember { java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH) }
-    KSheet("History", onDismiss = onDismiss) {
+    KSheet(t("History"), onDismiss = onDismiss) {
         Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (raw.isEmpty()) Text("No changes recorded yet.",
+            if (raw.isEmpty()) Text(t("No changes recorded yet."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             raw.forEach { a ->
                 val after = app.khutru.data.EntryHistory.decode(a.after) ?: return@forEach
@@ -801,7 +804,7 @@ private fun HistorySheet(
                 val at = java.time.Instant.ofEpochMilli(a.at).atZone(java.time.ZoneId.systemDefault())
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(action, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text((if (a.userId == me) "You" else "Family member") + " · " + d.date(at.toLocalDate()) + ", " + at.format(timeFmt),
+                    Text(t(if (a.userId == me) "You" else "Family member") + " · " + d.date(at.toLocalDate()) + ", " + at.format(timeFmt),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     changes.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
                 }
@@ -819,34 +822,34 @@ private fun RecurringPicker(vm: EditTxnViewModel, rules: List<app.khutru.data.db
     androidx.compose.runtime.LaunchedEffect(rule?.id) { payments = null; rule?.let { payments = vm.paymentsFor(it.id) } }
     val r = rule
     KSheet(
-        title = r?.let { "Which ${it.name} payment?" } ?: "Recurring payment",
+        title = r?.let { t("Which {0} payment?", it.name) } ?: t("Recurring payment"),
         onDismiss = onDismiss,
         secondaryLabel = when {
-            r != null -> "Other rule"
-            s.recurringId != null -> "Not a recurring payment"
+            r != null -> t("Other rule")
+            s.recurringId != null -> t("Not a recurring payment")
             else -> null
         },
         onSecondary = { if (r != null) rule = null else { vm.setRecurring(null, null); onDismiss() } },
     ) {
         if (r == null) {
-            Text("Count this entry as a payment of:", Modifier.padding(start = 4.dp),
+            Text(t("Count this entry as a payment of:"), Modifier.padding(start = 4.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             KSheetOptions {
                 rules.forEach { x -> KSheetOption(x.name, x.id == s.recurringId, onClick = { rule = x }) }
             }
         } else when (val list = payments) {
-            null -> Text("Loading…", Modifier.padding(start = 4.dp))
+            null -> Text(t("Loading…"), Modifier.padding(start = 4.dp))
             else -> {
-                if (list.isEmpty()) Text("No open payments for this rule.", Modifier.padding(start = 4.dp))
+                if (list.isEmpty()) Text(t("No open payments for this rule."), Modifier.padding(start = 4.dp))
                 KSheetOptions {
                     list.forEach { p ->
-                        val tag = when (p.state) {
+                        val tag = t(when (p.state) {
                             app.khutru.data.PaymentState.MISSING -> "missing"
                             app.khutru.data.PaymentState.DUE -> "due"
                             app.khutru.data.PaymentState.UPCOMING -> "pay early"
                             app.khutru.data.PaymentState.PAID -> "this entry"
                             app.khutru.data.PaymentState.SKIPPED -> "skipped"
-                        }
+                        })
                         KSheetOption(d.shortDate(p.date), p.state == app.khutru.data.PaymentState.PAID,
                             onClick = { vm.setRecurring(r.id, p.date); onDismiss() }, detail = tag,
                             detailColor = if (p.state == app.khutru.data.PaymentState.MISSING) MaterialTheme.colorScheme.error else null)
@@ -893,13 +896,13 @@ private fun ReceiptsRow(vm: EditTxnViewModel, onClose: () -> Unit) {
                 .addOnFailureListener { pickPhoto() }
             else {
                 modules.deferredInstall(scanner)
-                android.widget.Toast.makeText(context, "The receipt scanner is downloading. Pick a photo for now.", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(context, t("The receipt scanner is downloading. Pick a photo for now."), android.widget.Toast.LENGTH_LONG).show()
                 pickPhoto()
             }
         }.addOnFailureListener { pickPhoto() }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Receipt", style = MaterialTheme.typography.labelLarge)
+        Text(t("Receipt"), style = MaterialTheme.typography.labelLarge)
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(saved.size) { i -> ReceiptThumb(vm, saved[i]) { viewing = saved[i] } }
             items(pending.size) { i -> ReceiptThumb(pending[i].bitmap()) { viewing = pending[i] } }
@@ -908,7 +911,7 @@ private fun ReceiptsRow(vm: EditTxnViewModel, onClose: () -> Unit) {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
                         else Icon(Icons.Filled.DocumentScanner, null)
-                        Text(if (saved.isEmpty() && pending.isEmpty()) "Scan" else "Add", style = MaterialTheme.typography.labelMedium)
+                        Text(t(if (saved.isEmpty() && pending.isEmpty()) "Scan" else "Add"), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -919,21 +922,21 @@ private fun ReceiptsRow(vm: EditTxnViewModel, onClose: () -> Unit) {
             androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Black) {
                 Column {
                     Row(Modifier.fillMaxWidth().padding(8.dp)) {
-                        IconButton(onClick = { viewing = null }) { Icon(Icons.Filled.Close, "Close", tint = androidx.compose.ui.graphics.Color.White) }
+                        IconButton(onClick = { viewing = null }) { Icon(Icons.Filled.Close, t("Close"), tint = androidx.compose.ui.graphics.Color.White) }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = {
                             when (v) { is app.khutru.data.db.AttachmentEntity -> vm.removeReceipt(v); is app.khutru.data.ReceiptImage -> vm.dropPending(v) }
                             viewing = null
-                        }) { Text("Remove", color = androidx.compose.ui.graphics.Color.White) }
+                        }) { Text(t("Remove"), color = androidx.compose.ui.graphics.Color.White) }
                     }
                     val bmp = when (v) {
                         is app.khutru.data.ReceiptImage -> v.bitmap()
                         is app.khutru.data.db.AttachmentEntity -> rememberReceiptBitmap(vm, v)
                         else -> null
                     }
-                    if (bmp != null) androidx.compose.foundation.Image(bmp, "Receipt", Modifier.fillMaxSize().padding(8.dp),
+                    if (bmp != null) androidx.compose.foundation.Image(bmp, t("Receipt"), Modifier.fillMaxSize().padding(8.dp),
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-                    else Text("Receipt not available offline yet.", Modifier.padding(24.dp), color = androidx.compose.ui.graphics.Color.White)
+                    else Text(t("Receipt not available offline yet."), Modifier.padding(24.dp), color = androidx.compose.ui.graphics.Color.White)
                 }
             }
         }
@@ -956,7 +959,7 @@ private fun ReceiptThumb(vm: EditTxnViewModel, a: app.khutru.data.db.AttachmentE
 @Composable
 private fun ReceiptThumb(bmp: androidx.compose.ui.graphics.ImageBitmap?, onClick: () -> Unit) {
     androidx.compose.material3.Card(onClick = onClick, modifier = Modifier.size(72.dp, 96.dp)) {
-        if (bmp != null) androidx.compose.foundation.Image(bmp, "Receipt", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        if (bmp != null) androidx.compose.foundation.Image(bmp, t("Receipt"), Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Receipt, null) }
     }
 }
@@ -980,32 +983,32 @@ private fun ChargeRow(s: EditTxnUi, vm: EditTxnViewModel, ccy: app.khutru.core.m
     val d = LocalDisplay.current
     if (!s.chargeOn) {
         TextButton(onClick = { vm.setChargeOn(true) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
-            Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Bank charge")
+            Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(t("Bank charge"))
         }
         return
     }
     androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Bank charge", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                IconButton(onClick = { vm.setChargeOn(false) }) { Icon(Icons.Filled.Close, "Remove bank charge") }
+                Text(t("Bank charge"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = { vm.setChargeOn(false) }) { Icon(Icons.Filled.Close, t("Remove bank charge")) }
             }
             s.chargeFromTotal?.let { total ->
-                Text("The SMS showed ${d.money(total, ccy)}; the extra ${d.money(total - (vm.amountMinor(s) ?: total), ccy)} looks like a charge. " +
-                    "Remove it if it is not.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(t("The SMS showed {0}; the extra {1} looks like a charge. Remove it if it is not.",
+                    d.money(total, ccy), d.money(total - (vm.amountMinor(s) ?: total), ccy)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 app.khutru.core.sms.ChargeKind.entries.forEach { k ->
-                    FilterChip(selected = s.chargeKind == k, onClick = { vm.setChargeKind(k) }, label = { Text(k.label) })
+                    FilterChip(selected = s.chargeKind == k, onClick = { vm.setChargeKind(k) }, label = { Text(t(k.label)) })
                 }
             }
             OutlinedTextField(value = s.chargeExpr, onValueChange = vm::setChargeExpr, singleLine = true,
-                label = { Text("Charge (${ccy.code})") }, prefix = { Text(ccy.symbol + " ") },
+                label = { Text(t("Charge ({0})", ccy.code)) }, prefix = { Text(ccy.symbol + " ") },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onFocus() })
             val charge = vm.evalMinor(s.chargeExpr, ccy) ?: 0
             vm.amountMinor(s)?.let { amt ->
-                if (charge > 0) Text("Total taken from the account: ${d.money(amt + charge, ccy)}", style = MaterialTheme.typography.bodyMedium,
+                if (charge > 0) Text(t("Total taken from the account: {0}", d.money(amt + charge, ccy)), style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold)
             }
         }
@@ -1021,19 +1024,19 @@ private fun TagsRow(s: EditTxnUi, vm: EditTxnViewModel, openPicker: Boolean, onF
     var picking by remember { mutableStateOf(openPicker) }
     val byId = remember(all) { all.associateBy { it.id } }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Tags", style = MaterialTheme.typography.labelLarge)
+        Text(t("Tags"), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             s.tagIds.forEach { id ->
                 val name = byId[id]?.name ?: return@forEach
                 androidx.compose.material3.InputChip(selected = true, onClick = { vm.toggleTag(id) },
                     label = { Text("#" + name) },
-                    trailingIcon = { Icon(Icons.Filled.Close, "Remove $name", Modifier.size(16.dp)) })
+                    trailingIcon = { Icon(Icons.Filled.Close, t("Remove {0}", name), Modifier.size(16.dp)) })
             }
-            androidx.compose.material3.AssistChip(onClick = { onFocus(); picking = true }, label = { Text(if (s.tagIds.isEmpty()) "Add tag" else "Tag") },
+            androidx.compose.material3.AssistChip(onClick = { onFocus(); picking = true }, label = { Text(t(if (s.tagIds.isEmpty()) "Add tag" else "Tag")) },
                 leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
         }
         active?.let { id -> byId[id]?.takeIf { id in s.tagIds && s.isNew }?.let {
-            Text("Added because \"${it.name}\" is on for new entries (More → Tags).", style = MaterialTheme.typography.bodySmall,
+            Text(t("Added because \"{0}\" is on for new entries (More → Tags).", it.name), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }
     }
@@ -1077,51 +1080,51 @@ private fun TagPickerSheet(
         q = ""
     }
 
-    KSheet("Tags", onDismiss = onDismiss, primaryLabel = "Done", onPrimary = onDismiss) {
+    KSheet(t("Tags"), onDismiss = onDismiss, primaryLabel = t("Done"), onPrimary = onDismiss) {
             OutlinedTextField(
                 value = q, onValueChange = { q = it }, singleLine = true, shape = MaterialTheme.shapes.small,
-                label = { Text("Find or create a tag") }, placeholder = { Text("e.g. Pokhara trip") },
+                label = { Text(t("Find or create a tag")) }, placeholder = { Text(t("e.g. Pokhara trip")) },
                 leadingIcon = { Icon(Icons.Filled.Tag, null) },
-                trailingIcon = if (q.isNotEmpty()) { { IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Close, "Clear search") } } } else null,
+                trailingIcon = if (q.isNotEmpty()) { { IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Close, t("Clear search")) } } } else null,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.fillMaxWidth(),
             )
             if (query.isNotEmpty() && exact == null) {
-                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Create tag") { submit() }
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = t("Create tag")) { submit() }
                     .heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Add, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(12.dp))
-                    Text("Create \"#$query\"", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary,
+                    Text(t("Create \"{0}\"", "#$query"), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             when {
-                all.isEmpty() && query.isEmpty() -> Text("Type a name to make a tag.",
+                all.isEmpty() && query.isEmpty() -> Text(t("Type a name to make a tag."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                matches.isEmpty() && query.isNotEmpty() -> Text("No tag named like that yet.",
+                matches.isEmpty() && query.isNotEmpty() -> Text(t("No tag named like that yet."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> {
                     FlowRow(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        matches.take(TAGS_SHOWN).forEach { t ->
-                            val on = t.id in selectedSet
+                        matches.take(TAGS_SHOWN).forEach { tag ->
+                            val on = tag.id in selectedSet
                             FilterChip(
-                                selected = on, onClick = { onToggle(t.id) }, label = { Text("#" + t.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                selected = on, onClick = { onToggle(tag.id) }, label = { Text("#" + tag.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = if (on) { { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) } } else null,
                             )
                         }
                     }
-                    if (matches.size > TAGS_SHOWN) Text("${matches.size - TAGS_SHOWN} more: type to find them.",
+                    if (matches.size > TAGS_SHOWN) Text(t("{0} more: type to find them.", matches.size - TAGS_SHOWN),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             // "On for new entries" for the tag picked last (a trip in progress): the same switch as on the tag's page.
-            selected.lastOrNull()?.let { id -> all.firstOrNull { it.id == id } }?.let { t ->
-                val other = active?.takeIf { it != t.id }?.let { a -> all.firstOrNull { it.id == a } }
+            selected.lastOrNull()?.let { id -> all.firstOrNull { it.id == id } }?.let { tag ->
+                val other = active?.takeIf { it != tag.id }?.let { a -> all.firstOrNull { it.id == a } }
                 KDivider()
-                KToggleRow("Add #${t.name} to new entries", active == t.id, { on -> onSetActive(if (on) t.id else null) },
-                    subtitle = other?.let { "Instead of #${it.name}" } ?: "Until you switch it off")
+                KToggleRow(t("Add {0} to new entries", "#" + tag.name), active == tag.id, { on -> onSetActive(if (on) tag.id else null) },
+                    subtitle = other?.let { t("Instead of {0}", "#" + it.name) } ?: t("Until you switch it off"))
             }
     }
 }

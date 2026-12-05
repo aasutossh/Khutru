@@ -1,7 +1,12 @@
 package app.khutru.ui.txn
 
-/** A question a new entry can ask, one at a time, before the full form (Settings → Quick add steps). */
-enum class AddStep(val title: String, val description: String, val prompt: String) {
+import app.khutru.ui.i18n.t
+
+/**
+ * A question a new entry can ask, one at a time, before the full form (Settings → Quick add steps). The English is
+ * written here; [title], [description] and [prompt] give it in the app's language.
+ */
+enum class AddStep(private val titleEn: String, private val descriptionEn: String, private val promptEn: String) {
     TITLE("Title", "Momo, Rent, Salary…", "Enter title"),
     CATEGORY("Category", "Skipped when the title already tells", "Select category"),
     AMOUNT("Amount", "With the account it was paid from", "Enter amount"),
@@ -9,7 +14,11 @@ enum class AddStep(val title: String, val description: String, val prompt: Strin
     DATE("Date", "Today, yesterday or another day", "Pick the day"),
     TIME("Time", "Now or another time", "Pick the time"),
     NOTE("Note", "A line of detail", "Add a note"),
-    SPENT_BY("Spent by", "Who in the family spent it", "Who spent it"),
+    SPENT_BY("Spent by", "Who in the family spent it", "Who spent it");
+
+    val title: String get() = t(titleEn)
+    val description: String get() = t(descriptionEn)
+    val prompt: String get() = t(promptEn)
 }
 
 /**

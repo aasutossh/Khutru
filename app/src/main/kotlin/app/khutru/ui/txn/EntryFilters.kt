@@ -61,6 +61,7 @@ import app.khutru.ui.components.KIcons
 import app.khutru.ui.components.KSheet
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.colorOf
+import app.khutru.ui.i18n.t
 
 /** What an entry list can be filtered by: the household's categories, accounts, people and tags. */
 data class FilterChoices(
@@ -86,24 +87,24 @@ internal fun ActiveFilterChips(
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         @Composable fun On(label: String, off: () -> Unit) = InputChip(selected = true, onClick = onOpen, label = { Text(label) },
-            trailingIcon = { Icon(Icons.Filled.Close, "Remove $label", Modifier.size(18.dp).clip(CircleShape).clickable(onClick = off)) })
-        if (sort != EntrySort.NEWEST) On(sort.label + " first") { onSort(EntrySort.NEWEST) }
-        f.types.forEach { t -> On(typeLabel(t)) { onFilter(f.copy(types = f.types - t)) } }
-        f.categories.forEach { id -> On(if (id == NOT_SET) "No category" else choices.categories[id]?.name ?: "Category") { onFilter(f.copy(categories = f.categories - id)) } }
+            trailingIcon = { Icon(Icons.Filled.Close, t("Remove {0}", label), Modifier.size(18.dp).clip(CircleShape).clickable(onClick = off)) })
+        if (sort != EntrySort.NEWEST) On(t("{0} first", sort.label)) { onSort(EntrySort.NEWEST) }
+        f.types.forEach { ty -> On(typeLabel(ty)) { onFilter(f.copy(types = f.types - ty)) } }
+        f.categories.forEach { id -> On(if (id == NOT_SET) t("No category") else choices.categories[id]?.name ?: t("Category")) { onFilter(f.copy(categories = f.categories - id)) } }
         if (f.min != null || f.max != null) On(amountLabel(f.min, f.max) { d.money(it, compact = true) }) { onFilter(f.copy(min = null, max = null)) }
-        f.accounts.forEach { id -> On(accountNames[id] ?: "Account") { onFilter(f.copy(accounts = f.accounts - id)) } }
-        f.tags.forEach { id -> On("#" + (choices.tags.firstOrNull { it.id == id }?.name ?: "tag")) { onFilter(f.copy(tags = f.tags - id)) } }
-        person?.let { p -> On(if (p == NOT_SET) "Spent by: not set" else choices.people.firstOrNull { it.id == p }?.name ?: "Person") { onPerson(null) } }
+        f.accounts.forEach { id -> On(accountNames[id] ?: t("Account")) { onFilter(f.copy(accounts = f.accounts - id)) } }
+        f.tags.forEach { id -> On("#" + (choices.tags.firstOrNull { it.id == id }?.name ?: t("tag"))) { onFilter(f.copy(tags = f.tags - id)) } }
+        person?.let { p -> On(if (p == NOT_SET) t("Spent by: not set") else choices.people.firstOrNull { it.id == p }?.name ?: t("Person")) { onPerson(null) } }
         f.extras.forEach { e -> On(e.label) { onFilter(f.copy(extras = f.extras - e)) } }
-        if (n > 1) TextButton(onClick = onClear) { Text("Clear all") }
+        if (n > 1) TextButton(onClick = onClear) { Text(t("Clear all")) }
     }
 }
 
 internal fun amountLabel(min: Long?, max: Long?, money: (Long) -> String) = when {
     min != null && max != null -> money(min) + " – " + money(max)
-    min != null -> "Over " + money(min)
-    max != null -> "Under " + money(max)
-    else -> "Any amount"
+    min != null -> t("Over {0}", money(min))
+    max != null -> t("Under {0}", money(max))
+    else -> t("Any amount")
 }
 
 /**
@@ -118,7 +119,7 @@ internal fun EntryFilterSheet(
     f: ActivityFilter, personFilter: String?, sort: EntrySort, choices: FilterChoices,
     onDismiss: () -> Unit, onFilter: (ActivityFilter) -> Unit, onPerson: (String?) -> Unit, onSort: (EntrySort) -> Unit, onClear: () -> Unit,
     showType: Boolean = true, showCategory: Boolean = true, showAccount: Boolean = true, showPerson: Boolean = true,
-    showSort: Boolean = true, title: String = "Sort and filter",
+    showSort: Boolean = true, title: String = t("Sort and filter"),
 ) {
     val features = LocalFeatures.current
     val d = LocalDisplay.current
@@ -129,8 +130,8 @@ internal fun EntryFilterSheet(
         if (f.types.isEmpty() || TxnType.EXPENSE in f.types) add(CategoryType.EXPENSE)
         if (f.types.isEmpty() || TxnType.INCOME in f.types) add(CategoryType.INCOME)
     }
-    KSheet(title, onDismiss = onDismiss, primaryLabel = "Done", onPrimary = onDismiss,
-        secondaryLabel = if (on > 0) "Reset all" else null, onSecondary = onClear) {
+    KSheet(title, onDismiss = onDismiss, primaryLabel = t("Done"), onPrimary = onDismiss,
+        secondaryLabel = if (on > 0) t("Reset all") else null, onSecondary = onClear) {
         @Composable fun Section(icon: ImageVector, title: String) = Row(Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
@@ -140,27 +141,27 @@ internal fun EntryFilterSheet(
         @Composable fun Chips(content: @Composable () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 
         if (showSort) {
-            Section(Icons.Filled.SwapVert, "Sort")
+            Section(Icons.Filled.SwapVert, t("Sort"))
             Chips { EntrySort.entries.forEach { o -> FilterChip(sort == o, { onSort(o) }, label = { Text(o.label) }) } }
         }
 
         if (showType) {
-            Section(Icons.AutoMirrored.Filled.CompareArrows, "Type")
+            Section(Icons.AutoMirrored.Filled.CompareArrows, t("Type"))
             Chips {
-                listOf(TxnType.EXPENSE, TxnType.INCOME, TxnType.TRANSFER).forEach { t ->
-                    FilterChip(t in f.types, { onFilter(f.copy(types = f.types.toggle(t))) }, label = { Text(typeLabel(t)) })
+                listOf(TxnType.EXPENSE, TxnType.INCOME, TxnType.TRANSFER).forEach { ty ->
+                    FilterChip(ty in f.types, { onFilter(f.copy(types = f.types.toggle(ty))) }, label = { Text(typeLabel(ty)) })
                 }
             }
         }
 
         // Categories: the top-level ones for the types chosen, each with its icon; chosen subcategories show too.
         if (showCategory && catTypes.isNotEmpty()) {
-            Section(Icons.Filled.Category, "Category")
+            Section(Icons.Filled.Category, t("Category"))
             val live = choices.categories.values.filter { !it.archived && !it.deleted }
             catTypes.forEach { type ->
                 val tops = live.filter { it.type == type && it.parentId == null }.sortedBy { it.sort }
                 if (tops.isEmpty()) return@forEach
-                if (catTypes.size > 1) Text(if (type == CategoryType.EXPENSE) "Spending" else "Income", Modifier.padding(start = 4.dp),
+                if (catTypes.size > 1) Text(t(if (type == CategoryType.EXPENSE) "Spending" else "Income"), Modifier.padding(start = 4.dp),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Chips {
                     tops.forEach { c -> CategoryChip(c, c.id in f.categories) { onFilter(f.copy(categories = f.categories.toggle(c.id))) } }
@@ -173,33 +174,33 @@ internal fun EntryFilterSheet(
                         onFilter(f.copy(categories = f.categories - c.id))
                     }
                 }
-                FilterChip(NOT_SET in f.categories, { onFilter(f.copy(categories = f.categories.toggle(NOT_SET))) }, label = { Text("No category") })
-                AssistChip(onClick = { pickSub = true }, label = { Text("Subcategory…") }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
+                FilterChip(NOT_SET in f.categories, { onFilter(f.copy(categories = f.categories.toggle(NOT_SET))) }, label = { Text(t("No category")) })
+                AssistChip(onClick = { pickSub = true }, label = { Text(t("Subcategory…")) }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
             }
         }
 
-        Section(Icons.Filled.Payments, "Amount")
+        Section(Icons.Filled.Payments, t("Amount"))
         AmountRange(f.min, f.max, ccy) { lo, hi -> onFilter(f.copy(min = lo, max = hi)) }
 
         if (showAccount && choices.accounts.size > 1) {
-            Section(Icons.Filled.AccountBalanceWallet, "Account")
+            Section(Icons.Filled.AccountBalanceWallet, t("Account"))
             Chips { choices.accounts.forEach { a -> FilterChip(a.id in f.accounts, { onFilter(f.copy(accounts = f.accounts.toggle(a.id))) }, label = { Text(a.name) }) } }
         }
 
         if (features[Feature.TAGS] && choices.tags.isNotEmpty()) {
-            Section(Icons.Filled.Tag, "Tag")
-            Chips { choices.tags.forEach { t -> FilterChip(t.id in f.tags, { onFilter(f.copy(tags = f.tags.toggle(t.id))) }, label = { Text("#" + t.name) }) } }
+            Section(Icons.Filled.Tag, t("Tag"))
+            Chips { choices.tags.forEach { tag -> FilterChip(tag.id in f.tags, { onFilter(f.copy(tags = f.tags.toggle(tag.id))) }, label = { Text("#" + tag.name) }) } }
         }
 
         if (showPerson && features[Feature.SPENT_BY] && choices.people.isNotEmpty()) {
-            Section(Icons.Filled.Person, "Spent by")
+            Section(Icons.Filled.Person, t("Spent by"))
             Chips {
                 choices.people.forEach { p -> FilterChip(personFilter == p.id, { onPerson(if (personFilter == p.id) null else p.id) }, label = { Text(p.name) }) }
-                FilterChip(personFilter == NOT_SET, { onPerson(if (personFilter == NOT_SET) null else NOT_SET) }, label = { Text("Not set") })
+                FilterChip(personFilter == NOT_SET, { onPerson(if (personFilter == NOT_SET) null else NOT_SET) }, label = { Text(t("Not set")) })
             }
         }
 
-        Section(Icons.Filled.Tune, "More")
+        Section(Icons.Filled.Tune, t("More"))
         EntryExtra.entries.filter {
             when (it) {
                 EntryExtra.RECEIPT -> features[Feature.RECEIPTS]
@@ -244,9 +245,9 @@ private fun AmountRange(min: Long?, max: Long?, ccy: app.khutru.core.money.Curre
     if (max == null && hi.isNotEmpty() && MoneyParser.parse(hi, ccy) != null) hi = ""
     fun parse(t: String) = t.takeIf { it.isNotBlank() }?.let { MoneyParser.parse(it, ccy) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(lo, { lo = it; onChange(parse(it), parse(hi)) }, Modifier.weight(1f), label = { Text("At least") },
+        OutlinedTextField(lo, { lo = it; onChange(parse(it), parse(hi)) }, Modifier.weight(1f), label = { Text(t("At least")) },
             prefix = { Text(ccy.symbol + " ") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        OutlinedTextField(hi, { hi = it; onChange(parse(lo), parse(it)) }, Modifier.weight(1f), label = { Text("At most") },
+        OutlinedTextField(hi, { hi = it; onChange(parse(lo), parse(it)) }, Modifier.weight(1f), label = { Text(t("At most")) },
             prefix = { Text(ccy.symbol + " ") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
     }
 }
