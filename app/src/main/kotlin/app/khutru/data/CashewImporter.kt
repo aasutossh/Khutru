@@ -1,6 +1,7 @@
 package app.khutru.data
 
 import android.content.Context
+import app.khutru.ui.i18n.t
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
@@ -61,10 +62,10 @@ class CashewImporter(
     suspend fun read(uri: Uri): CashewBackup = withContext(Dispatchers.IO) {
         val tmp = File(context.cacheDir, "cashew-import.sqlite")
         try {
-            context.contentResolver.openInputStream(uri)?.use { i -> tmp.outputStream().use { i.copyTo(it) } } ?: throw BackupException("Could not open the file.")
+            context.contentResolver.openInputStream(uri)?.use { i -> tmp.outputStream().use { i.copyTo(it) } } ?: throw BackupException(t("Could not open the file."))
             val head = tmp.inputStream().use { it.readNBytes(16) }
             if (String(head, Charsets.US_ASCII) != "SQLite format 3\u0000") {
-                throw BackupException("This is not a Cashew backup. In Cashew use Settings → Backup → Export data file (.sql). CSV import is not supported yet.")
+                throw BackupException(t("This is not a Cashew backup. In Cashew use Settings → Backup → Export data file (.sql). CSV import is not supported yet."))
             }
             val sql = SQLiteDatabase.openDatabase(tmp.path, null, SQLiteDatabase.OPEN_READONLY)
             sql.use { parse(it) }
@@ -75,7 +76,7 @@ class CashewImporter(
 
     private suspend fun parse(s: SQLiteDatabase): CashewBackup {
         val tables = s.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
-        if (!tables.containsAll(listOf("wallets", "categories", "transactions"))) throw BackupException("This file has no Cashew wallets or transactions.")
+        if (!tables.containsAll(listOf("wallets", "categories", "transactions"))) throw BackupException(t("This file has no Cashew wallets or transactions."))
         val wallets = s.rawQuery("SELECT * FROM wallets", null).use { c -> buildList { while (c.moveToNext()) add(CashewWallet(
             c.str("wallet_pk")!!, c.str("name") ?: "Account", c.str("currency"), c.int("decimals") ?: 2, c.int("order") ?: 0)) } }
         val cats = s.rawQuery("SELECT * FROM categories", null).use { c -> buildList { while (c.moveToNext()) add(CashewCategory(

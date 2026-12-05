@@ -85,6 +85,8 @@ import androidx.compose.ui.Alignment
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -157,9 +159,10 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
 
     var scanMenu by remember { mutableStateOf(false) }
     fun runBackfill(days: Int = 30) = scope.launch {
-        status = "Reading the last $days days of SMS…"
+        status = t("Reading the last {0} days of SMS…", days)
         val n = vm.backfill(context, days)
-        status = if (n == 0) "No new bank messages in the last $days days." else "Found $n bank messages from the last $days days."
+        status = if (n == 0) t("No new bank messages in the last {0} days.", days)
+            else tCount(n, "Found {0} bank message from the last {1} days.", "Found {0} bank messages from the last {1} days.").replace("{1}", days.toString())
     }
 
     // Asked right after SMS access so new bank messages can raise a "tap to review" notification.
@@ -186,29 +189,29 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
         onPauseOrDispose { }
     }
     KPage(
-        title = "SMS inbox",
+        title = t("SMS inbox"),
         onBack = onBack,
-        subtitle = if (query.isBlank() && rows.isNotEmpty()) "${rows.size} bank message${if (rows.size == 1) "" else "s"} to check" else null,
+        subtitle = if (query.isBlank() && rows.isNotEmpty()) tCount(rows.size, "{0} bank message to check", "{0} bank messages to check") else null,
         actions = {
             if (hasPermission) Box {
                 TextButton(onClick = { scanMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Scan")
+                    Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Scan"))
                 }
                 androidx.compose.material3.DropdownMenu(expanded = scanMenu, onDismissRequest = { scanMenu = false }) {
                     listOf(7 to "Last 7 days", 30 to "Last 30 days", 90 to "Last 3 months", 180 to "Last 6 months", 365 to "Last year").forEach { (n, label) ->
-                        androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { scanMenu = false; runBackfill(n) })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(t(label)) }, onClick = { scanMenu = false; runBackfill(n) })
                     }
                 }
             }
         },
     ) {
         item(key = "search") {
-            app.khutru.ui.txn.CompactSearchField(query, { vm.query.value = it }, placeholder = "Search SMS: bank, text, amount",
+            app.khutru.ui.txn.CompactSearchField(query, { vm.query.value = it }, placeholder = t("Search SMS: bank, text, amount"),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), autoFocus = false)
         }
         if (query.isNotBlank()) {
             item(key = "count") {
-                Text("${results.size} message${if (results.size == 1) "" else "s"}, including added and dismissed",
+                Text(tCount(results.size, "{0} message, including added and dismissed", "{0} messages, including added and dismissed"),
                     Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -238,7 +241,7 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }
         if (hasPermission && rows.isEmpty()) item(key = "empty") {
-            EmptyState(Icons.Filled.Inbox, "All caught up", "New bank SMS show here.")
+            EmptyState(Icons.Filled.Inbox, t("All caught up"), t("New bank SMS show here."))
         }
         items(rows, key = { it.entry.item.id }) { r ->
             Box(Modifier.animateItem()) {
@@ -263,23 +266,23 @@ private fun AccessCard(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 
 @Composable
 private fun PermissionCard(blocked: Boolean, onAllow: () -> Unit, onOpenSettings: () -> Unit) {
-    AccessCard(Icons.Filled.Sms, "Read bank SMS") {
-        Text("Khutru reads bank and wallet SMS to suggest entries. Only bank transaction messages are kept, on this phone; " +
-            "nothing is added until you review it.",
+    AccessCard(Icons.Filled.Sms, t("Read bank SMS")) {
+        Text(t("Khutru reads bank and wallet SMS to suggest entries. Only bank transaction messages are kept, on this phone; " +
+            "nothing is added until you review it."),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!blocked) Button(onClick = onAllow, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Allow SMS access") }
+        if (!blocked) Button(onClick = onAllow, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(t("Allow SMS access")) }
         else {
-            Text("Android blocked the permission. Because Khutru is installed from an APK, allow it once:", fontWeight = FontWeight.SemiBold)
+            Text(t("Android blocked the permission. Because Khutru is installed from an APK, allow it once:"), fontWeight = FontWeight.SemiBold)
             val steps = buildList {
-                add("1. Tap Open app settings below.")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add("2. Tap ⋮ (top right) → Allow restricted settings, and confirm.")
-                add("${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 3 else 2}. Permissions → SMS → Allow.")
-                add("Then come back here.")
+                add(t("1. Tap Open app settings below."))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(t("2. Tap ⋮ (top right) → Allow restricted settings, and confirm."))
+                add(t("{0}. Permissions → SMS → Allow.", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 3 else 2))
+                add(t("Then come back here."))
             }
             steps.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpenSettings, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Open app settings") }
-                OutlinedButton(onClick = onAllow, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again") }
+                Button(onClick = onOpenSettings, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(t("Open app settings")) }
+                OutlinedButton(onClick = onAllow, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("Try again")) }
             }
         }
     }
@@ -301,7 +304,7 @@ private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit) 
                 Text(p.merchant ?: p.hint?.note ?: p.remarks ?: p.institution, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    (r.account?.name ?: "${p.institution} ${p.accountHint?.let { "••$it" } ?: ""} (no account matched)") +
+                    (r.account?.name ?: t("{0} (no account matched)", "${p.institution} ${p.accountHint?.let { "••$it" } ?: ""}")) +
                         " · " + d.shortDate(Instant.ofEpochMilli(p.occurredAt).atZone(ZoneId.systemDefault()).toLocalDate()),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -312,9 +315,9 @@ private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit) 
                 color = tint, fontWeight = FontWeight.SemiBold)
         }
         p.hint?.let { h -> AssistChip(onClick = onReview, label = { Text(hintLabel(h.kind, h.counterparty)) }) }
-        r.existing?.let { t ->
-            Text("Looks already recorded: \"${t.title.ifBlank { "entry" }}\" on " +
-                d.shortDate(Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate()),
+        r.existing?.let { e ->
+            Text(t("Looks already recorded: \"{0}\" on {1}", e.title.ifBlank { t("entry") },
+                d.shortDate(Instant.ofEpochMilli(e.date).atZone(ZoneId.systemDefault()).toLocalDate())),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
         }
         // The SMS itself, quiet, for checking.
@@ -324,25 +327,25 @@ private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit) 
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.existing != null) {
-                OutlinedButton(onClick = onReview, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Add anyway") }
-                Button(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Dismiss") }
+                OutlinedButton(onClick = onReview, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(t("Add anyway")) }
+                Button(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(t("Dismiss")) }
             } else {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Dismiss") }
-                Button(onClick = onReview, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Add") }
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(t("Dismiss")) }
+                Button(onClick = onReview, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(t("Add")) }
             }
         }
     }
 }
 
 private fun hintLabel(k: HintKind, counterparty: String?): String = when (k) {
-    HintKind.ATM_WITHDRAWAL -> "ATM cash withdrawal"
-    HintKind.WALLET_LOAD -> "Sent to ${counterparty ?: "wallet"}"
-    HintKind.CARD_PAYMENT -> "Credit card bill payment"
-    HintKind.LOAN_INSTALLMENT -> "Loan EMI"
-    HintKind.LOAN_INTEREST -> "Loan interest"
-    HintKind.BANK_TRANSFER -> "Bank transfer" + (counterparty?.let { " · $it" } ?: "")
-    HintKind.QR_PAYMENT -> "QR payment"
-    HintKind.PAYMENT -> "Payment"
+    HintKind.ATM_WITHDRAWAL -> t("ATM cash withdrawal")
+    HintKind.WALLET_LOAD -> t("Sent to {0}", counterparty ?: t("wallet"))
+    HintKind.CARD_PAYMENT -> t("Credit card bill payment")
+    HintKind.LOAN_INSTALLMENT -> t("Loan EMI")
+    HintKind.LOAN_INTEREST -> t("Loan interest")
+    HintKind.BANK_TRANSFER -> t("Bank transfer") + (counterparty?.let { " · $it" } ?: "")
+    HintKind.QR_PAYMENT -> t("QR payment")
+    HintKind.PAYMENT -> t("Payment")
 }
 
 @Composable
@@ -357,29 +360,29 @@ private fun SearchResultCard(item: InboxItemEntity, p: app.khutru.core.sms.Parse
         Text(item.raw, style = MaterialTheme.typography.bodySmall)
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (label, color) = when (item.status) {
-                "POSTED" -> "Added" to MaterialTheme.colorScheme.primary
-                "DISMISSED" -> "Dismissed" to MaterialTheme.colorScheme.onSurfaceVariant
-                "DUPLICATE" -> "Duplicate" to MaterialTheme.colorScheme.onSurfaceVariant
-                else -> "Waiting" to MaterialTheme.colorScheme.tertiary
+                "POSTED" -> t("Added") to MaterialTheme.colorScheme.primary
+                "DISMISSED" -> t("Dismissed") to MaterialTheme.colorScheme.onSurfaceVariant
+                "DUPLICATE" -> t("Duplicate") to MaterialTheme.colorScheme.onSurfaceVariant
+                else -> t("Waiting") to MaterialTheme.colorScheme.tertiary
             }
             Text(label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.labelLarge)
-            p?.balanceMinor?.let { Text("Bal " + d.money(it, compact = true), style = MaterialTheme.typography.labelMedium) }
-            if (item.status == "DISMISSED" || item.status == "DUPLICATE") TextButton(onClick = onRestore) { Text("Back to inbox") }
+            p?.balanceMinor?.let { Text(t("Bal {0}", d.money(it, compact = true)), style = MaterialTheme.typography.labelMedium) }
+            if (item.status == "DISMISSED" || item.status == "DUPLICATE") TextButton(onClick = onRestore) { Text(t("Back to inbox")) }
         }
     }
 }
 
 @Composable
 private fun WalletAccessCard(onOpen: () -> Unit, onHide: () -> Unit) {
-    AccessCard(Icons.Filled.Notifications, "eSewa and Khalti payments") {
-        Text("Wallet apps often send no SMS. With notification access, Khutru reads payment notifications from " +
-            "eSewa and Khalti (IME Pay included) only. Other apps' notifications are ignored.",
+    AccessCard(Icons.Filled.Notifications, t("eSewa and Khalti payments")) {
+        Text(t("Wallet apps often send no SMS. With notification access, Khutru reads payment notifications from " +
+            "eSewa and Khalti (IME Pay included) only. Other apps' notifications are ignored."),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("If Android says the setting is restricted: App info → ⋮ → Allow restricted settings, then try again.",
+        Text(t("If Android says the setting is restricted: App info → ⋮ → Allow restricted settings, then try again."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onOpen, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Allow notification access") }
-            TextButton(onClick = onHide, modifier = Modifier.heightIn(min = 48.dp)) { Text("Not now") }
+            Button(onClick = onOpen, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(t("Allow notification access")) }
+            TextButton(onClick = onHide, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("Not now")) }
         }
     }
 }

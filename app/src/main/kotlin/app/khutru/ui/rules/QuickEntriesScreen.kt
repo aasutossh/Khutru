@@ -51,6 +51,7 @@ import app.khutru.ui.components.KField
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -71,13 +72,13 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
     var renaming by remember { mutableStateOf<QuickEntry?>(null) }
     var deleting by remember { mutableStateOf<QuickEntry?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
-    KPage(title = "Quick entries", onBack = onBack) {
+    KPage(title = t("Quick entries"), onBack = onBack) {
         if (all.isEmpty()) {
             item(key = "empty") {
                 KCard {
-                    EmptyState(Icons.Filled.Bolt, "No quick entries yet",
-                        "Save an entry you add often, like tea or bus fare, with the bookmark icon on the entry.") {
-                        Button(onClick = onUse, Modifier.heightIn(min = 48.dp)) { Text("Add an entry") }
+                    EmptyState(Icons.Filled.Bolt, t("No quick entries yet"),
+                        t("Save an entry you add often, like tea or bus fare, with the bookmark icon on the entry.")) {
+                        Button(onClick = onUse, Modifier.heightIn(min = 48.dp)) { Text(t("Add an entry")) }
                     }
                 }
             }
@@ -85,27 +86,27 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
         }
         item(key = "list") {
             KCard {
-                KCardTitle("Saved")
+                KCardTitle(t("Saved"))
                 all.forEachIndexed { i, q ->
                     if (i > 0) KDivider()
-                    val t = q.template
-                    val account = accounts.firstOrNull { it.id == t.accountId }
+                    val tp = q.template
+                    val account = accounts.firstOrNull { it.id == tp.accountId }
                     Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { menuFor = q.id }.padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(Icons.Filled.Bolt, MaterialTheme.colorScheme.primary, size = 36.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(q.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(listOfNotNull(
-                                when (t.type) { TxnType.INCOME -> "Income"; TxnType.TRANSFER -> "Transfer"; else -> "Expense" },
-                                if (t.amount > 0) d.money(t.amount, d.currency(account?.currency ?: "NPR")) else "amount each time",
-                                account?.name ?: "missing account",
+                                when (tp.type) { TxnType.INCOME -> t("Income"); TxnType.TRANSFER -> t("Transfer"); else -> t("Expense") },
+                                if (tp.amount > 0) d.money(tp.amount, d.currency(account?.currency ?: "NPR")) else t("amount each time"),
+                                account?.name ?: t("missing account"),
                             ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Box {
-                            IconButton(onClick = { menuFor = q.id }) { Icon(Icons.Filled.MoreVert, "Actions for ${q.name}") }
+                            IconButton(onClick = { menuFor = q.id }) { Icon(Icons.Filled.MoreVert, t("Actions for {0}", q.name)) }
                             DropdownMenu(expanded = menuFor == q.id, onDismissRequest = { menuFor = null }) {
-                                DropdownMenuItem(text = { Text("Rename") }, onClick = { renaming = q; menuFor = null })
-                                DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { deleting = q; menuFor = null })
+                                DropdownMenuItem(text = { Text(t("Rename")) }, onClick = { renaming = q; menuFor = null })
+                                DropdownMenuItem(text = { Text(t("Delete"), color = MaterialTheme.colorScheme.error) }, onClick = { deleting = q; menuFor = null })
                             }
                         }
                     }
@@ -115,13 +116,13 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
     }
     renaming?.let { q ->
         var name by remember(q.id) { mutableStateOf(q.name) }
-        KSheet("Rename", onDismiss = { renaming = null }, primaryLabel = "Rename", primaryEnabled = name.isNotBlank(),
+        KSheet(t("Rename"), onDismiss = { renaming = null }, primaryLabel = t("Rename"), primaryEnabled = name.isNotBlank(),
             onPrimary = { vm.rename(q.id, name); renaming = null }) {
-            KField(name, { name = it }, "Name")
+            KField(name, { name = it }, t("Name"))
         }
     }
     deleting?.let { q ->
-        KConfirmSheet("Delete \"${q.name}\"?", "Delete", onConfirm = { vm.delete(q.id); deleting = null },
-            onDismiss = { deleting = null }, body = "Entries made with it stay.")
+        KConfirmSheet(t("Delete \"{0}\"?", q.name), t("Delete"), onConfirm = { vm.delete(q.id); deleting = null },
+            onDismiss = { deleting = null }, body = t("Entries made with it stay."))
     }
 }

@@ -1,5 +1,6 @@
 package app.khutru.sync
 
+import app.khutru.ui.i18n.t
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -63,8 +64,8 @@ class SupabaseApi(
         .build()
 
     init {
-        val u = runCatching { base.toHttpUrl() }.getOrNull() ?: throw SyncException("The project URL is not valid")
-        if (u.scheme != "https" && u.host !in setOf("localhost", "127.0.0.1", "10.0.2.2")) throw SyncException("The project URL must start with https://")
+        val u = runCatching { base.toHttpUrl() }.getOrNull() ?: throw SyncException(t("The project URL is not valid"))
+        if (u.scheme != "https" && u.host !in setOf("localhost", "127.0.0.1", "10.0.2.2")) throw SyncException(t("The project URL must start with https://"))
     }
 
     private val jsonType = "application/json".toMediaType()
@@ -85,9 +86,9 @@ class SupabaseApi(
             (o["msg"] ?: o["message"] ?: o["error_description"] ?: o["error"])?.jsonPrimitive?.content
         }.getOrNull()
         return when (code) {
-            401, 403 -> "Not allowed (${msg ?: code})"
-            429 -> "Too many requests, try again in a minute"
-            else -> msg ?: "Server error $code"
+            401, 403 -> t("Not allowed ({0})", msg ?: code)
+            429 -> t("Too many requests, try again in a minute")
+            else -> msg ?: t("Server error {0}", code)
         }
     }
 
@@ -115,7 +116,7 @@ class SupabaseApi(
 
     private fun session(body: String): AuthSession {
         val o = json.parseToJsonElement(body).jsonObject
-        val user = o["user"]?.jsonObject ?: throw SyncException("Sign-in failed")
+        val user = o["user"]?.jsonObject ?: throw SyncException(t("Sign-in failed"))
         val expiresIn = o["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600
         return AuthSession(
             accessToken = o["access_token"]!!.jsonPrimitive.content,
@@ -131,7 +132,7 @@ class SupabaseApi(
     /** Column names and formats per table, from the API's OpenAPI description. */
     fun schema(token: String): Map<String, TableColumns> {
         val o = json.parseToJsonElement(call(request("/rest/v1/", token).header("Accept", "application/openapi+json").get().build())).jsonObject
-        val defs = (o["definitions"] ?: o["components"]?.jsonObject?.get("schemas"))?.jsonObject ?: throw SyncException("This is not a Supabase project URL")
+        val defs = (o["definitions"] ?: o["components"]?.jsonObject?.get("schemas"))?.jsonObject ?: throw SyncException(t("This is not a Supabase project URL"))
         return defs.mapValues { (_, d) ->
             d.jsonObject["properties"]?.jsonObject?.mapValues { (_, p) -> p.jsonObject["format"]?.jsonPrimitive?.content ?: "" } ?: emptyMap()
         }

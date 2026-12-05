@@ -23,6 +23,8 @@ class SmsReceiver : BroadcastReceiver() {
         container.appScope.launch {
             // Switched off in More → Features: bank SMS are not read at all.
             if (!container.settings.features.first()[app.khutru.settings.Feature.SMS]) return@launch
+            // The app may have started just for this message: the notification follows the app's language.
+            app.khutru.ui.i18n.Lang.nepali = container.settings.display.first().nepaliLanguage
             try {
                 for ((sender, parts) in grouped) {
                     if (sender.isBlank()) continue

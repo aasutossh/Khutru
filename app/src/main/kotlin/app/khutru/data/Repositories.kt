@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.coroutines.flow.first
+import app.khutru.ui.i18n.t
 import app.khutru.data.db.AccountEntity
 import app.khutru.data.db.AuditLogEntity
 import app.khutru.data.db.CategoryEntity
@@ -109,7 +110,7 @@ class CategoryRepository(private val db: KhutruDatabase, private val session: Se
         val all = db.categories().all().associateBy { it.id }
         val from = all[fromId] ?: return@withTransaction
         val to = all[toId] ?: return@withTransaction
-        require(from.type == to.type) { "Cannot merge income and expense categories" }
+        require(from.type == to.type) { t("Cannot merge income and expense categories") }
         val t = now()
         db.categories().reassignLines(fromId, toId, t)
         val children = all.values.filter { it.parentId == fromId }
@@ -325,17 +326,17 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
 
     private fun validate(d: TxnDraft) {
         when (d.type) {
-            TxnType.ADJUSTMENT -> if (d.amount == 0L) throw TxnValidationException("Adjustment amount cannot be zero")
-            else -> if (d.amount <= 0L) throw TxnValidationException("Amount must be greater than zero")
+            TxnType.ADJUSTMENT -> if (d.amount == 0L) throw TxnValidationException(t("Adjustment amount cannot be zero"))
+            else -> if (d.amount <= 0L) throw TxnValidationException(t("Amount must be greater than zero"))
         }
         if (d.type == TxnType.TRANSFER) {
-            if (d.toAccountId == null) throw TxnValidationException("Choose the account to transfer to")
-            if (d.toAccountId == d.accountId) throw TxnValidationException("Cannot transfer to the same account")
-            if (d.toAmount != null && d.toAmount <= 0L) throw TxnValidationException("Received amount must be positive")
+            if (d.toAccountId == null) throw TxnValidationException(t("Choose the account to transfer to"))
+            if (d.toAccountId == d.accountId) throw TxnValidationException(t("Cannot transfer to the same account"))
+            if (d.toAmount != null && d.toAmount <= 0L) throw TxnValidationException(t("Received amount must be positive"))
         } else if (d.lines.isNotEmpty()) {
             val sum = d.lines.sumOf { it.amount }
-            if (sum != d.amount) throw TxnValidationException("Split lines add up to $sum, not ${d.amount}")
-            if (d.type != TxnType.ADJUSTMENT && d.lines.any { it.amount <= 0 }) throw TxnValidationException("Each split line must be positive")
+            if (sum != d.amount) throw TxnValidationException(t("Split lines add up to {0}, not {1}", sum, d.amount))
+            if (d.type != TxnType.ADJUSTMENT && d.lines.any { it.amount <= 0 }) throw TxnValidationException(t("Each split line must be positive"))
         }
     }
 }

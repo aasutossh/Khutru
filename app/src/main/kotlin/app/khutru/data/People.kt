@@ -14,7 +14,7 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
 
     suspend fun add(name: String, userId: String? = null): String {
         val n = name.trim()
-        require(n.isNotEmpty()) { "Enter a name" }
+        require(n.isNotEmpty()) { app.khutru.ui.i18n.t("Enter a name") }
         val user = session.userId(); val t = now()
         val id = newId()
         db.people().upsert(PersonEntity(id, user, n, sortOrder = 0, userId = userId, createdAt = t, updatedAt = t, createdBy = user, updatedBy = user))
