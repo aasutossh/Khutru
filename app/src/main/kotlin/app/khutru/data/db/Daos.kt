@@ -246,6 +246,13 @@ interface TxnDao {
         GROUP BY l.categoryId""")
     fun observeSpendByCategory(from: Long, to: Long, currency: String): Flow<List<KeyAmount>>
 
+    /** As [observeSpendByCategory], for entries of [type] (EXPENSE or INCOME); Home's summary card with its options. */
+    @Query("""SELECT l.categoryId AS groupId, SUM(l.amount) AS amount FROM txn t
+        JOIN txn_line l ON l.txnId = t.id AND l.deleted = 0 JOIN account a ON a.id = t.accountId
+        WHERE t.deleted = 0 AND t.status = 'POSTED' AND t.type = :type AND t.date BETWEEN :from AND :to AND a.currency = :currency AND a.excludeFromReports = 0
+        GROUP BY l.categoryId""")
+    fun observeByCategory(from: Long, to: Long, currency: String, type: String): Flow<List<KeyAmount>>
+
     /** Spending per person ("spent by") between [from] and [to] on accounts in [currency]. */
     @Query("""SELECT t.spentBy AS groupId, SUM(t.amount) AS amount FROM txn t JOIN account a ON a.id = t.accountId
         WHERE t.deleted = 0 AND t.status = 'POSTED' AND t.type = 'EXPENSE' AND t.date BETWEEN :from AND :to AND a.currency = :currency AND a.excludeFromReports = 0

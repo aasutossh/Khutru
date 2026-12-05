@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.MoreVert
 import sh.calvin.reorderable.ReorderableItem
 import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.customActions
@@ -186,8 +187,9 @@ fun HomeScreen(
                         HomeWidget.PAYDAY -> PaydayWidget(vm, onOpenSalary, edit)
                         HomeWidget.FLOW -> FlowWidget(vm, state, onOpenReports, edit)
                         HomeWidget.CATEGORIES -> CategoriesWidget(vm, onOpenFocus, onOpenEntries, edit)
-                        HomeWidget.ACCOUNTS -> AccountsWidget(state, onOpenAccount, onAddAccount, edit)
-                        HomeWidget.BUDGETS -> BudgetsWidget(vm, onOpenBudgets, onOpenBudget, edit)
+                        HomeWidget.ACCOUNTS -> AccountsWidget(state, layout.accountsOptions(), onOpenAccount, onAddAccount, edit)
+                        HomeWidget.BALANCE_LINE -> BalanceLineWidget(vm, layout, state.accountNames, onOpenAccount, onOpenEntries)
+                        HomeWidget.BUDGETS -> BudgetsWidget(vm, layout.budgetsOptions(), onOpenBudgets, onOpenBudget, edit)
                         HomeWidget.UPCOMING -> UpcomingWidget(vm, state, onOpenTxn, onOpenBills, edit)
                         HomeWidget.PEOPLE -> PeopleWidget(vm, onOpenFocus, onOpenEntries, edit)
                         HomeWidget.RECENT -> RecentWidget(vm, state, onOpenTxn, onSeeAllActivity, edit)
@@ -208,7 +210,11 @@ fun HomeScreen(
     Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
         .background(MaterialTheme.colorScheme.background))
     }
-    if (editing) EditHomeSheet(layout, onChange = vm::setLayout, onDone = { editing = false })
+    if (editing) {
+        val budgets by vm.budgets.collectAsStateWithLifecycle()
+        EditHomeSheet(layout, state.accounts, budgets.filter { it.progress.status != app.khutru.core.budget.BudgetStatus.ENDED },
+            onChange = vm::setLayout, onDone = { editing = false })
+    }
 }
 
 @Composable
@@ -226,11 +232,15 @@ private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, onDone: () -> Unit) {
+private fun EditHomeSheet(layout: HomeLayout, accounts: List<AccountRow>, budgets: List<app.khutru.data.BudgetCard>,
+                          onChange: (HomeLayout) -> Unit, onDone: () -> Unit) {
     val features = app.khutru.settings.LocalFeatures.current
     // Local copy: dragging updates it on every step without waiting for the saved setting to come back.
     var local by remember { mutableStateOf(layout) }
     fun set(l: HomeLayout) { local = l; onChange(l) }
+    // The card whose options (⋮) are open, if any.
+    var optionsFor by remember { mutableStateOf<HomeWidget?>(null) }
+    optionsFor?.let { w -> CardOptionsSheet(w, local, accounts, budgets, onChange = { set(it) }, onDismiss = { optionsFor = null }) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val reorder = sh.calvin.reorderable.rememberReorderableLazyListState(listState) { from, to ->
@@ -283,6 +293,9 @@ private fun EditHomeSheet(layout: HomeLayout, onChange: (HomeLayout) -> Unit, on
                             Column(Modifier.weight(1f)) {
                                 Text(t(w.title), style = MaterialTheme.typography.bodyLarge)
                                 Text(t(w.description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (w.configurable) IconButton(onClick = { optionsFor = w }) {
+                                Icon(Icons.Filled.MoreVert, t("Options for {0}", t(w.title)), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = {}, modifier = with(this@ReorderableItem) { Modifier.draggableHandle() }) {
                                 Icon(Icons.Filled.DragIndicator, t("Drag to reorder {0}", t(w.title)), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -453,16 +466,32 @@ private fun MiniStat(label: String, value: String, color: Color, note: String?, 
 
 @Composable
 private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Unit, onOpenEntries: (String) -> Unit, edit: (() -> Unit)?) {
-    val s by vm.spend.collectAsStateWithLifecycle()
+    val card by vm.categoryCard.collectAsStateWithLifecycle()
+    val layout by vm.layout.collectAsStateWithLifecycle()
+    val o = layout.categoryOptions()
     val d = LocalDisplay.current
-    val rows = s?.byCategory?.filter { it.amount > 0 }.orEmpty()
+    val c = card
+    val rows = c?.rows?.filter { it.amount > 0 }.orEmpty()
+    val income = c?.income ?: o.income
+    val period = when (o.period) {
+        SummaryPeriod.MONTH -> t("This month"); SummaryPeriod.DAYS_30 -> t("Last 30 days"); SummaryPeriod.YEAR -> t("This year")
+    }
     KCard(onLongClick = edit) {
-        KCardTitle(t("Where it went"), t("This month"))
-        if (rows.isEmpty()) { Text(t("Nothing spent yet this month."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); return@KCard }
+        KCardTitle(if (income) t("Where it came from") else t("Where it went"), period)
+        if (rows.isEmpty()) {
+            Text(if (income) t("Nothing came in yet.") else if (o.period == SummaryPeriod.MONTH) t("Nothing spent yet this month.") else t("Nothing spent yet."),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@KCard
+        }
         val slices = rows.mapIndexed { i, r -> DonutSlice(r.name, r.amount, r.color?.let { Color(it) } ?: ChartPalette[i % ChartPalette.size]) }
-        // A category opens its report; "Uncategorised" opens this month's entries with no category, to sort them out.
-        fun open(r: SpendRow) { r.id?.let { onOpenFocus("category", it) } ?: s?.let { onOpenEntries(monthEntries(it, r.name, cat = "-")) } }
-        LabeledDonut(slices, center = t("Spent") to d.money(rows.sumOf { it.amount }.rupees(), compact = true), onSlice = { open(rows[it]) })
+        // A category opens its report; "Uncategorised" opens the period's entries with no category, to sort them out.
+        fun open(r: SpendRow) {
+            r.id?.let { onOpenFocus("category", it) } ?: c?.let {
+                onOpenEntries(app.khutru.ui.reports.entriesRoute(r.name, it.range,
+                    if (it.income) app.khutru.data.db.TxnType.INCOME else app.khutru.data.db.TxnType.EXPENSE, category = "-"))
+            }
+        }
+        LabeledDonut(slices, center = (if (income) t("Came in") else t("Spent")) to d.money(rows.sumOf { it.amount }.rupees(), compact = true), onSlice = { open(rows[it]) })
         val total = rows.sumOf { it.amount }.coerceAtLeast(1)
         rows.take(4).forEachIndexed { i, r ->
             if (i > 0) KDivider()
@@ -481,11 +510,16 @@ private fun CategoriesWidget(vm: HomeViewModel, onOpenFocus: (String, String) ->
 }
 
 @Composable
-private fun AccountsWidget(state: HomeState, onOpenAccount: (String) -> Unit, onAddAccount: () -> Unit, edit: (() -> Unit)?) {
+private fun AccountsWidget(state: HomeState, o: AccountsOptions, onOpenAccount: (String) -> Unit, onAddAccount: () -> Unit, edit: (() -> Unit)?) {
     val d = LocalDisplay.current
     val features = app.khutru.settings.LocalFeatures.current
-    val rows = state.accounts.filter { features[Feature.LOANS] || it.account.kind != AccountKind.LOAN }
-        .sortedBy { it.account.excludeFromReports }
+    val all = state.accounts.filter { features[Feature.LOANS] || it.account.kind != AccountKind.LOAN }
+    val picked = o.accounts?.let { ids -> all.filter { it.account.id in ids } } ?: all
+    val rows = when (o.sort) {
+        AccountSort.ORDER -> picked.sortedBy { it.account.excludeFromReports }
+        AccountSort.NAME -> picked.sortedBy { it.account.name.lowercase() }
+        AccountSort.BALANCE -> picked.sortedByDescending { it.balance }
+    }
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(t("Accounts"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -537,16 +571,18 @@ private fun AccountTile(name: String, amount: String, sub: String, dark: Boolean
 }
 
 @Composable
-private fun BudgetsWidget(vm: HomeViewModel, onOpenBudgets: () -> Unit, onOpenBudget: (String) -> Unit, edit: (() -> Unit)?) {
+private fun BudgetsWidget(vm: HomeViewModel, o: BudgetsOptions, onOpenBudgets: () -> Unit, onOpenBudget: (String) -> Unit, edit: (() -> Unit)?) {
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val live = budgets.filter { it.progress.status != app.khutru.core.budget.BudgetStatus.ENDED }
+    // The budgets chosen in the card's options, else the first three running.
+    val shown = o.budgets?.let { ids -> live.filter { it.budget.id in ids } } ?: live.take(3)
     // Nothing to show until a budget exists (Getting started and More → Budgets offer to make one).
-    if (live.isEmpty()) return
+    if (shown.isEmpty()) return
     KCard(onLongClick = edit) {
         KCardTitle(t("Budgets"),
-            action = { TextButton(onClick = onOpenBudgets) { Text(if (live.isEmpty()) t("Add") else t("See all")) } })
-        live.take(3).forEach { b ->
+            action = { TextButton(onClick = onOpenBudgets) { Text(t("See all")) } })
+        shown.forEach { b ->
             val used = b.progress.usedFraction
             // Same colours as the Budgets page: orange when the pace runs ahead of the limit, red once it is over.
             val color = app.khutru.ui.budgets.statusColor(b.progress.status)
@@ -670,12 +706,14 @@ private fun PeopleWidget(vm: HomeViewModel, onOpenFocus: (String, String) -> Uni
 
 @Composable
 private fun RecentWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String) -> Unit, onSeeAll: () -> Unit, edit: (() -> Unit)?) {
+    // As many as the card's options ask for (5 as it comes), transfers left out when they say so.
+    val recent by vm.recentEntries.collectAsStateWithLifecycle()
     KCard(onLongClick = edit, padding = PaddingValues(start = 0.dp, end = 0.dp, top = 14.dp, bottom = 6.dp)) {
         Box(Modifier.padding(horizontal = 16.dp)) {
-            KCardTitle(t("Recent"), if (state.recent.isEmpty()) t("No entries yet") else null,
+            KCardTitle(t("Recent"), if (recent?.isEmpty() == true) t("No entries yet") else null,
                 action = { TextButton(onClick = onSeeAll) { Text(t("See all")) } })
         }
-        state.recent.take(5).forEach { t ->
+        recent.orEmpty().forEach { t ->
             // Long-press: add it again now (tea, bus fare, the same top-up), or delete it — as in Cashew and YNAB.
             var menu by remember { mutableStateOf(false) }
             Box {

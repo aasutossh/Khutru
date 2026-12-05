@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -519,4 +520,104 @@ fun CashFlowTrendCard(buckets: List<FlowBucket>, currency: Currency, modifier: M
             ChartCaption(t("Totals for {0}, without transfers between these accounts or corrections.", d.month(last.period.start)))
         }
     }
+}
+
+/**
+ * A running balance as a smooth line over a shaded area (Home's "Balance over time"): short amounts up the left and a
+ * few dates along the bottom, in the user's calendar. Dragging across shows the day and its balance; a tap calls
+ * [onTap] with the day's index. The lines are built once per size and data; the touched day is read only while
+ * drawing, so scrubbing redraws the chart without recomposing anything.
+ */
+@Composable
+fun BalanceLine(
+    dates: List<LocalDate>, balances: List<Long>, currency: Currency, modifier: Modifier = Modifier,
+    height: Dp = 170.dp, onTap: ((Int) -> Unit)? = null,
+) {
+    val d = LocalDisplay.current
+    val n = balances.size
+    if (n == 0 || dates.size != n) return
+    val line = MaterialTheme.colorScheme.primary
+    val grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val tipBg = MaterialTheme.colorScheme.inverseSurface
+    val tipInk = MaterialTheme.colorScheme.inverseOnSurface
+    val font = MaterialTheme.typography.labelSmall.fontFamily
+    val measurer = rememberTextMeasurer()
+    val touch = rememberChartTouch()
+    val tap by rememberUpdatedState(onTap)
+    // A little room above and below the line, so it never runs along the edge; a flat line sits in the middle.
+    val lo0 = balances.min(); val hi0 = balances.max()
+    val pad = ((hi0 - lo0) / 8).takeIf { it > 0 } ?: maxOf(kotlin.math.abs(hi0) / 10, 100L)
+    val lo = lo0 - pad; val hi = hi0 + pad
+    val yLabels = listOf(hi0, (lo0 + hi0) / 2, lo0).distinct().map { it to barLabel(d, it, currency) }
+    val xLabels = (0..4).map { k -> if (n == 1) 0 else Math.round(k * (n - 1) / 4f) }.distinct().map { it to d.shortDate(dates[it]) }
+    val labelStyle = TextStyle(fontSize = 10.sp, color = ink, fontFamily = font)
+    val tipStyle = TextStyle(fontSize = 11.sp, color = tipInk, fontFamily = font, fontWeight = FontWeight.Medium)
+    // Where the plot sits (left edge, width), written while drawing and read by the touch handler.
+    val plot = androidx.compose.runtime.remember { FloatArray(2) }
+    val described = t("Balance from {0} on {1} to {2} on {3}", d.money(balances.first(), currency, compact = true), d.date(dates.first()),
+        d.money(balances.last(), currency, compact = true), d.date(dates.last()))
+    val touchModifier = Modifier.pointerInput(n) {
+        fun hit(o: Offset): Int = ChartHit.nearestPoint(o.x - plot[0], plot[1], n) ?: -1
+        detectTapOrScrub(touch, hit = ::hit, pressable = { false }) { o -> hit(o).takeIf { it >= 0 }?.let { tap?.invoke(it) } }
+    }
+    Spacer(modifier.fillMaxWidth().height(height).semantics { contentDescription = described }.then(touchModifier)
+        .drawWithCache {
+            val yTexts = yLabels.map { (v, s) -> v to measurer.measure(s, labelStyle, maxLines = 1) }
+            val xTexts = xLabels.map { (i, s) -> i to measurer.measure(s, labelStyle, maxLines = 1) }
+            val gap = 6.dp.toPx()
+            val left = (yTexts.maxOfOrNull { it.second.size.width } ?: 0) + gap
+            val bottomBand = (xTexts.maxOfOrNull { it.second.size.height } ?: 0) + gap
+            val top = 8.dp.toPx()
+            val w = (size.width - left - 4.dp.toPx()).coerceAtLeast(1f)
+            val plotBottom = size.height - bottomBand
+            val h = (plotBottom - top).coerceAtLeast(1f)
+            plot[0] = left; plot[1] = w
+            fun x(i: Int) = if (n == 1) left + w / 2 else left + w * i / (n - 1)
+            fun y(v: Long) = top + h - h * ((v - lo).toDouble() / (hi - lo)).toFloat()
+            val path = Path(); val area = Path()
+            for (i in 0 until n) {
+                val px = x(i); val py = y(balances[i])
+                if (i == 0) { path.moveTo(px, py); area.moveTo(px, plotBottom); area.lineTo(px, py) }
+                else {
+                    // Halfway control points: smooth, and never overshooting a day's balance.
+                    val mx = (x(i - 1) + px) / 2; val prevY = y(balances[i - 1])
+                    path.cubicTo(mx, prevY, mx, py, px, py); area.cubicTo(mx, prevY, mx, py, px, py)
+                }
+            }
+            if (n == 1) {
+                // One day: a flat line across.
+                val py = y(balances[0])
+                path.reset(); path.moveTo(left, py); path.lineTo(left + w, py)
+                area.reset(); area.moveTo(left, plotBottom); area.lineTo(left, py); area.lineTo(left + w, py); area.lineTo(left + w, plotBottom)
+            } else area.lineTo(x(n - 1), plotBottom)
+            area.close()
+            val fill = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(line.copy(alpha = 0.28f), line.copy(alpha = 0.02f)), top, plotBottom)
+            val stroke = Stroke(2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            onDrawBehind {
+                yTexts.forEach { (v, tl) ->
+                    val yy = y(v)
+                    drawLine(grid, Offset(left, yy), Offset(left + w, yy), 1.dp.toPx())
+                    drawText(tl, topLeft = Offset(left - gap - tl.size.width, (yy - tl.size.height / 2).coerceIn(0f, size.height - tl.size.height)))
+                }
+                if (lo < 0 && hi > 0) drawLine(ink.copy(alpha = 0.5f), Offset(left, y(0)), Offset(left + w, y(0)), 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
+                drawPath(area, fill)
+                drawPath(path, line, style = stroke)
+                // Dates along the bottom, skipping one that would run into the one before.
+                var lastRight = -1f
+                xTexts.forEach { (i, tl) ->
+                    val lx = (x(i) - tl.size.width / 2).coerceIn(0f, size.width - tl.size.width)
+                    if (lx > lastRight + gap) { drawText(tl, topLeft = Offset(lx, plotBottom + gap / 2)); lastRight = lx + tl.size.width }
+                }
+                val hover = touch.hover
+                if (hover in 0 until n) {
+                    val hx = x(hover); val hy = y(balances[hover])
+                    drawLine(ink.copy(alpha = 0.6f), Offset(hx, top), Offset(hx, plotBottom), 1.dp.toPx())
+                    drawCircle(line, 5.dp.toPx(), Offset(hx, hy))
+                    drawCircle(tipInk, 2.5.dp.toPx(), Offset(hx, hy))
+                    drawChartTooltip(measurer, d.date(dates[hover]) + "\n" + d.money(balances[hover], currency), tipStyle, tipBg, hx, hy - 8.dp.toPx(), hy + 8.dp.toPx())
+                } else drawCircle(line, 3.5.dp.toPx(), Offset(x(n - 1), y(balances[n - 1])))
+            }
+        })
 }

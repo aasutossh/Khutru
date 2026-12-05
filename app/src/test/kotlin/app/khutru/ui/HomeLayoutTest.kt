@@ -2,8 +2,21 @@ package app.khutru.ui
 
 import app.khutru.settings.Feature
 import app.khutru.settings.Features
+import app.khutru.ui.home.AccountSort
+import app.khutru.ui.home.AccountsOptions
+import app.khutru.ui.home.BalanceLineOptions
+import app.khutru.ui.home.BudgetsOptions
+import app.khutru.ui.home.CategoryOptions
 import app.khutru.ui.home.HomeLayout
 import app.khutru.ui.home.HomeWidget
+import app.khutru.ui.home.LineTime
+import app.khutru.ui.home.RecentOptions
+import app.khutru.ui.home.SummaryPeriod
+import app.khutru.ui.home.accountsOptions
+import app.khutru.ui.home.balanceLine
+import app.khutru.ui.home.budgetsOptions
+import app.khutru.ui.home.categoryOptions
+import app.khutru.ui.home.recentOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,6 +67,53 @@ class HomeLayoutTest {
         assertFalse(HomeLayout.parse(off.encode()).greeting)
         assertFalse(off.toggle(HomeWidget.BUDGETS).greeting)
         assertTrue(HomeLayout.parse(HomeLayout.DEFAULT.encode()).greeting)
+    }
+
+    @Test fun cardOptionsAreSavedAfterTheFlagAndOldStringsStillRead() {
+        // A string from before options existed reads with no options at all.
+        val old = HomeLayout.parse("RECENT:1,FLOW:0,GREETING:0")
+        assertTrue(old.options.isEmpty())
+        assertFalse(old.greeting)
+        // Cards as they come store nothing extra, so the standard layout's string is unchanged.
+        assertFalse(HomeLayout.DEFAULT.encode().contains("="))
+
+        val line = BalanceLineOptions(accounts = setOf("b", "a"), time = LineTime.RANGE,
+            from = java.time.LocalDate.of(2026, 1, 1), to = java.time.LocalDate.of(2026, 3, 1))
+        val l = HomeLayout.DEFAULT.withOptions(HomeWidget.BALANCE_LINE, line.toMap())
+            .withOptions(HomeWidget.RECENT, RecentOptions(count = 10, hideTransfers = true).toMap())
+            .toggle(HomeWidget.RECENT)
+        val s = l.encode()
+        assertTrue(s.contains("BALANCE_LINE:1:accts=a|b;time=range;from="))
+        assertTrue(s.contains("RECENT:0:count=10;transfers=0"))
+        val back = HomeLayout.parse(s)
+        assertEquals(l, back)
+        assertEquals(line, back.balanceLine())
+        assertEquals(RecentOptions(10, true), back.recentOptions())
+        // Moving and switching cards keeps their options.
+        assertEquals(line, back.moveTo(HomeWidget.BALANCE_LINE, HomeWidget.FLOW).toggle(HomeWidget.BALANCE_LINE).balanceLine())
+        // Back to defaults removes the entry.
+        assertTrue(HomeWidget.BALANCE_LINE !in back.withOptions(HomeWidget.BALANCE_LINE, BalanceLineOptions().toMap()).options)
+    }
+
+    @Test fun unknownOrBadOptionValuesFallBackToDefaults() {
+        val l = HomeLayout.parse("CATEGORIES:1:period=decade;kind=income;junk,RECENT:1:count=7,ACCOUNTS:1:sort=balance;accts=x")
+        assertEquals(CategoryOptions(SummaryPeriod.MONTH, income = true), l.categoryOptions())
+        assertEquals(RecentOptions(), l.recentOptions())
+        assertEquals(AccountsOptions(setOf("x"), AccountSort.BALANCE), l.accountsOptions())
+        assertEquals(BudgetsOptions(), l.budgetsOptions())
+        assertEquals(BalanceLineOptions(), HomeLayout.parse("BALANCE_LINE:1:days=0").balanceLine().copy(days = 30))
+        assertEquals(1, HomeLayout.parse("BALANCE_LINE:1:days=0").balanceLine().days)
+    }
+
+    @Test fun balanceLineRanges() {
+        val today = java.time.LocalDate.of(2026, 12, 5)
+        val ad = app.khutru.core.calendar.CalendarMode.AD
+        assertEquals(java.time.LocalDate.of(2026, 11, 6), BalanceLineOptions().range(today, ad).start)
+        assertEquals(java.time.LocalDate.of(2026, 12, 1), BalanceLineOptions(time = LineTime.MONTH).range(today, ad).start)
+        assertEquals(java.time.LocalDate.of(2026, 6, 6), BalanceLineOptions(time = LineTime.MONTHS, months = 6).range(today, ad).start)
+        // A range reaching past today stops today.
+        val r = BalanceLineOptions(time = LineTime.RANGE, from = today.minusDays(3), to = today.plusDays(10)).range(today, ad)
+        assertEquals(today, r.endInclusive)
     }
 
     @Test fun aSwitchedOffFeatureHidesItsWidgetEverywhere() {

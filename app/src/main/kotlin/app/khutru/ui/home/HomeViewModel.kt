@@ -2,6 +2,7 @@ package app.khutru.ui.home
 
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -50,7 +51,6 @@ data class HomeState(
     /** Balances in currencies other than the home currency (not summed until FX rates exist). */
     val otherCurrencies: List<Pair<String, Long>> = emptyList(),
     val due: List<TxnWithLines> = emptyList(),
-    val recent: List<TxnWithLines> = emptyList(),
     val categories: Map<String, CategoryEntity> = emptyMap(),
     val accountNames: Map<String, String> = emptyMap(),
     val accountCurrency: Map<String, String> = emptyMap(),
@@ -130,17 +130,28 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     private data class Inputs(
         val accounts: List<AccountEntity>, val balances: List<app.khutru.data.db.AccountBalance>,
-        val due: List<TxnWithLines>, val recent: List<TxnWithLines>, val cats: List<CategoryEntity>,
+        val due: List<TxnWithLines>, val cats: List<CategoryEntity>,
         /** Entry headers (no lines) for the 6-month trend and this month's totals: cheap even with years of history. */
         val headers: List<app.khutru.data.db.TxnEntity>,
     )
 
+    // Recent entries have their own flow (recentEntries), sized by the card's options.
     private val inputs = combine(
         combine(c.accounts.accounts.logFirst("home accounts", t0), c.accounts.balances.logFirst("home balances", t0),
             c.txns.due.logFirst("home due", t0)) { a, b, d -> Triple(a, b, d) },
-        c.db.txns().observeLatest(recentFrom, 8).logFirst("home latest", t0), c.categories.categories.logFirst("home cats", t0),
+        c.categories.categories.logFirst("home cats", t0),
         c.db.txns().observePostedSince(trendFrom).logFirst("home 200 days", t0),
-    ) { (a, b, d), r, cats, h -> Inputs(a, b, d, r, cats, h) }
+    ) { (a, b, d), cats, h -> Inputs(a, b, d, cats, h) }
+
+    /** Rows per top-level category (sub-categories added into their top one), largest first. */
+    private fun topLevelRows(amounts: List<app.khutru.data.db.KeyAmount>, allCats: List<CategoryEntity>): List<SpendRow> {
+        val byId = allCats.associateBy { it.id }
+        fun top(id: String?): CategoryEntity? { var x = id?.let { byId[it] } ?: return null; var g = 0; while (x.parentId != null && g++ < 8) x = byId[x.parentId] ?: break; return x }
+        return amounts.groupBy { top(it.groupId)?.id }.map { (id, v) ->
+            val cat = id?.let { byId[it] }
+            SpendRow(id, cat?.name ?: t("Uncategorised"), v.sumOf { it.amount }, cat?.color)
+        }.sortedByDescending { it.amount }
+    }
 
     val budgets: StateFlow<List<app.khutru.data.BudgetCard>> = c.budgets.cards(c.categories.categories).logFirst("home budgets", t0)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -163,12 +174,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             val dao = c.db.txns()
             combine(dao.observeSpendByCategory(nowFrom, nowTo, ccy), dao.observeSpendByPerson(nowFrom, nowTo, ccy),
                 dao.observeSpendByPerson(ms(prevFirst), prevTo, ccy), c.categories.categories, c.people.people) { cats, ppl, prev, allCats, people ->
-                val byId = allCats.associateBy { it.id }
-                fun top(id: String?): CategoryEntity? { var x = id?.let { byId[it] } ?: return null; var g = 0; while (x.parentId != null && g++ < 8) x = byId[x.parentId] ?: break; return x }
-                val catRows = cats.groupBy { top(it.groupId)?.id }.map { (id, v) ->
-                    val cat = id?.let { byId[it] }
-                    SpendRow(id, cat?.name ?: t("Uncategorised"), v.sumOf { it.amount }, cat?.color)
-                }.sortedByDescending { it.amount }
+                val catRows = topLevelRows(cats, allCats)
                 val names = people.associate { it.id to it.name }
                 val personRows = ppl.map { SpendRow(it.groupId, it.groupId?.let { k -> names[k] ?: t("Removed person") } ?: t("Not set"), it.amount) }
                     .sortedWith(compareBy({ it.id == null }, { -it.amount }))
@@ -180,7 +186,6 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     // Hiding amounts is drawing only (Display masks them): it must not rebuild Home's data.
     val state: StateFlow<HomeState> = combine(inputs, c.settings.display.map { it.copy(privacyMode = false) }.distinctUntilChanged(), c.sync.state) { i, display, sync -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         val accounts = i.accounts; val balances = i.balances; val due = i.due; val cats = i.cats
-        val recent = i.recent
         val bal = balances.associate { it.accountId to it.balance }
         val active = accounts.filter { !it.archived }
         // Accounts a family member shared with this user are marked, so they are not mistaken for one's own.
@@ -209,7 +214,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             have = own.filter { !it.account.locked && it.balance > 0 }.sumOf { it.balance },
             locked = own.filter { it.account.locked }.sumOf { it.balance },
             owe = -own.filter { !it.account.locked && it.balance < 0 }.sumOf { it.balance },
-            anyEntries = i.headers.isNotEmpty() || recent.isNotEmpty(),
+            anyEntries = i.headers.isNotEmpty(),
             accounts = rows,
             available = available,
             netWorth = netWorth,
@@ -223,7 +228,6 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             otherCurrencies = rows.filter { it.account.currency != home }.groupBy { it.account.currency }
                 .map { (ccy, list) -> ccy to list.sumOf { it.balance } },
             due = due,
-            recent = recent.take(8),
             categories = cats.associateBy { it.id },
             accountNames = accounts.associate { it.id to it.name },
             accountCurrency = accounts.associate { it.id to it.currency },
@@ -235,6 +239,53 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val layout: StateFlow<HomeLayout> = c.settings.homeLayout.map { HomeLayout.parse(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, HomeLayout.DEFAULT)
     fun setLayout(l: HomeLayout) = viewModelScope.launch { c.settings.setHomeLayout(l.encode()) }
+
+    // Calendar and home currency only: hiding amounts (or any other display switch) must not rebuild the cards below.
+    private val calendarAndCurrency = c.settings.display.map { it.calendar to it.homeCurrency }.distinctUntilChanged()
+    private fun ms(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+
+    /**
+     * Balance over time: the chosen accounts' total at the end of each day of the chosen period (≤ 120 points). From
+     * the balance before the first day (summed in SQL) plus that period's entry headers, worked out off the main thread.
+     */
+    val balanceLine: StateFlow<BalanceSeries?> = combine(layout.map { it.balanceLine() }.distinctUntilChanged(), calendarAndCurrency) { o, cc -> o to cc }
+        .flatMapLatest { (o, cc) ->
+            val (cal, home) = cc
+            val range = o.range(LocalDate.now(zone), cal)
+            val from = ms(range.start)
+            combine(c.accounts.accounts, c.db.accounts().observeBalancesBefore(from), c.db.txns().observePostedSince(from)) { accts, before, txns ->
+                app.khutru.perf("home balance line ${txns.size} entries") {
+                    BalanceSeries.build(o, accts, before.associate { it.accountId to it.balance }, txns, home, range, zone)
+                }
+            }
+        }
+        .flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .logFirst("home balance line", t0).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** "Where it went" with its options: the period, and spending or money in, by top-level category. */
+    data class CategoryCard(val range: app.khutru.core.calendar.DateRange, val income: Boolean, val rows: List<SpendRow>)
+
+    val categoryCard: StateFlow<CategoryCard?> = combine(layout.map { it.categoryOptions() }.distinctUntilChanged(), calendarAndCurrency) { o, cc -> o to cc }
+        .flatMapLatest { (o, cc) ->
+            val (cal, ccy) = cc
+            val today = LocalDate.now(zone)
+            val range = o.range(today, cal)
+            // As it comes (this month's spending), the summary Home already has is reused: no second query.
+            if (o == CategoryOptions()) spend.map { s -> s?.let { CategoryCard(app.khutru.core.calendar.DateRange(it.monthStart, today), false, it.byCategory) } }
+            else combine(c.db.txns().observeByCategory(ms(range.start), ms(range.endInclusive.plusDays(1)) - 1, ccy, if (o.income) "INCOME" else "EXPENSE"),
+                c.categories.categories) { amounts, cats -> CategoryCard(range, o.income, topLevelRows(amounts, cats)) }
+        }
+        .flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Recent entries, as many as the card's options ask for, transfers left out when it says so. Null until loaded. */
+    val recentEntries: StateFlow<List<TxnWithLines>?> = layout.map { it.recentOptions() }.distinctUntilChanged()
+        .flatMapLatest { o ->
+            // Extra rows when transfers are left out, so the card still fills up after they are dropped.
+            c.db.txns().observeLatest(recentFrom, if (o.hideTransfers) o.count * 3 else o.count)
+                .map { l -> (if (o.hideTransfers) l.filter { it.txn.type != TxnType.TRANSFER } else l).take(o.count) }
+        }
+        .logFirst("home latest", t0).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** "Getting started" card: hidden once dismissed. */
     val gettingStartedHidden: StateFlow<Boolean> = c.settings.gettingStartedHidden
