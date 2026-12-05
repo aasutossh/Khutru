@@ -281,18 +281,14 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
                         p.remoteArea, { c -> vm.update { it.copy(remoteArea = c) } })
                 }
             }
-            run {
-                val earlier = (est?.monthsEarlier ?: 0) > 0 && fy != null
-                val priorSet = fy != null && p.priorFy == fy && (p.priorIncome != null || (p.priorTds ?: 0) > 0)
-                val summary = listOfNotNull(
-                    "Bonus expected ${d.money(p.expectedBonus, ccy)}".takeIf { p.expectedBonus > 0 },
-                    "Earlier payslips entered".takeIf { priorSet },
-                )
-                KMoreOptions("Bonuses & earlier this year", summary = summary.joinToString(" · ").ifEmpty { "Expected bonus, payslips before Khutru" },
-                    initiallyOpen = summary.isNotEmpty()) {
-                    MoneyField("Bonuses still expected this fiscal year", p.expectedBonus, ccy,
-                        hint = "Spreads their tax over the year. Record each one with Bonus when paid.") { v -> vm.update { it.copy(expectedBonus = v) } }
-                    if (earlier) {
+            // Bonuses are not asked for ahead: tax is on salary alone until one is recorded with Bonus, then the
+            // months after it are worked out with it. Only payslips from before Khutru are asked for here.
+            val earlier = (est?.monthsEarlier ?: 0) > 0 && fy != null
+            if (earlier) {
+                val priorSet = p.priorFy == fy && (p.priorIncome != null || (p.priorTds ?: 0) > 0)
+                KMoreOptions("Earlier this year", summary = if (priorSet) "Payslips before Khutru entered" else "Payslips from before Khutru",
+                    initiallyOpen = priorSet) {
+                    run {
                         Text("Started mid-year? Enter this year's figures from before Khutru (blank = same salary).",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         MoneyField("Salary received earlier this year", if (p.priorFy == fy) p.priorIncome ?: 0 else 0, ccy) { v ->

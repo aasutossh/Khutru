@@ -181,7 +181,9 @@ class SalaryRepository(
         // Months of the fiscal year from this one to Ashadh, this one included.
         val monthsLeft = 12 - (date.toBsDate().month - 4 + 12) % 12
         val perMonthRetire = s.lines.filter { it.kind == SalaryLineKind.TRANSFER }.sumOf { it.amount }
-        val bonusLeft = (p.expectedBonus - extraThisMonth).coerceAtLeast(0)
+        // Bonuses count only once paid (recorded): until then the months are taxed on salary alone, as payslips are;
+        // after one is recorded it is part of the year's income and the months after it are worked out with it.
+        val bonusLeft = 0L
         // Months of this year before today that have no salary here: entered from payslips, or assumed like now.
         val earlier = (12 - monthsLeft - months).coerceAtLeast(0)
         val entered = p.priorFy == fy.label && p.priorIncome != null

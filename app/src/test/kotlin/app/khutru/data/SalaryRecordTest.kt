@@ -80,8 +80,9 @@ class SalaryRecordTest {
     @Test fun bonusOnItsOwnDayIsTaxedThenCountedForTheRestOfTheYear() = runBlocking {
         val bank = accounts.save(AccountEntity(id = "bank", ownerId = "", name = "Bank", createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")).id
         val p = SalaryProfile(gross = 150_000_00, bankAccountId = bank, expectedBonus = 100_000_00)
-        // With the 1 lakh bonus expected, the year is 19 lakh: 1,40,000 tax spread over 12 months.
-        assertEquals(11_666_67L, salary.record(p, LocalDate.of(2026, 8, 1)))
+        // Before the bonus is paid the months are taxed on salary alone (an old "expected bonus" is ignored):
+        // an 18 lakh year, 1,20,000 tax, 10,000 a month.
+        assertEquals(10_000_00L, salary.record(p, LocalDate.of(2026, 8, 1)))
         // Dashain bonus paid on its own day in Ashwin: tax on it at the 20% band, withheld at once.
         val tax = salary.recordBonus(p, LocalDate.of(2026, 10, 10), 100_000_00, bank)
         assertEquals(20_000_00L, tax)
