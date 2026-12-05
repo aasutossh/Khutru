@@ -65,6 +65,8 @@ import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -82,7 +84,7 @@ class PeopleViewModel(private val c: AppContainer) : ViewModel() {
     fun rename(id: String, name: String) = viewModelScope.launch { c.people.rename(id, name) }
     fun remove(id: String) = viewModelScope.launch { c.people.remove(id) }
     fun link(id: String, userId: String?) = viewModelScope.launch { c.people.link(id, userId) }
-    fun merge(from: String, into: String) = viewModelScope.launch { c.people.merge(from, into); message.value = "Merged" }
+    fun merge(from: String, into: String) = viewModelScope.launch { c.people.merge(from, into); message.value = t("Merged") }
     fun loadMembers() = viewModelScope.launch {
         members.value = null
         members.value = runCatching { c.sync.familyMembers() }.getOrDefault(emptyList())
@@ -92,7 +94,9 @@ class PeopleViewModel(private val c: AppContainer) : ViewModel() {
         val all = categories.value
         val withChildren = categoryIds + all.filter { it.parentId in categoryIds }.map { it.id }
         val n = c.people.assignCategories(withChildren.toList(), personId, onlyUnset, asDefault)
-        message.value = "Updated $n ${if (n == 1) "expense" else "expenses"}" + (if (asDefault) "; new expenses in these categories start with this person" else "")
+        message.value = if (asDefault) tCount(n, "Updated {0} expense; new expenses in these categories start with this person",
+            "Updated {0} expenses; new expenses in these categories start with this person")
+            else tCount(n, "Updated {0} expense", "Updated {0} expenses")
     }
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { PeopleViewModel(container()) } } }
 }
@@ -113,22 +117,22 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
     val message by vm.message.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
 
-    fun status(p: PersonEntity) = when (p.userId) { null -> "Not linked"; me -> "This is you"; else -> "Linked to a family member" }
+    fun status(p: PersonEntity) = when (p.userId) { null -> t("Not linked"); me -> t("This is you"); else -> t("Linked to a family member") }
 
     KPage(
-        title = "People",
+        title = t("People"),
         onBack = onBack,
         floatingActionButton = {
             if (people.isNotEmpty()) ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.PersonAdd, null) },
-                text = { Text("Add person") })
+                text = { Text(t("Add person")) })
         },
     ) {
         if (people.isEmpty()) {
             item(key = "empty") {
                 KCard {
-                    EmptyState(Icons.Filled.Person, "No people yet",
-                        "Add family members to mark who spent each expense.") {
-                        Button(onClick = { adding = true }, Modifier.heightIn(min = 48.dp)) { Text("Add person") }
+                    EmptyState(Icons.Filled.Person, t("No people yet"),
+                        t("Add family members to mark who spent each expense.")) {
+                        Button(onClick = { adding = true }, Modifier.heightIn(min = 48.dp)) { Text(t("Add person")) }
                     }
                 }
             }
@@ -150,7 +154,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
                         IconBadge(Icons.Filled.Person, MaterialTheme.colorScheme.primary, size = 36.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(status(p), defaults.takeIf { it.isNotEmpty() }?.let { "Usually " + it.joinToString { c -> c.name } })
+                            Text(listOfNotNull(status(p), defaults.takeIf { it.isNotEmpty() }?.let { t("Usually {0}", it.joinToString { c -> c.name }) })
                                 .joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                         }
                     }
@@ -164,14 +168,14 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
             Text(status(p), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Column {
-                KNavRow("Assign categories", icon = Icons.Filled.Category) { assigning = p; actionsFor = null }
-                KNavRow(if (p.userId == null) "Link to a family member" else "Change link", icon = Icons.Filled.Link) {
+                KNavRow(t("Assign categories"), icon = Icons.Filled.Category) { assigning = p; actionsFor = null }
+                KNavRow(if (p.userId == null) t("Link to a family member") else t("Change link"), icon = Icons.Filled.Link) {
                     linking = p; vm.loadMembers(); actionsFor = null
                 }
-                KNavRow("Rename", icon = Icons.Filled.Edit) { editing = p; actionsFor = null }
-                if (people.size > 1) KNavRow("Merge into someone else", icon = Icons.AutoMirrored.Filled.MergeType) { merging = p; actionsFor = null }
+                KNavRow(t("Rename"), icon = Icons.Filled.Edit) { editing = p; actionsFor = null }
+                if (people.size > 1) KNavRow(t("Merge into someone else"), icon = Icons.AutoMirrored.Filled.MergeType) { merging = p; actionsFor = null }
                 TextButton(onClick = { removing = p; actionsFor = null }, Modifier.heightIn(min = 48.dp)) {
-                    Text("Remove ${p.name}", color = MaterialTheme.colorScheme.error)
+                    Text(t("Remove {0}", p.name), color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -180,8 +184,8 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
         onDismiss = { assigning = null }) { ids, onlyUnset, asDefault -> vm.assign(p.id, ids, onlyUnset, asDefault); assigning = null } }
     linking?.let { p -> LinkDialog(p, me, vm, onDismiss = { linking = null }) }
     merging?.let { p ->
-        KSheet("Merge ${p.name} into…", onDismiss = { merging = null }) {
-            Text("${p.name}'s entries, usual categories and family link move to the person you pick; ${p.name} is then removed.",
+        KSheet(t("Merge {0} into…", p.name), onDismiss = { merging = null }) {
+            Text(t("{0}'s entries, usual categories and family link move to the person you pick; {0} is then removed.", p.name),
                 Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             KSheetOptions {
                 people.filter { it.id != p.id }.forEach { o ->
@@ -190,11 +194,11 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
             }
         }
     }
-    if (adding) NameDialog("Add person", "", "Add", onDismiss = { adding = false }) { vm.add(it); adding = false }
-    editing?.let { p -> NameDialog("Rename", p.name, "Rename", onDismiss = { editing = null }) { vm.rename(p.id, it); editing = null } }
+    if (adding) NameDialog(t("Add person"), "", t("Add"), onDismiss = { adding = false }) { vm.add(it); adding = false }
+    editing?.let { p -> NameDialog(t("Rename"), p.name, t("Rename"), onDismiss = { editing = null }) { vm.rename(p.id, it); editing = null } }
     removing?.let { p ->
-        KConfirmSheet("Remove ${p.name}?", "Remove", onConfirm = { vm.remove(p.id); removing = null }, onDismiss = { removing = null },
-            body = "Their entries stay, but will no longer say who spent them.")
+        KConfirmSheet(t("Remove {0}?", p.name), t("Remove"), onConfirm = { vm.remove(p.id); removing = null }, onDismiss = { removing = null },
+            body = t("Their entries stay, but will no longer say who spent them."))
     }
 }
 
@@ -202,7 +206,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
 private fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
     KSheet(title, onDismiss = onDismiss, primaryLabel = confirm, primaryEnabled = name.isNotBlank(), onPrimary = { onSave(name.trim()) }) {
-        KField(name, { name = it }, "Name", placeholder = "e.g. Aama")
+        KField(name, { name = it }, t("Name"), placeholder = t("e.g. Aama"))
     }
 }
 
@@ -214,9 +218,9 @@ private fun AssignSheet(p: PersonEntity, cats: List<CategoryEntity>, onDismiss: 
     var onlyUnset by remember { mutableStateOf(true) }
     var asDefault by remember { mutableStateOf(true) }
     val parents = cats.filter { it.parentId == null }
-    KSheet("Spent by ${p.name}", onDismiss = onDismiss, primaryLabel = "Assign", primaryEnabled = picked.isNotEmpty(),
+    KSheet(t("Spent by {0}", p.name), onDismiss = onDismiss, primaryLabel = t("Assign"), primaryEnabled = picked.isNotEmpty(),
         onPrimary = { onAssign(picked, onlyUnset, asDefault) }) {
-            Text("Pick the categories ${p.name} usually spends in.", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium,
+            Text(t("Pick the categories {0} usually spends in.", p.name), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                 parents.forEach { c ->
@@ -230,12 +234,12 @@ private fun AssignSheet(p: PersonEntity, cats: List<CategoryEntity>, onDismiss: 
             }
             KMoreOptions(
                 summary = listOf(
-                    if (onlyUnset) "Only expenses with nobody set" else "All their expenses",
-                    if (asDefault) "new ones too" else "not new ones",
+                    if (onlyUnset) t("Only expenses with nobody set") else t("All their expenses"),
+                    if (asDefault) t("new ones too") else t("not new ones"),
                 ).joinToString(" · "),
             ) {
-                KToggleRow("Only expenses with nobody set", onlyUnset, { onlyUnset = it }, subtitle = "Off: also change expenses marked for someone else")
-                KToggleRow("Also for new expenses", asDefault, { asDefault = it }, subtitle = "New expenses in these categories start as ${p.name}'s")
+                KToggleRow(t("Only expenses with nobody set"), onlyUnset, { onlyUnset = it }, subtitle = t("Off: also change expenses marked for someone else"))
+                KToggleRow(t("Also for new expenses"), asDefault, { asDefault = it }, subtitle = t("New expenses in these categories start as {0}'s", p.name))
             }
     }
 }
@@ -255,19 +259,19 @@ private fun CheckRow(label: String, checked: Boolean, indent: Boolean = false, e
 @Composable
 private fun LinkDialog(p: PersonEntity, me: String, vm: PeopleViewModel, onDismiss: () -> Unit) {
     val members by vm.members.collectAsStateWithLifecycle()
-    KSheet("Who is ${p.name}?", onDismiss = onDismiss,
-        secondaryLabel = if (p.userId != null) "Unlink" else null, onSecondary = { vm.link(p.id, null); onDismiss() }) {
-        Text("Linking makes ${p.name}'s own new expenses start as spent by ${p.name}, on their phone too.",
+    KSheet(t("Who is {0}?", p.name), onDismiss = onDismiss,
+        secondaryLabel = if (p.userId != null) t("Unlink") else null, onSecondary = { vm.link(p.id, null); onDismiss() }) {
+        Text(t("Linking makes {0}'s own new expenses start as spent by {0}, on their phone too.", p.name),
             Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         KSheetOptions {
-            KSheetOption("This is me", p.userId == me, onClick = { vm.link(p.id, me); onDismiss() }, icon = Icons.Filled.Person)
+            KSheetOption(t("This is me"), p.userId == me, onClick = { vm.link(p.id, me); onDismiss() }, icon = Icons.Filled.Person)
             (members ?: emptyList()).forEach { fm ->
                 KSheetOption(fm.name, p.userId == fm.userId, onClick = { vm.link(p.id, fm.userId); onDismiss() }, icon = Icons.Filled.Link)
             }
         }
         when (val m = members) {
-            null -> Text("Looking for family members…", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall)
-            else -> if (m.isEmpty()) Text("No family members found. Invite them from More → Family, then link them here.",
+            null -> Text(t("Looking for family members…"), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall)
+            else -> if (m.isEmpty()) Text(t("No family members found. Invite them from More → Family, then link them here."),
                 Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

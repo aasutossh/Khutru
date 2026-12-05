@@ -74,6 +74,8 @@ import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.components.colorOf
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -121,25 +123,25 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
     val (active, archived) = shown.partition { !it.cat.archived }
 
     KPage(
-        title = "Categories",
+        title = t("Categories"),
         onBack = onBack,
         floatingActionButton = {
             ExtendedFloatingActionButton(onClick = { editing = Editing.New(type, null) }, icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text("New category") })
+                text = { Text(t("New category")) })
         },
     ) {
         item(key = "type") {
-            KChoiceChips(listOf(0 to "Spending", 1 to "Income"), tab, { tab = it }, Modifier.padding(horizontal = 20.dp))
+            KChoiceChips(listOf(0 to t("Spending"), 1 to t("Income")), tab, { tab = it }, Modifier.padding(horizontal = 20.dp))
         }
         if (shown.isEmpty()) item(key = "empty") {
             KCard {
-                Text("No ${if (tab == 0) "spending" else "income"} categories yet. Add one with New category.",
+                Text(if (tab == 0) t("No spending categories yet. Add one with New category.") else t("No income categories yet. Add one with New category."),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         active.forEach { node -> item(key = node.cat.id) { CategoryCard(node, onEdit = { editing = it }, onAddSub = { editing = Editing.New(type, node.cat) }) } }
         if (archived.isNotEmpty()) {
-            item(key = "archived-label") { KSectionLabel("Archived") }
+            item(key = "archived-label") { KSectionLabel(t("Archived")) }
             archived.forEach { node -> item(key = node.cat.id) { CategoryCard(node, onEdit = { editing = it }, onAddSub = { editing = Editing.New(type, node.cat) }) } }
         }
     }
@@ -162,20 +164,20 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
         val targets = tree.filter { it.cat.type == from.type }.flatMap { n -> listOf(n.cat) + n.children.map { it.first } }
             .filter { it.id != from.id && it.parentId != from.id && !it.archived }
         val names = tree.flatMap { n -> listOf(n.cat) + n.children.map { it.first } }.associate { it.id to it.name }
-        KSheet("Merge \"${from.name}\" into…", onDismiss = { merging = null }) {
-            Text("Its entries move to the category you pick, then \"${from.name}\" is removed.", Modifier.padding(start = 4.dp),
+        KSheet(t("Merge \"{0}\" into…", from.name), onDismiss = { merging = null }) {
+            Text(t("Its entries move to the category you pick, then \"{0}\" is removed.", from.name), Modifier.padding(start = 4.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             KSheetOptions {
-                targets.forEach { t ->
-                    KSheetOption((t.parentId?.let { names[it] + " › " } ?: "") + t.name, selected = false,
-                        onClick = { vm.merge(from.id, t.id); merging = null }, icon = KIcons.of(t.icon))
+                targets.forEach { target ->
+                    KSheetOption((target.parentId?.let { names[it] + " › " } ?: "") + target.name, selected = false,
+                        onClick = { vm.merge(from.id, target.id); merging = null }, icon = KIcons.of(target.icon))
                 }
             }
         }
     }
 }
 
-private fun entries(n: Int) = if (n == 1) "1 entry" else "$n entries"
+private fun entries(n: Int) = tCount(n, "{0} entry", "{0} entries")
 
 /** One top-level category and its subcategories, in one card. */
 @Composable
@@ -190,7 +192,7 @@ private fun CategoryCard(node: CategoryNode, onEdit: (Editing) -> Unit, onAddSub
                 Text(entries(node.uses + node.children.sumOf { it.second }), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onAddSub) { Icon(Icons.Filled.Add, "Add subcategory to ${node.cat.name}") }
+            IconButton(onClick = onAddSub) { Icon(Icons.Filled.Add, t("Add subcategory to {0}", node.cat.name)) }
         }
         node.children.forEach { (ch, uses) ->
             KDivider()
@@ -198,7 +200,7 @@ private fun CategoryCard(node: CategoryNode, onEdit: (Editing) -> Unit, onAddSub
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(ch.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (ch.archived) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                Text(if (ch.archived) "Archived" else entries(uses), style = MaterialTheme.typography.bodySmall,
+                Text(if (ch.archived) t("Archived") else entries(uses), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -219,9 +221,9 @@ private fun CategorySheet(
     var color by remember { mutableStateOf(existing?.color) }
     var confirmDelete by remember { mutableStateOf(false) }
     KSheet(
-        title = when { existing != null -> "Edit category"; parent != null -> "New subcategory of ${parent.name}"; else -> "New category" },
+        title = when { existing != null -> t("Edit category"); parent != null -> t("New subcategory of {0}", parent.name); else -> t("New category") },
         onDismiss = onDismiss,
-        primaryLabel = if (existing != null) "Save" else "Add category",
+        primaryLabel = if (existing != null) t("Save") else t("Add category"),
         primaryEnabled = name.isNotBlank(),
         onPrimary = { onSave(name.trim(), icon, color) },
     ) {
@@ -230,12 +232,12 @@ private fun CategorySheet(
                     IconBadge(KIcons.of(icon), colorOf(color, MaterialTheme.colorScheme.primary), size = 44.dp)
                     Spacer(Modifier.width(12.dp))
                 }
-                KField(name, { name = it.take(40) }, "Name", Modifier.weight(1f))
+                KField(name, { name = it.take(40) }, t("Name"), Modifier.weight(1f))
             }
             if (!isSub) KMoreOptions(
-                title = "Icon and colour",
-                summary = listOfNotNull("Icon chosen".takeIf { icon != null }, "colour chosen".takeIf { color != null })
-                    .joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { "Default look" },
+                title = t("Icon and colour"),
+                summary = listOfNotNull(t("Icon chosen").takeIf { icon != null }, t("colour chosen").takeIf { color != null })
+                    .joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { t("Default look") },
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     KIcons.categoryKeys.forEach { k ->
@@ -250,7 +252,7 @@ private fun CategorySheet(
                     Swatches.forEachIndexed { i, sw ->
                         val sel = color == sw.toArgb()
                         Box(Modifier.size(48.dp).clip(CircleShape).clickable { color = sw.toArgb() }
-                            .semantics { contentDescription = "Colour ${i + 1}"; selected = sel; role = Role.RadioButton },
+                            .semantics { contentDescription = t("Colour {0}", i + 1); selected = sel; role = Role.RadioButton },
                             contentAlignment = Alignment.Center) {
                             Box(Modifier.size(34.dp).clip(CircleShape).background(sw)
                                 .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape))
@@ -259,17 +261,17 @@ private fun CategorySheet(
                 }
             }
             if (e is Editing.Existing) {
-                if (e.uses > 0) Text("Used by ${entries(e.uses)}. Archive hides it from pickers; merge moves its entries.",
+                if (e.uses > 0) Text(t("Used by {0}. Archive hides it from pickers; merge moves its entries.", entries(e.uses)),
                     Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onArchive, Modifier.heightIn(min = 48.dp)) { Text(if (e.cat.archived) "Restore" else "Archive") }
-                    if (e.uses > 0 || e.hasChildren) TextButton(onClick = onMerge, Modifier.heightIn(min = 48.dp)) { Text("Merge into…") }
+                    TextButton(onClick = onArchive, Modifier.heightIn(min = 48.dp)) { Text(if (e.cat.archived) t("Restore") else t("Archive")) }
+                    if (e.uses > 0 || e.hasChildren) TextButton(onClick = onMerge, Modifier.heightIn(min = 48.dp)) { Text(t("Merge into…")) }
                     if (e.uses == 0 && !e.hasChildren) TextButton(onClick = { confirmDelete = true }, Modifier.heightIn(min = 48.dp)) {
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                        Text(t("Delete"), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
     }
-    if (confirmDelete) KConfirmSheet("Delete \"${existing?.name}\"?", "Delete", onConfirm = { confirmDelete = false; onDelete() },
-        onDismiss = { confirmDelete = false }, body = "It has no entries.")
+    if (confirmDelete) KConfirmSheet(t("Delete \"{0}\"?", existing?.name), t("Delete"), onConfirm = { confirmDelete = false; onDelete() },
+        onDismiss = { confirmDelete = false }, body = t("It has no entries."))
 }

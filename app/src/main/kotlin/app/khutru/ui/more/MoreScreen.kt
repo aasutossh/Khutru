@@ -67,6 +67,7 @@ import app.khutru.ui.components.KDivider
 import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KSectionLabel
+import app.khutru.ui.i18n.t
 import app.khutru.ui.txn.CompactSearchField
 import kotlinx.coroutines.launch
 
@@ -144,7 +145,7 @@ private val routeFeature = mapOf(
 fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     var sampleDialog by remember { mutableStateOf(false) }
     val open: (String) -> Unit = { if (it == SAMPLE) sampleDialog = true else onNavigate(it) }
-    KPage(title = "Settings", onBack = onBack) {
+    KPage(title = t("Settings"), onBack = onBack) {
         settingsCards(moreEntries, open)
     }
     if (sampleDialog) SampleDataDialog { sampleDialog = false }
@@ -155,7 +156,7 @@ private fun LazyListScope.settingsCards(entries: List<MoreEntry>, open: (String)
     listOf(SETTINGS, DATA).forEach { section ->
         val rows = entries.filter { it.section == section }
         if (rows.isEmpty()) return@forEach
-        item(key = "label-$section") { KSectionLabel(section) }
+        item(key = "label-$section") { KSectionLabel(t(section)) }
         item(key = "card-$section") { EntryCard(rows, open) }
     }
 }
@@ -173,16 +174,16 @@ fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
     val moreEntries = moreEntries.filter { on(it.route) }
     val settingHits = settingHits.filter { on(it.route) }
     val q = query.trim()
-    KPage(title = "More", contentPadding = contentPadding) {
+    KPage(title = t("More"), contentPadding = contentPadding) {
         item(key = "search") {
-            CompactSearchField(query, { query = it }, placeholder = "Search settings and tools", autoFocus = false,
+            CompactSearchField(query, { query = it }, placeholder = t("Search settings and tools"), autoFocus = false,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         }
         if (q.isEmpty()) {
             TOOL_SECTIONS.forEach { section ->
                 val tiles = moreEntries.filter { it.section == section }
                 if (tiles.isEmpty()) return@forEach
-                item(key = "label-$section") { KSectionLabel(section) }
+                item(key = "label-$section") { KSectionLabel(t(section)) }
                 tiles.chunked(2).forEachIndexed { i, pair ->
                     item(key = "tiles-$section-$i") {
                         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).padding(horizontal = 16.dp, vertical = 6.dp),
@@ -195,22 +196,24 @@ fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
             }
             settingsCards(moreEntries, open)
         } else {
-            // Title matches first, so "salary" opens Salary rather than the forecast that mentions salary.
-            val entries = moreEntries.filter { "${it.title} ${it.subtitle} ${it.keywords}".matches(q) }.sortedBy { if (it.title.matches(q)) 0 else 1 }
-            val hits = settingHits.filter { "${it.title} ${it.where} ${it.keywords}".matches(q) }
+            // Title matches first, so "salary" opens Salary rather than the forecast that mentions salary. The English
+            // words always match too, so English search works in Nepali; in English t() returns the same words.
+            val entries = moreEntries.filter { "${it.title} ${t(it.title)} ${it.subtitle} ${t(it.subtitle)} ${it.keywords}".matches(q) }
+                .sortedBy { if (it.title.matches(q) || t(it.title).matches(q)) 0 else 1 }
+            val hits = settingHits.filter { "${it.title} ${t(it.title)} ${it.where} ${t(it.where)} ${it.keywords}".matches(q) }
             if (entries.isEmpty() && hits.isEmpty()) item(key = "none") {
-                Text("Nothing matches \"$q\".", Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                Text(t("Nothing matches \"{0}\".", q), Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else item(key = "results") {
                 KCard {
                     entries.forEachIndexed { i, e ->
                         if (i > 0) KDivider()
-                        KNavRow(e.title, e.subtitle, e.icon) { open(e.route) }
+                        KNavRow(t(e.title), t(e.subtitle), e.icon) { open(e.route) }
                     }
                     hits.forEachIndexed { i, h ->
                         if (i > 0 || entries.isNotEmpty()) KDivider()
                         val icon = moreEntries.firstOrNull { it.route == h.route }?.icon ?: Icons.Filled.Settings
-                        KNavRow(h.title, "In ${h.where}", icon) { open(h.route) }
+                        KNavRow(t(h.title), t("In {0}", t(h.where)), icon) { open(h.route) }
                     }
                 }
             }
@@ -227,8 +230,8 @@ private fun Tile(e: MoreEntry, modifier: Modifier, open: (String) -> Unit) {
         Column(Modifier.combinedClickable { open(e.route) }.heightIn(min = 112.dp).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconBadge(e.icon, MaterialTheme.colorScheme.primary, size = 36.dp)
-            Text(e.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(e.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(t(e.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(t(e.subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -238,7 +241,7 @@ private fun Tile(e: MoreEntry, modifier: Modifier, open: (String) -> Unit) {
 private fun EntryCard(entries: List<MoreEntry>, open: (String) -> Unit) = KCard {
     entries.forEachIndexed { i, e ->
         if (i > 0) KDivider()
-        KNavRow(e.title, e.subtitle, e.icon) { open(e.route) }
+        KNavRow(t(e.title), t(e.subtitle), e.icon) { open(e.route) }
     }
 }
 
@@ -251,15 +254,15 @@ private fun SampleDataDialog(onDismiss: () -> Unit) {
     // Debug builds only: a heavy user's history, to check speed.
     val stress = if (BuildConfig.TEST_TOOLS) produceState(0, busy) { value = sample.stressCount() }.value else null
     app.khutru.ui.components.KSheet(
-        title = "Sample data",
+        title = t("Sample data"),
         onDismiss = { if (!busy) onDismiss() },
-        primaryLabel = if (present == true) "Remove sample data" else "Add sample data",
+        primaryLabel = if (present == true) t("Remove sample data") else t("Add sample data"),
         primaryEnabled = !busy && present != null,
         onPrimary = {
             busy = true
             scope.launch { if (present == true) sample.remove() else sample.load(); busy = false; onDismiss() }
         },
-        secondaryLabel = stress?.let { if (it > 0) "Remove $it test entries" else "Add 50,000 test entries" },
+        secondaryLabel = stress?.let { if (it > 0) t("Remove {0} test entries", it) else t("Add 50,000 test entries") },
         onSecondary = {
             if (!busy && stress != null) {
                 busy = true
@@ -268,9 +271,9 @@ private fun SampleDataDialog(onDismiss: () -> Unit) {
         },
     ) {
         Text(when {
-            busy -> "Working…"
-            present == true -> "The sample household is loaded (accounts marked \"Sample data\"). Remove it? Your own entries stay."
-            else -> "Adds a made-up household with four months of entries. Your own data is not changed; remove it here later."
+            busy -> t("Working…")
+            present == true -> t("The sample household is loaded (accounts marked \"Sample data\"). Remove it? Your own entries stay.")
+            else -> t("Adds a made-up household with four months of entries. Your own data is not changed; remove it here later.")
         }, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

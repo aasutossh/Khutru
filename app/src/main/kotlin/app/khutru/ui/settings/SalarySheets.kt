@@ -44,6 +44,7 @@ import app.khutru.ui.components.KDatePickerDialog
 import app.khutru.ui.components.KField
 import app.khutru.ui.components.KSheet
 import app.khutru.ui.components.LocalDisplay
+import app.khutru.ui.i18n.t
 import app.khutru.ui.txn.AccountChips
 import java.time.LocalDate
 
@@ -107,9 +108,9 @@ fun RecordSalarySheet(
     val banks = accounts.filter { it.subtype != AccountSubtype.RETIREMENT_FUND && it.currency == code }
 
     KSheet(
-        title = "Record salary",
+        title = t("Record salary"),
         onDismiss = onDismiss,
-        primaryLabel = if (dup) "Record again" else "Record",
+        primaryLabel = if (dup) t("Record again") else t("Record"),
         primaryEnabled = !busy && pv != null && pv.takeHome >= 0 && p?.bankAccountId != null,
         onPrimary = {
             busy = true; error = null
@@ -120,39 +121,39 @@ fun RecordSalarySheet(
         AssistChip(onClick = { pickDate = true }, label = { Text(d.date(date)) },
             leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, Modifier.size(18.dp)) })
         if (setup) {
-            MoneyField("Gross monthly salary ($code)", p.gross, ccy, hint = "Before tax and fund cuts, as on your payslip") { v ->
+            MoneyField(t("Gross monthly salary ({0})", code), p.gross, ccy, hint = t("Before tax and fund cuts, as on your payslip")) { v ->
                 vm.update { it.copy(gross = v) } }
-            Text("Comes into", style = MaterialTheme.typography.labelLarge)
+            Text(t("Comes into"), style = MaterialTheme.typography.labelLarge)
             AccountChips(banks, p.bankAccountId, onAdd = null) { id -> vm.update { it.copy(bankAccountId = id) } }
         }
         // The payslip: gross, the cuts, then the take-home as the result.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (setup) PayslipLine("Gross salary", null, plain(p.gross, ccy), {})
+            if (setup) PayslipLine(t("Gross salary"), null, plain(p.gross, ccy), {})
             else {
                 val g = grossText ?: plain(p.gross, ccy)
-                PayslipLine("Gross salary", null, g, { grossText = it }, isError = parseAmount(g, ccy) == null)
+                PayslipLine(t("Gross salary"), null, g, { grossText = it }, isError = parseAmount(g, ccy) == null)
             }
-            PayslipLine("Bonus / arrears", null, extraText, { extraText = it }, plus = true, isError = parseAmount(extraText, ccy) == null)
+            PayslipLine(t("Bonus / arrears"), null, extraText, { extraText = it }, plus = true, isError = parseAmount(extraText, ccy) == null)
             pv?.transfers?.forEach { l ->
-                val t = lineTexts[l.name] ?: plain(l.amount, ccy)
+                val typed = lineTexts[l.name] ?: plain(l.amount, ccy)
                 // The employer's share is paid in on top of the gross and goes straight to the fund: it leaves the
                 // take-home as it is, so it carries no minus.
                 val employer = l.name.contains("employer", ignoreCase = true)
-                PayslipLine(l.name, if (employer) "Paid by employer, into the fund" else "To the fund", t, { lineTexts[l.name] = it },
-                    minus = !employer, isError = parseAmount(t, ccy) == null)
+                PayslipLine(t(l.name), if (employer) t("Paid by employer, into the fund") else t("To the fund"), typed, { lineTexts[l.name] = it },
+                    minus = !employer, isError = parseAmount(typed, ccy) == null)
             }
             val tax = taxText ?: pv?.tds?.let { plain(it, ccy) }.orEmpty()
-            PayslipLine("Income tax (TDS)", if (taxText == null) "Worked out from the slabs" else null, tax, { taxText = it },
+            PayslipLine(t("Income tax (TDS)"), if (taxText == null) t("Worked out from the slabs") else null, tax, { taxText = it },
                 minus = true, isError = parseAmount(tax, ccy) == null)
         }
         when {
-            pv != null -> Result("Take-home", d.money(pv.takeHome, ccy),
-                banks.firstOrNull { it.id == p.bankAccountId }?.let { "Into ${it.name}" }, negative = pv.takeHome < 0)
-            preview?.isFailure == true -> Text(preview?.exceptionOrNull()?.message ?: "Check the numbers", color = MaterialTheme.colorScheme.error)
+            pv != null -> Result(t("Take-home"), d.money(pv.takeHome, ccy),
+                banks.firstOrNull { it.id == p.bankAccountId }?.let { t("Into {0}", it.name) }, negative = pv.takeHome < 0)
+            preview?.isFailure == true -> Text(preview?.exceptionOrNull()?.message?.let { t(it) } ?: t("Check the numbers"), color = MaterialTheme.colorScheme.error)
         }
-        if (pv != null && pv.takeHome < 0) Text("Tax and contributions are more than the salary.", color = MaterialTheme.colorScheme.error)
-        if (dup) Text("This month already has a salary. Recording again adds another.", color = MaterialTheme.colorScheme.error)
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (pv != null && pv.takeHome < 0) Text(t("Tax and contributions are more than the salary."), color = MaterialTheme.colorScheme.error)
+        if (dup) Text(t("This month already has a salary. Recording again adds another."), color = MaterialTheme.colorScheme.error)
+        error?.let { Text(t(it), color = MaterialTheme.colorScheme.error) }
     }
     if (pickDate) KDatePickerDialog(date, onDismiss = { pickDate = false }) { date = it; pickDate = false }
 }
@@ -170,7 +171,7 @@ fun RecordBonusSheet(
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val ccy = Currencies.find(code) ?: Currencies.NPR
     var amountText by remember { mutableStateOf("") }
-    var title by remember { mutableStateOf("Dashain bonus") }
+    var title by remember { mutableStateOf(t("Dashain bonus")) }
     var account by remember { mutableStateOf<String?>(null) }
     // The salary account once the setup and accounts have loaded, else the first account.
     LaunchedEffect(p, accounts) { if (account == null && p != null) account = p.bankAccountId ?: accounts.firstOrNull()?.id }
@@ -182,9 +183,9 @@ fun RecordBonusSheet(
     var error by remember { mutableStateOf<String?>(null) }
 
     KSheet(
-        title = "Record a bonus",
+        title = t("Record a bonus"),
         onDismiss = onDismiss,
-        primaryLabel = "Record",
+        primaryLabel = t("Record"),
         primaryEnabled = !busy && bonusReady(amount, tax, account),
         onPrimary = {
             val a = account ?: return@KSheet
@@ -192,19 +193,19 @@ fun RecordBonusSheet(
             vm.recordBonus(amount, a, title, tax) { err -> busy = false; if (err == null) onRecorded() else error = err }
         },
     ) {
-        KField(title, { title = it }, "What")
-        Text("Paid into", style = MaterialTheme.typography.labelLarge)
+        KField(title, { title = it }, t("What"))
+        Text(t("Paid into"), style = MaterialTheme.typography.labelLarge)
         AccountChips(accounts, account, onAdd = null) { account = it }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PayslipLine("Bonus (before tax)", null, amountText, { amountText = it; taxText = null },
+            PayslipLine(t("Bonus (before tax)"), null, amountText, { amountText = it; taxText = null },
                 isError = amountText.isNotBlank() && MoneyParser.parse(amountText, ccy) == null)
-            PayslipLine("Tax withheld", "From your slabs: ${d.money(worked, ccy)}",
+            PayslipLine(t("Tax withheld"), t("From your slabs: {0}", d.money(worked, ccy)),
                 taxText ?: if (worked > 0) plain(worked, ccy) else "", { taxText = it }, minus = true,
                 isError = taxText?.let { it.isNotBlank() && MoneyParser.parse(it, ccy) == null } == true)
         }
-        if (amount > 0) Result("You receive", d.money(amount - tax, ccy), accounts.firstOrNull { it.id == account }?.let { "Into ${it.name}" },
+        if (amount > 0) Result(t("You receive"), d.money(amount - tax, ccy), accounts.firstOrNull { it.id == account }?.let { t("Into {0}", it.name) },
             negative = tax > amount)
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { Text(t(it), color = MaterialTheme.colorScheme.error) }
     }
 }
 

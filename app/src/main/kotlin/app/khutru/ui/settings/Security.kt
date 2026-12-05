@@ -58,6 +58,8 @@ import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.components.KToggleRow
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 import kotlinx.coroutines.launch
 
 private const val AUTHENTICATORS = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
@@ -77,7 +79,7 @@ fun authenticate(activity: FragmentActivity, title: String, biometricOnly: Boole
             errString.toString().takeUnless { errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON || errorCode == BiometricPrompt.ERROR_USER_CANCELED })
     })
     val info = BiometricPrompt.PromptInfo.Builder().setTitle(title)
-    if (biometricOnly) info.setAllowedAuthenticators(BIOMETRIC_WEAK).setNegativeButtonText("Use PIN")
+    if (biometricOnly) info.setAllowedAuthenticators(BIOMETRIC_WEAK).setNegativeButtonText(t("Use PIN"))
     else info.setAllowedAuthenticators(AUTHENTICATORS)
     prompt.authenticate(info.build())
 }
@@ -87,15 +89,15 @@ fun authenticate(activity: FragmentActivity, title: String, biometricOnly: Boole
 fun LockScreen(activity: FragmentActivity, security: SecuritySettings, onUnlocked: () -> Unit) {
     if (security.usesPin) { PinLockScreen(activity, security, onUnlocked); return }
     var error by remember { mutableStateOf<String?>(null) }
-    val ask = { authenticate(activity, "Unlock Khutru") { ok, msg -> if (ok) onUnlocked() else error = msg } }
+    val ask = { authenticate(activity, t("Unlock Khutru")) { ok, msg -> if (ok) onUnlocked() else error = msg } }
     LaunchedEffect(Unit) { ask() }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Filled.Lock, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("Khutru is locked", style = MaterialTheme.typography.headlineSmall)
+            Text(t("Khutru is locked"), style = MaterialTheme.typography.headlineSmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
-            Button(onClick = ask) { Text("Unlock") }
+            Button(onClick = ask) { Text(t("Unlock")) }
         }
     }
 }
@@ -113,7 +115,7 @@ private fun PinLockScreen(activity: FragmentActivity, security: SecuritySettings
     val bio = remember { security.pinBiometric && canUseBiometric(activity) }
     // Only the user's own fingerprint/face (if they turned it on) is accepted besides the PIN; the phone's PIN is not,
     // since the Khutru PIN exists for people who share the phone's PIN. It also leaves the wrong-try count alone.
-    val askBio = { authenticate(activity, "Unlock Khutru", biometricOnly = true) { ok, msg -> if (ok) onUnlocked() else msg?.let { message = it } } }
+    val askBio = { authenticate(activity, t("Unlock Khutru"), biometricOnly = true) { ok, msg -> if (ok) onUnlocked() else msg?.let { message = it } } }
     LaunchedEffect(Unit) { if (bio) askBio() }
     LaunchedEffect(waitUntil) { while (System.currentTimeMillis() < waitUntil) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(500) }; now = System.currentTimeMillis() }
     val waiting = waitUntil > now
@@ -128,7 +130,8 @@ private fun PinLockScreen(activity: FragmentActivity, security: SecuritySettings
                 if (r.ok) { onUnlocked(); return@launch }
                 pin = ""
                 if (r.waitMs > 0) { waitUntil = System.currentTimeMillis() + r.waitMs; message = null }
-                else message = "Wrong PIN" + if (r.triesLeft in 1..2) ". ${r.triesLeft} ${if (r.triesLeft == 1) "try" else "tries"} before a pause." else ""
+                else message = if (r.triesLeft in 1..2) tCount(r.triesLeft, "Wrong PIN. {0} try before a pause.", "Wrong PIN. {0} tries before a pause.")
+                    else t("Wrong PIN")
             }
         }
     }
@@ -136,7 +139,7 @@ private fun PinLockScreen(activity: FragmentActivity, security: SecuritySettings
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Filled.Lock, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("Enter your Khutru PIN", style = MaterialTheme.typography.titleLarge)
+            Text(t("Enter your Khutru PIN"), style = MaterialTheme.typography.titleLarge)
             androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 repeat(security.pinLength) { i ->
                     androidx.compose.foundation.layout.Box(Modifier.size(14.dp).pinDot(
@@ -145,7 +148,7 @@ private fun PinLockScreen(activity: FragmentActivity, security: SecuritySettings
             }
             Text(
                 when {
-                    waiting -> "Too many wrong tries. Try again in ${formatWait(waitUntil - now)}."
+                    waiting -> t("Too many wrong tries. Try again in {0}.", formatWait(waitUntil - now))
                     else -> message ?: " "
                 },
                 color = if (waiting || message != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -159,9 +162,9 @@ private fun PinLockScreen(activity: FragmentActivity, security: SecuritySettings
                             val mod = Modifier.size(72.dp)
                             when (k) {
                                 "" -> androidx.compose.foundation.layout.Spacer(mod)
-                                "bio" -> IconButton(onClick = askBio, modifier = mod) { Icon(Icons.Filled.Fingerprint, "Use fingerprint", Modifier.size(32.dp)) }
+                                "bio" -> IconButton(onClick = askBio, modifier = mod) { Icon(Icons.Filled.Fingerprint, t("Use fingerprint"), Modifier.size(32.dp)) }
                                 "del" -> IconButton(onClick = { pin = pin.dropLast(1) }, modifier = mod, enabled = pin.isNotEmpty()) {
-                                    Icon(Icons.AutoMirrored.Filled.Backspace, "Delete")
+                                    Icon(Icons.AutoMirrored.Filled.Backspace, t("Delete"))
                                 }
                                 else -> androidx.compose.material3.FilledTonalButton(onClick = { type(k[0]) }, modifier = mod, enabled = !waiting,
                                     shape = androidx.compose.foundation.shape.CircleShape, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
@@ -172,14 +175,14 @@ private fun PinLockScreen(activity: FragmentActivity, security: SecuritySettings
                     }
                 }
             }
-            androidx.compose.material3.TextButton(onClick = { forgot = true }) { Text("Forgot PIN?") }
+            androidx.compose.material3.TextButton(onClick = { forgot = true }) { Text(t("Forgot PIN?")) }
         }
     }
-    if (forgot) app.khutru.ui.components.KSheet("Forgot your PIN?", onDismiss = { forgot = false },
-        primaryLabel = "Got it", onPrimary = { forgot = false }) {
-        Text("The PIN cannot be recovered, by design: not even the phone's own lock opens Khutru. " +
+    if (forgot) app.khutru.ui.components.KSheet(t("Forgot your PIN?"), onDismiss = { forgot = false },
+        primaryLabel = t("Got it"), onPrimary = { forgot = false }) {
+        Text(t("The PIN cannot be recovered, by design: not even the phone's own lock opens Khutru. " +
             "The only way in is to clear Khutru's data in Android settings (Apps → Khutru → Storage). " +
-            "If you sync, sign in again afterwards and your entries come back; otherwise they are lost.",
+            "If you sync, sign in again afterwards and your entries come back; otherwise they are lost."),
             Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -189,7 +192,7 @@ private fun Modifier.pinDot(color: androidx.compose.ui.graphics.Color) =
 
 private fun formatWait(ms: Long): String {
     val s = ((ms + 999) / 1000).coerceAtLeast(1)
-    return if (s < 60) "$s s" else "${(s + 59) / 60} min"
+    return if (s < 60) t("{0} s", s) else t("{0} min", (s + 59) / 60)
 }
 
 /** Two-step PIN entry (type, then repeat); [onSet] gets the new PIN. */
@@ -204,17 +207,17 @@ fun SetPinDialog(onDismiss: () -> Unit, onSet: (String) -> Unit) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(confirming, error) { if (confirming || error != null) focus.requestFocus() }
     app.khutru.ui.components.KSheet(
-        title = if (confirming) "Repeat the PIN" else "Choose a PIN",
+        title = if (confirming) t("Repeat the PIN") else t("Choose a PIN"),
         onDismiss = onDismiss,
-        primaryLabel = if (confirming) "Set PIN" else "Next",
+        primaryLabel = if (confirming) t("Set PIN") else t("Next"),
         primaryEnabled = value.length >= 4,
         onPrimary = {
             if (!confirming) { confirming = true; second = "" }
             else if (second == first) onSet(first)
-            else { error = "The PINs do not match. Try again."; confirming = false; first = ""; second = "" }
+            else { error = t("The PINs do not match. Try again."); confirming = false; first = ""; second = "" }
         },
     ) {
-        Text("4 to 6 digits, separate from your phone's lock.", Modifier.padding(start = 4.dp),
+        Text(t("4 to 6 digits, separate from your phone's lock."), Modifier.padding(start = 4.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         androidx.compose.material3.OutlinedTextField(
             value, { v -> val d = v.filter(Char::isDigit).take(6); if (confirming) second = d else first = d; error = null },
@@ -237,19 +240,19 @@ fun CheckPinDialog(title: String, onDismiss: () -> Unit, onOk: () -> Unit) {
     // The sheet's button lets go of the field; after a wrong PIN take it back so the keypad stays up.
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(error) { if (error != null) focus.requestFocus() }
-    app.khutru.ui.components.KSheet(title, onDismiss = onDismiss, primaryLabel = "Continue", primaryEnabled = pin.length >= 4, onPrimary = {
+    app.khutru.ui.components.KSheet(title, onDismiss = onDismiss, primaryLabel = t("Continue"), primaryEnabled = pin.length >= 4, onPrimary = {
         scope.launch {
             val r = c.settings.checkPin(pin)
             when {
                 r.ok -> onOk()
-                r.waitMs > 0 -> { error = "Too many wrong tries. Try again in ${formatWait(r.waitMs)}."; pin = "" }
-                else -> { error = "Wrong PIN"; pin = "" }
+                r.waitMs > 0 -> { error = t("Too many wrong tries. Try again in {0}.", formatWait(r.waitMs)); pin = "" }
+                else -> { error = t("Wrong PIN"); pin = "" }
             }
         }
     }) {
         androidx.compose.material3.OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6); error = null },
             Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-            label = { Text("Current PIN") },
+            label = { Text(t("Current PIN")) },
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
             isError = error != null, supportingText = { error?.let { Text(it) } })
@@ -274,49 +277,49 @@ fun SecurityScreen(onBack: () -> Unit) {
         if (s.usesPin) pinThen = title to then
         else authenticate(activity, title) { ok, msg -> if (ok) then() else msg?.let { error = it } }
     }
-    KPage(title = "Security", onBack = onBack) {
+    KPage(title = t("Security"), onBack = onBack) {
         item(key = "lock") {
             KCard {
-                KToggleRow("App lock", s.appLock, { on ->
+                KToggleRow(t("App lock"), s.appLock, { on ->
                     error = null
                     when {
-                        on && available -> authenticate(activity, "Turn on app lock") { ok, msg ->
+                        on && available -> authenticate(activity, t("Turn on app lock")) { ok, msg ->
                             if (ok) scope.launch { c.settings.setAppLock(true) } else msg?.let { error = it } }
                         on -> settingPin = true // no phone lock: a Khutru PIN is the only way
-                        else -> confirm("Turn off app lock") { scope.launch { c.settings.setAppLock(false); c.settings.clearPin() } }
+                        else -> confirm(t("Turn off app lock")) { scope.launch { c.settings.setAppLock(false); c.settings.clearPin() } }
                     }
-                }, subtitle = "Asked when opening Khutru, and after a minute away")
+                }, subtitle = t("Asked when opening Khutru, and after a minute away"))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         }
         if (s.appLock) {
-            item(key = "unlock-label") { KSectionLabel("Unlock with") }
+            item(key = "unlock-label") { KSectionLabel(t("Unlock with")) }
             item(key = "unlock") {
                 KCard {
-                    UnlockOption("Phone lock", if (available) "Fingerprint, face or your phone's PIN" else "Your phone has no screen lock set",
+                    UnlockOption(t("Phone lock"), if (available) t("Fingerprint, face or your phone's PIN") else t("Your phone has no screen lock set"),
                         selected = !s.usesPin, enabled = available && s.usesPin, radioEnabled = available) {
-                        confirm("Use phone lock") { scope.launch { c.settings.clearPin() } }
+                        confirm(t("Use phone lock")) { scope.launch { c.settings.clearPin() } }
                     }
                     KDivider()
-                    UnlockOption("Khutru PIN", "A separate PIN, for when family know the phone's PIN",
+                    UnlockOption(t("Khutru PIN"), t("A separate PIN, for when family know the phone's PIN"),
                         selected = s.usesPin, enabled = !s.usesPin) { settingPin = true }
                     if (s.usesPin) {
                         KDivider()
-                        KNavRow("Change PIN") { confirm("Change PIN") { settingPin = true } }
+                        KNavRow(t("Change PIN")) { confirm(t("Change PIN")) { settingPin = true } }
                         if (bioAvailable) {
                             KDivider()
-                            KToggleRow("Fingerprint or face too", s.pinBiometric, { on -> scope.launch { c.settings.setPinBiometric(on) } },
-                                subtitle = "The PIN still works")
+                            KToggleRow(t("Fingerprint or face too"), s.pinBiometric, { on -> scope.launch { c.settings.setPinBiometric(on) } },
+                                subtitle = t("The PIN still works"))
                         }
                     }
                 }
             }
         }
-        item(key = "privacy-label") { KSectionLabel("Privacy") }
+        item(key = "privacy-label") { KSectionLabel(t("Privacy")) }
         item(key = "privacy") {
             KCard {
-                KToggleRow("Hide in recent apps", s.hideInRecents, { on -> scope.launch { c.settings.setHideInRecents(on) } },
-                    subtitle = "Blank preview in the app switcher. Also blocks screenshots.")
+                KToggleRow(t("Hide in recent apps"), s.hideInRecents, { on -> scope.launch { c.settings.setHideInRecents(on) } },
+                    subtitle = t("Blank preview in the app switcher. Also blocks screenshots."))
             }
         }
     }

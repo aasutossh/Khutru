@@ -52,6 +52,8 @@ import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -67,7 +69,7 @@ class CashewImportViewModel(private val c: AppContainer) : ViewModel() {
         _ui.value = CashewUi(busy = true)
         _ui.value = try { CashewUi(preview = c.cashew.read(uri)) }
         catch (e: BackupException) { CashewUi(error = e.message) }
-        catch (e: Exception) { CashewUi(error = "Could not read the backup: ${e.message ?: e.javaClass.simpleName}") }
+        catch (e: Exception) { CashewUi(error = t("Could not read the backup: {0}", e.message ?: e.javaClass.simpleName)) }
     }
 
     fun import() {
@@ -75,7 +77,7 @@ class CashewImportViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             _ui.update { it.copy(busy = true) }
             _ui.value = try { CashewUi(result = c.cashew.import(p)) }
-            catch (e: Exception) { CashewUi(preview = p, error = "Import failed, nothing was changed: ${e.message ?: e.javaClass.simpleName}") }
+            catch (e: Exception) { CashewUi(preview = p, error = t("Import failed, nothing was changed: {0}", e.message ?: e.javaClass.simpleName)) }
         }
     }
 
@@ -84,7 +86,8 @@ class CashewImportViewModel(private val c: AppContainer) : ViewModel() {
         _ui.update { it.copy(busy = true) }
         val n = c.cashew.undo()
         _ui.value = CashewUi()
-        undone.value = "Removed $n imported entries. Accounts and categories were kept; you can import again."
+        undone.value = tCount(n, "Removed {0} imported entry. Accounts and categories were kept; you can import again.",
+            "Removed {0} imported entries. Accounts and categories were kept; you can import again.")
     }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { CashewImportViewModel(container()) } } }
@@ -104,11 +107,11 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
     val toImport = preview?.let { it.plan.entries.size - it.alreadyImported } ?: 0
 
     KPage(
-        title = "Import from Cashew", onBack = onBack,
+        title = t("Import from Cashew"), onBack = onBack,
         bottomBar = {
-            if (preview != null) KBottomAction("Import $toImport entries", enabled = !ui.busy && toImport > 0, onClick = vm::import,
-                secondary = "Other file" to chooseFile)
-            else KBottomAction(if (ui.result != null) "Choose another file" else "Choose Cashew backup", enabled = !ui.busy, onClick = chooseFile)
+            if (preview != null) KBottomAction(tCount(toImport, "Import {0} entry", "Import {0} entries"), enabled = !ui.busy && toImport > 0, onClick = vm::import,
+                secondary = t("Other file") to chooseFile)
+            else KBottomAction(if (ui.result != null) t("Choose another file") else t("Choose Cashew backup"), enabled = !ui.busy, onClick = chooseFile)
         },
     ) {
         if (ui.busy) item(key = "busy") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
@@ -117,10 +120,10 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
 
         if (preview == null && ui.result == null) item(key = "how") {
             KCard {
-                KCardTitle("How")
-                Text("1. In Cashew, open Settings → Backup → Export data file.\n2. Choose that .sql file here.",
+                KCardTitle(t("How"))
+                Text(t("1. In Cashew, open Settings → Backup → Export data file.\n2. Choose that .sql file here."),
                     style = MaterialTheme.typography.bodyMedium)
-                Text("Accounts with the same name and currency are merged. Importing again skips entries already imported.",
+                Text(t("Accounts with the same name and currency are merged. Importing again skips entries already imported."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -128,18 +131,18 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
         preview?.let { p ->
             item(key = "found") {
                 KCard {
-                    KCardTitle("Found in the file")
-                    Text("${p.plan.entries.size} entries (${p.plan.transfers} transfers)" +
+                    KCardTitle(t("Found in the file"))
+                    Text(t("{0} entries ({1} transfers)", p.plan.entries.size, p.plan.transfers) +
                         (if (p.firstDate != null && p.lastDate != null) ", ${d.date(p.firstDate)} – ${d.date(p.lastDate)}" else ""))
-                    Text("${p.wallets.size} accounts: " + p.wallets.joinToString { w -> w.name + if (p.existingMatch.containsKey(w.pk)) " (merge)" else " (new)" })
-                    Text("${p.categories.count { it.pk != "0" }} categories (matched by name, missing ones are added)")
+                    Text(t("{0} accounts: {1}", p.wallets.size, p.wallets.joinToString { w -> w.name + if (p.existingMatch.containsKey(w.pk)) " " + t("(merge)") else " " + t("(new)") }))
+                    Text(t("{0} categories (matched by name, missing ones are added)", p.categories.count { it.pk != "0" }))
                     if (p.plan.skipped.isNotEmpty()) {
                         val reasons = p.plan.skipped.groupingBy { it.reason }.eachCount()
-                        Text("Not imported: " + reasons.entries.joinToString { "${it.value} ${it.key}" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(t("Not imported: {0}", reasons.entries.joinToString { "${it.value} ${t(it.key)}" }), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (p.alreadyImported > 0) Text("${p.alreadyImported} entries were imported before and will be skipped.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Lent/borrowed entries come in as plain money in/out titled \"Lent:\" / \"Borrowed:\". Cashew subscriptions are not " +
-                        "turned into bills; add those under Bills & subscriptions.", style = MaterialTheme.typography.bodySmall,
+                    if (p.alreadyImported > 0) Text(t("{0} entries were imported before and will be skipped.", p.alreadyImported), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(t("Lent/borrowed entries come in as plain money in/out titled \"Lent:\" / \"Borrowed:\". Cashew subscriptions are not " +
+                        "turned into bills; add those under Bills & subscriptions."), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -148,8 +151,8 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
         ui.result?.let { r ->
             item(key = "result") {
                 KCard {
-                    KCardTitle("Imported ${r.created} entries", "${r.newAccounts} new accounts, ${r.newCategories} new categories.")
-                    Text("Balance check", style = MaterialTheme.typography.labelLarge)
+                    KCardTitle(t("Imported {0} entries", r.created), t("{0} new accounts, {1} new categories.", r.newAccounts, r.newCategories))
+                    Text(t("Balance check"), style = MaterialTheme.typography.labelLarge)
                     r.checks.forEach { ch ->
                         val ccy = d.currency(ch.currency)
                         val ok = ch.cashew == ch.khutru
@@ -158,11 +161,11 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
                             Text((if (ok) "✓ " else "≠ ") + d.money(ch.khutru, ccy),
                                 color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                         }
-                        if (!ok) Text("Cashew: ${d.money(ch.cashew, ccy)}. The difference is from entries this account already had in Khutru.",
+                        if (!ok) Text(t("Cashew: {0}. The difference is from entries this account already had in Khutru.", d.money(ch.cashew, ccy)),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (r.failed.isNotEmpty()) {
-                        Text("${r.failed.size} entries could not be imported:", color = MaterialTheme.colorScheme.error)
+                        Text(t("{0} entries could not be imported:", r.failed.size), color = MaterialTheme.colorScheme.error)
                         r.failed.take(20).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                     }
                 }
@@ -170,10 +173,10 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
         }
 
         item(key = "undo") {
-            KCard { KNavRow("Undo a Cashew import", "Removes every entry that came from Cashew") { if (!ui.busy) confirmUndo = true } }
+            KCard { KNavRow(t("Undo a Cashew import"), t("Removes every entry that came from Cashew")) { if (!ui.busy) confirmUndo = true } }
         }
     }
-    if (confirmUndo) app.khutru.ui.components.KConfirmSheet("Remove imported entries?", "Remove",
+    if (confirmUndo) app.khutru.ui.components.KConfirmSheet(t("Remove imported entries?"), t("Remove"),
         onConfirm = { confirmUndo = false; vm.undo() }, onDismiss = { confirmUndo = false },
-        body = "Every entry that came from Cashew is deleted. Entries you added in Khutru stay.")
+        body = t("Every entry that came from Cashew is deleted. Entries you added in Khutru stay."))
 }

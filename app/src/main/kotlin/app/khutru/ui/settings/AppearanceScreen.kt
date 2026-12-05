@@ -55,6 +55,7 @@ import app.khutru.ui.components.KDivider
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.components.LocalDisplay
+import app.khutru.ui.i18n.t
 import app.khutru.ui.theme.PresetSeeds
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -69,34 +70,34 @@ fun AppearanceScreen(onBack: () -> Unit) {
     var customOpen by remember { mutableStateOf(false) }
     val d = LocalDisplay.current
 
-    KPage(title = "Appearance", onBack = onBack) {
+    KPage(title = t("Appearance"), onBack = onBack) {
         item(key = "theme") {
             KCard {
-                KCardTitle("Theme")
-                KChoiceChips(listOf(ThemeMode.SYSTEM to "Same as phone", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark"),
+                KCardTitle(t("Theme"))
+                KChoiceChips(listOf(ThemeMode.SYSTEM to t("Same as phone"), ThemeMode.LIGHT to t("Light"), ThemeMode.DARK to t("Dark")),
                     a.themeMode, { m -> scope.launch { settings.setThemeMode(m) } })
-                KToggleRow("Pure black dark mode", a.amoledBlack, { v -> scope.launch { settings.setAmoledBlack(v) } },
-                    subtitle = "Saves battery on AMOLED screens")
+                KToggleRow(t("Pure black dark mode"), a.amoledBlack, { v -> scope.launch { settings.setAmoledBlack(v) } },
+                    subtitle = t("Saves battery on AMOLED screens"))
             }
         }
         item(key = "colours") {
             KCard {
-                KCardTitle("Colour")
+                KCardTitle(t("Colour"))
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    KToggleRow("Match wallpaper", a.paletteSource == PaletteSource.DYNAMIC, { v ->
+                    KToggleRow(t("Match wallpaper"), a.paletteSource == PaletteSource.DYNAMIC, { v ->
                         scope.launch { settings.setPaletteSource(if (v) PaletteSource.DYNAMIC else PaletteSource.SEED) }
-                    }, subtitle = "Colours from your wallpaper")
+                    }, subtitle = t("Colours from your wallpaper"))
                     KDivider()
                 }
                 FlowRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     PresetSeeds.forEach { (name, color) ->
-                        Swatch(color, name, selected = a.paletteSource == PaletteSource.SEED && a.seedColor == color.toArgb()) {
+                        Swatch(color, t(name), selected = a.paletteSource == PaletteSource.SEED && a.seedColor == color.toArgb()) {
                             scope.launch { settings.setPaletteSource(PaletteSource.SEED); settings.setSeedColor(color.toArgb()) }
                         }
                     }
                     val isCustom = a.paletteSource == PaletteSource.SEED && PresetSeeds.none { it.second.toArgb() == a.seedColor }
-                    Swatch(if (isCustom) Color(a.seedColor) else MaterialTheme.colorScheme.surfaceVariant, "Custom", selected = isCustom, label = "+") {
+                    Swatch(if (isCustom) Color(a.seedColor) else MaterialTheme.colorScheme.surfaceVariant, t("Custom"), selected = isCustom, label = "+") {
                         customOpen = true
                     }
                 }
@@ -106,7 +107,7 @@ fun AppearanceScreen(onBack: () -> Unit) {
         // can still be switched back below.
         item(key = "language") {
             KCard {
-                KCardTitle(app.khutru.ui.i18n.t("Language"))
+                KCardTitle(t("Language"))
                 KChoiceChips(listOf(false to "English", true to "नेपाली"), disp.nepaliLanguage, { ne ->
                     scope.launch { settings.setNepaliLanguage(ne); settings.setDevanagariDigits(ne) }
                 })
@@ -114,24 +115,24 @@ fun AppearanceScreen(onBack: () -> Unit) {
         }
         item(key = "dates") {
             KCard {
-                KCardTitle("Dates", "Today: " + d.date(LocalDate.now()) + "  ·  " + d.altDate(LocalDate.now()))
-                KChoiceChips(listOf(CalendarMode.BS to "Nepali (BS)", CalendarMode.AD to "English (AD)"),
+                KCardTitle(t("Dates"), t("Today: {0}", d.date(LocalDate.now())) + "  ·  " + d.altDate(LocalDate.now()))
+                KChoiceChips(listOf(CalendarMode.BS to t("Nepali (BS)"), CalendarMode.AD to t("English (AD)")),
                     disp.calendar, { m -> scope.launch { settings.setCalendar(m) } })
-                KToggleRow("Devanagari digits", disp.devanagariDigits, { v -> scope.launch { settings.setDevanagariDigits(v) } },
-                    subtitle = "रु. १,२३,४५६ instead of Rs. 1,23,456")
+                KToggleRow(t("Devanagari digits"), disp.devanagariDigits, { v -> scope.launch { settings.setDevanagariDigits(v) } },
+                    subtitle = t("रु. १,२३,४५६ instead of Rs. 1,23,456"))
             }
         }
         item(key = "money") {
             KCard {
-                KCardTitle("Money")
-                CurrencyField(disp.homeCurrency, "Home currency", Modifier.fillMaxWidth()) { code ->
+                KCardTitle(t("Money"))
+                CurrencyField(disp.homeCurrency, t("Home currency"), Modifier.fillMaxWidth()) { code ->
                     scope.launch { settings.setHomeCurrency(code) }
                 }
-                Text("Totals, budgets and reports count accounts in this currency.",
+                Text(t("Totals, budgets and reports count accounts in this currency."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 KDivider()
-                KToggleRow("Privacy mode", disp.privacyMode, { v -> scope.launch { settings.setPrivacyMode(v) } },
-                    subtitle = "Hide amounts on screen")
+                KToggleRow(t("Privacy mode"), disp.privacyMode, { v -> scope.launch { settings.setPrivacyMode(v) } },
+                    subtitle = t("Hide amounts on screen"))
             }
         }
     }
@@ -167,12 +168,12 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
     var s by remember { mutableFloatStateOf(hsl[1]) }
     var l by remember { mutableFloatStateOf(hsl[2].coerceIn(0.25f, 0.65f)) }
     val color = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(h, s, l)))
-    app.khutru.ui.components.KSheet("Custom colour", onDismiss = onDismiss, primaryLabel = "Use colour", onPrimary = { onPick(color) }) {
+    app.khutru.ui.components.KSheet(t("Custom colour"), onDismiss = onDismiss, primaryLabel = t("Use colour"), onPrimary = { onPick(color) }) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.large).background(color))
-            Text("Hue"); Slider(h, { h = it }, valueRange = 0f..360f)
-            Text("Saturation"); Slider(s, { s = it }, valueRange = 0.2f..1f)
-            Text("Lightness"); Slider(l, { l = it }, valueRange = 0.25f..0.65f)
+            Text(t("Hue")); Slider(h, { h = it }, valueRange = 0f..360f)
+            Text(t("Saturation")); Slider(s, { s = it }, valueRange = 0.2f..1f)
+            Text(t("Lightness")); Slider(l, { l = it }, valueRange = 0.25f..0.65f)
         }
     }
 }

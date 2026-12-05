@@ -66,6 +66,7 @@ import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -105,18 +106,18 @@ class FamilyViewModel(private val c: AppContainer) : ViewModel() {
 
     private fun act(done: String? = null, block: suspend () -> Unit) = viewModelScope.launch {
         message.value = null
-        try { block(); done?.let { message.value = it }; refresh() } catch (e: Exception) { message.value = e.message ?: "Something went wrong" }
+        try { block(); done?.let { message.value = it }; refresh() } catch (e: Exception) { message.value = e.message ?: t("Something went wrong") }
     }
 
-    fun create(name: String) = act("Family created. Share the invite with the people who should join.") { c.family.create(name) }
-    fun join(text: String) = act("Joined. Nothing of yours is shared until you choose an account below.") {
-        val code = Invite.codeOf(text) ?: throw app.khutru.data.FamilyException("Paste the invite message or type its code")
+    fun create(name: String) = act(t("Family created. Share the invite with the people who should join.")) { c.family.create(name) }
+    fun join(text: String) = act(t("Joined. Nothing of yours is shared until you choose an account below.")) {
+        val code = Invite.codeOf(text) ?: throw app.khutru.data.FamilyException(t("Paste the invite message or type its code"))
         c.family.join(code); c.settings.setPendingInvite(null)
     }
-    fun remove(f: Family, m: Member) = act(if (m.name == "You") "You left ${f.name}." else "${m.name} removed.") { c.family.removeMember(f.id, m.userId) }
-    fun newCode(f: Family) = act("New code made; the old one no longer works.") { c.family.newCode(f.id) }
+    fun remove(f: Family, m: Member) = act(if (m.userId == sync.value.userId) t("You left {0}.", f.name) else t("{0} removed.", m.name)) { c.family.removeMember(f.id, m.userId) }
+    fun newCode(f: Family) = act(t("New code made; the old one no longer works.")) { c.family.newCode(f.id) }
     fun rename(f: Family, name: String) = act { c.family.rename(f.id, name) }
-    fun setName(name: String) = act("Saved.") { c.family.setMyName(name) }
+    fun setName(name: String) = act(t("Saved.")) { c.family.setMyName(name) }
     fun share(accountId: String, userId: String, role: ShareRole?) = viewModelScope.launch { c.family.share(accountId, userId, role) }
     suspend fun invite(f: Family) = c.family.invite(f)
 
@@ -139,16 +140,16 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
     LaunchedEffect(sync.signedIn) { vm.refresh() }
 
     KPage(
-        title = "Family", onBack = onBack,
-        subtitle = "Joining shares nothing until you pick accounts",
-        actions = { if (sync.signedIn) IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, "Refresh") } },
-        bottomBar = { if (!sync.signedIn) KBottomAction(if (sync.configured) "Sign in" else "Set up sync step by step", onClick = onSync) },
+        title = t("Family"), onBack = onBack,
+        subtitle = t("Joining shares nothing until you pick accounts"),
+        actions = { if (sync.signedIn) IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, t("Refresh")) } },
+        bottomBar = { if (!sync.signedIn) KBottomAction(if (sync.configured) t("Sign in") else t("Set up sync step by step"), onClick = onSync) },
     ) {
         if (!sync.signedIn) {
             item(key = "signin") {
                 KCard {
-                    KCardTitle("Sign in first", "Family sharing works through sync")
-                    if (pending != null) Text("An invite is waiting: join right after signing in.", style = MaterialTheme.typography.bodyMedium)
+                    KCardTitle(t("Sign in first"), t("Family sharing works through sync"))
+                    if (pending != null) Text(t("An invite is waiting: join right after signing in."), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             return@KPage
@@ -157,7 +158,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
         msg?.let { m -> item(key = "msg") { KCard { Text(m, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) } } }
 
         item(key = "me") {
-            KCard { KNavRow("Your name in the family", ui.myName.ifBlank { "Not set: family members see your email" }) { editingName = true } }
+            KCard { KNavRow(t("Your name in the family"), ui.myName.ifBlank { t("Not set: family members see your email") }) { editingName = true } }
         }
 
         ui.families.forEach { f ->
@@ -168,30 +169,30 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
                     Text(f.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Invite code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(t("Invite code"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(f.inviteCode, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
                         }
                         Button(onClick = {
                             scope.launch {
                                 val text = vm.invite(f).message(f.name)
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Invite to ${f.name}"))
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), t("Invite to {0}", f.name)))
                             }
-                        }) { Text("Invite") }
+                        }) { Text(t("Invite")) }
                     }
                     members.forEach { m ->
                         KDivider()
                         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(m.name)
-                                Text(if (m.role == "owner") "Owner" else "Member", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (m.userId == sync.userId) t("You") else m.name)
+                                Text(if (m.role == "owner") t("Owner") else t("Member"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             when {
-                                m.userId == sync.userId && !isOwner -> TextButton(onClick = { confirm = f to m }) { Text("Leave") }
-                                isOwner && m.userId != sync.userId -> TextButton(onClick = { confirm = f to m }) { Text("Remove") }
+                                m.userId == sync.userId && !isOwner -> TextButton(onClick = { confirm = f to m }) { Text(t("Leave")) }
+                                isOwner && m.userId != sync.userId -> TextButton(onClick = { confirm = f to m }) { Text(t("Remove")) }
                             }
                         }
                     }
-                    if (isOwner) TextButton(onClick = { vm.newCode(f) }) { Text("Make a new code") }
+                    if (isOwner) TextButton(onClick = { vm.newCode(f) }) { Text(t("Make a new code")) }
                 }
             }
         }
@@ -200,20 +201,21 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
         if (ui.families.isEmpty()) item(key = "create") { CreateCard(vm::create) }
 
         if (ui.families.isNotEmpty()) {
-            item(key = "share-label") { KSectionLabel("Share your accounts") }
+            item(key = "share-label") { KSectionLabel(t("Share your accounts")) }
             item(key = "share") {
                 val names = ui.members.values.flatten().associate { it.userId to it.name }
                 KCard {
-                    Text("Private by default. View: sees its entries. Edit: can also add them.",
+                    Text(t("Private by default. View: sees its entries. Edit: can also add them."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     myAccounts.forEach { a ->
                         val with = shares[a.id].orEmpty().filter { !it.deleted }
                         KDivider()
-                        KNavRow(a.name, if (with.isEmpty()) "Private" else with.joinToString(", ") {
-                            (names[it.userId] ?: "Family member") + if (it.role == ShareRole.EDITOR) " (edit)" else " (view)"
+                        KNavRow(a.name, if (with.isEmpty()) t("Private") else with.joinToString(", ") {
+                            val who = names[it.userId] ?: t("Family member")
+                            if (it.role == ShareRole.EDITOR) t("{0} (edit)", who) else t("{0} (view)", who)
                         }) { sharing = a }
                     }
-                    Text("Changes reach the others at the next sync.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(t("Changes reach the others at the next sync."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -222,15 +224,15 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
     sharing?.let { a ->
         val people = ui.members.values.flatten().filter { it.userId != sync.userId }.distinctBy { it.userId }
         val current = shares[a.id].orEmpty().filter { !it.deleted }.associate { it.userId to it.role }
-        app.khutru.ui.components.KSheet("Share ${a.name}", onDismiss = { sharing = null }, primaryLabel = "Done", onPrimary = { sharing = null }) {
-            if (people.isEmpty()) Text("No one else is in your family yet. Send them the invite first.", Modifier.padding(start = 4.dp))
+        app.khutru.ui.components.KSheet(t("Share {0}", a.name), onDismiss = { sharing = null }, primaryLabel = t("Done"), onPrimary = { sharing = null }) {
+            if (people.isEmpty()) Text(t("No one else is in your family yet. Send them the invite first."), Modifier.padding(start = 4.dp))
             people.forEach { p ->
                 Column(Modifier.padding(start = 4.dp)) {
                     Text(p.name, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(current[p.userId] == null, { vm.share(a.id, p.userId, null) }, label = { Text("Private") })
-                        FilterChip(current[p.userId] == ShareRole.VIEWER, { vm.share(a.id, p.userId, ShareRole.VIEWER) }, label = { Text("View") })
-                        FilterChip(current[p.userId] == ShareRole.EDITOR, { vm.share(a.id, p.userId, ShareRole.EDITOR) }, label = { Text("Edit") })
+                        FilterChip(current[p.userId] == null, { vm.share(a.id, p.userId, null) }, label = { Text(t("Private")) })
+                        FilterChip(current[p.userId] == ShareRole.VIEWER, { vm.share(a.id, p.userId, ShareRole.VIEWER) }, label = { Text(t("View")) })
+                        FilterChip(current[p.userId] == ShareRole.EDITOR, { vm.share(a.id, p.userId, ShareRole.EDITOR) }, label = { Text(t("Edit")) })
                     }
                 }
             }
@@ -238,19 +240,19 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
     }
     if (editingName) {
         var name by remember { mutableStateOf(ui.myName) }
-        app.khutru.ui.components.KSheet("Your name in the family", onDismiss = { editingName = false }, primaryLabel = "Save",
+        app.khutru.ui.components.KSheet(t("Your name in the family"), onDismiss = { editingName = false }, primaryLabel = t("Save"),
             primaryEnabled = name.isNotBlank(), onPrimary = { vm.setName(name); editingName = false }) {
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("e.g. Aama, Ram") })
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(t("e.g. Aama, Ram")) })
         }
     }
     confirm?.let { (f, m) ->
         val leaving = m.userId == sync.userId
         app.khutru.ui.components.KConfirmSheet(
-            title = if (leaving) "Leave ${f.name}?" else "Remove ${m.name}?",
-            confirmLabel = if (leaving) "Leave" else "Remove",
+            title = if (leaving) t("Leave {0}?", f.name) else t("Remove {0}?", m.name),
+            confirmLabel = if (leaving) t("Leave") else t("Remove"),
             onConfirm = { vm.remove(f, m); confirm = null }, onDismiss = { confirm = null },
-            body = if (leaving) "You can join again with a new invite. Accounts you shared stay shared until you change them below."
-                else "${m.name} can no longer find this family. Unshare any accounts you shared with them under \"Share your accounts\".",
+            body = if (leaving) t("You can join again with a new invite. Accounts you shared stay shared until you change them below.")
+                else t("{0} can no longer find this family. Unshare any accounts you shared with them under \"Share your accounts\".", m.name),
         )
     }
 }
@@ -259,9 +261,9 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, vm: FamilyViewModel = v
 internal fun JoinCard(pending: String?, onJoin: (String) -> Unit) {
     var text by remember(pending) { mutableStateOf(pending.orEmpty()) }
     KCard {
-        KCardTitle("Join a family")
-        KField(text, { text = it }, "Invite code or the whole message", singleLine = false)
-        Button(enabled = Invite.codeOf(text) != null, onClick = { onJoin(text) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Join") }
+        KCardTitle(t("Join a family"))
+        KField(text, { text = it }, t("Invite code or the whole message"), singleLine = false)
+        Button(enabled = Invite.codeOf(text) != null, onClick = { onJoin(text) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("Join")) }
     }
 }
 
@@ -269,8 +271,8 @@ internal fun JoinCard(pending: String?, onJoin: (String) -> Unit) {
 internal fun CreateCard(onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     KCard {
-        KCardTitle("Or start a family")
-        KField(name, { name = it }, "Family name", placeholder = "Sharma family")
-        OutlinedButton(enabled = name.isNotBlank(), onClick = { onCreate(name) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Create") }
+        KCardTitle(t("Or start a family"))
+        KField(name, { name = it }, t("Family name"), placeholder = t("Sharma family"))
+        OutlinedButton(enabled = name.isNotBlank(), onClick = { onCreate(name) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("Create")) }
     }
 }

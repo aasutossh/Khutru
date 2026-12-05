@@ -52,6 +52,7 @@ import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.components.KPromptSheet
 import app.khutru.ui.container
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
@@ -71,19 +72,18 @@ class SyncViewModel(private val c: AppContainer) : ViewModel() {
         busy.value = false
     }
 
-    fun connect(url: String, key: String) = run { c.sync.connect(url, key); "Connected. Now sign in with your email." }
-    fun sendCode(email: String) = run { c.sync.sendCode(email); codeSent.value = true; "Code sent. Check your email." }
-    fun verify(code: String) = run { val r = c.sync.verifyCode(code); codeSent.value = false; "Signed in. Sent ${r.pushed}, received ${r.pulled}." }
-    fun syncNow() = run { val r = c.sync.syncNow(); "Sent ${r.pushed}, received ${r.pulled}." }
-    fun signOut() = run { c.sync.signOut(); "Signed out. Your data stays on this phone." }
-    fun disconnect() = run { c.sync.disconnect(); "Disconnected." }
+    fun connect(url: String, key: String) = run { c.sync.connect(url, key); t("Connected. Now sign in with your email.") }
+    fun sendCode(email: String) = run { c.sync.sendCode(email); codeSent.value = true; t("Code sent. Check your email.") }
+    fun verify(code: String) = run { val r = c.sync.verifyCode(code); codeSent.value = false; t("Signed in. Sent {0}, received {1}.", r.pushed, r.pulled) }
+    fun syncNow() = run { val r = c.sync.syncNow(); t("Sent {0}, received {1}.", r.pushed, r.pulled) }
+    fun signOut() = run { c.sync.signOut(); t("Signed out. Your data stays on this phone.") }
+    fun disconnect() = run { c.sync.disconnect(); t("Disconnected.") }
     /** Fills the project from a pasted family invite and remembers its code for after sign-in. */
     fun pasteInvite(text: String?, fill: (String, String) -> Unit) = run {
-        val inv = text?.let(app.khutru.data.Invite::parse) ?: return@run "No Khutru invite found. Copy the whole invite message first."
+        val inv = text?.let(app.khutru.data.Invite::parse) ?: return@run t("No Khutru invite found. Copy the whole invite message first.")
         fill(inv.url, inv.anonKey)
         c.settings.setPendingInvite(inv.code)
-        "This invite connects to ${inv.host}. Whoever runs that project can read everything you sync there, so only " +
-            "tap Connect if you trust them. Then sign in; you can join the family after that."
+        t("This invite connects to {0}. Whoever runs that project can read everything you sync there, so only tap Connect if you trust them. Then sign in; you can join the family after that.", inv.host)
     }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { SyncViewModel(container()) } } }
@@ -103,15 +103,15 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
     var code by remember { mutableStateOf("") }
 
     KPage(
-        title = "Sync", onBack = onBack,
-        subtitle = "Through your own free Supabase project",
+        title = t("Sync"), onBack = onBack,
+        subtitle = t("Through your own free Supabase project"),
         bottomBar = {
             when {
-                !s.configured -> KBottomAction("Connect", enabled = !busy && url.isNotBlank() && key.isNotBlank(), onClick = { vm.connect(url, key) })
-                !s.signedIn && !codeSent -> KBottomAction("Email me a code", enabled = !busy && email.contains('@'), onClick = { vm.sendCode(email) })
-                !s.signedIn -> KBottomAction("Sign in", enabled = !busy && code.length >= 6, onClick = { vm.verify(code) },
-                    secondary = "Send again" to { if (!busy && email.contains('@')) vm.sendCode(email) })
-                else -> KBottomAction("Sync now", enabled = !busy, onClick = vm::syncNow)
+                !s.configured -> KBottomAction(t("Connect"), enabled = !busy && url.isNotBlank() && key.isNotBlank(), onClick = { vm.connect(url, key) })
+                !s.signedIn && !codeSent -> KBottomAction(t("Email me a code"), enabled = !busy && email.contains('@'), onClick = { vm.sendCode(email) })
+                !s.signedIn -> KBottomAction(t("Sign in"), enabled = !busy && code.length >= 6, onClick = { vm.verify(code) },
+                    secondary = t("Send again") to { if (!busy && email.contains('@')) vm.sendCode(email) })
+                else -> KBottomAction(t("Sync now"), enabled = !busy, onClick = vm::syncNow)
             }
         },
     ) {
@@ -123,34 +123,34 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
         when {
             // Two fields and Connect, right on the page: no step-by-step sheet for something this short.
             !s.configured -> {
-                Text("Sync copies your entries to a free Supabase project, and whoever runs that project can read them.",
+                Text(t("Sync copies your entries to a free Supabase project, and whoever runs that project can read them."),
                     Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 KCard {
-                    KNavRow("Paste an invite", "Copy the whole message first") {
+                    KNavRow(t("Paste an invite"), t("Copy the whole message first")) {
                         vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
                     }
                 }
-                KSectionLabel("Or your own project")
+                KSectionLabel(t("Or your own project"))
                 KCard { ProjectFields(url, { url = it }, key, { key = it }) }
             }
             !s.signedIn -> {
                 KCard {
-                    KCardTitle("Sign in", s.url)
+                    KCardTitle(t("Sign in"), s.url)
                     SignInFields(email, { email = it }, codeSent, code, { code = it.filter(Char::isDigit).take(10) })
                 }
-                KCard { KNavRow("Use a different project", onClick = vm::disconnect) }
+                KCard { KNavRow(t("Use a different project"), onClick = vm::disconnect) }
             }
             else -> {
                 KCard {
-                    KCardTitle("Signed in as ${s.email}",
-                        if (s.lastSyncAt > 0) "Last sync " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt)) else "Not synced yet")
-                    s.lastError?.let { Text("Last error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    KCardTitle(t("Signed in as {0}", s.email),
+                        if (s.lastSyncAt > 0) t("Last sync {0}", DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt))) else t("Not synced yet"))
+                    s.lastError?.let { Text(t("Last error: {0}", it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
                 KCard {
-                    KNavRow("Family", onClick = onFamily)
+                    KNavRow(t("Family"), onClick = onFamily)
                     KDivider()
-                    KNavRow("Sign out", "Your data stays on this phone") { if (!busy) vm.signOut() }
+                    KNavRow(t("Sign out"), t("Your data stays on this phone")) { if (!busy) vm.signOut() }
                 }
             }
         }
@@ -162,22 +162,22 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
 /** The project's URL and anon key, with the warning never to use the service_role key. */
 @Composable
 private fun ProjectFields(url: String, onUrl: (String) -> Unit, key: String, onKey: (String) -> Unit) {
-    OutlinedTextField(url, onUrl, label = { Text("Project URL") }, placeholder = { Text("https://….supabase.co") },
+    OutlinedTextField(url, onUrl, label = { Text(t("Project URL")) }, placeholder = { Text("https://….supabase.co") },
         singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
     KField(key, onKey, "anon public key")
-    Text("Use the anon key only. Never paste the service_role key into an app.", style = MaterialTheme.typography.bodySmall,
+    Text(t("Use the anon key only. Never paste the service_role key into an app."), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error)
-    Text("Setup guide: see the source repository.", style = MaterialTheme.typography.bodySmall,
+    Text(t("Setup guide: see the source repository."), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Email, then (once sent) the code from the email. */
 @Composable
 private fun SignInFields(email: String, onEmail: (String) -> Unit, codeSent: Boolean, code: String, onCode: (String) -> Unit) {
-    OutlinedTextField(email, onEmail, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    OutlinedTextField(email, onEmail, label = { Text(t("Email")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.small, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-    if (codeSent) OutlinedTextField(code, onCode, label = { Text("Code from the email") },
+    if (codeSent) OutlinedTextField(code, onCode, label = { Text(t("Code from the email")) },
         singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
 }

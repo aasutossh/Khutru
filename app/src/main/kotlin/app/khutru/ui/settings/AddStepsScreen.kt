@@ -45,6 +45,7 @@ import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.components.KSheetOption
 import app.khutru.ui.components.KSheetOptions
+import app.khutru.ui.i18n.t
 import app.khutru.ui.txn.AddStep
 import app.khutru.ui.txn.AddSteps
 import kotlinx.coroutines.flow.map
@@ -77,17 +78,17 @@ fun AddStepsScreen(onBack: () -> Unit) {
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
     }
 
-    KPage(title = "Adding an entry", onBack = onBack, listState = listState) {
-        item(key = "mode-label") { KSectionLabel("When you tap +") }
+    KPage(title = t("Adding an entry"), onBack = onBack, listState = listState) {
+        item(key = "mode-label") { KSectionLabel(t("When you tap +")) }
         item(key = "mode") {
             KCard {
                 KSheetOptions {
-                    KSheetOption("One question at a time", cfg.enabled, { set(cfg.copy(enabled = true)) }, Icons.Filled.QuestionAnswer,
+                    KSheetOption(t("One question at a time"), cfg.enabled, { set(cfg.copy(enabled = true)) }, Icons.Filled.QuestionAnswer,
                         detail = null)
-                    KSheetOption("The full form", !cfg.enabled, { set(cfg.copy(enabled = false)) }, Icons.AutoMirrored.Filled.Article)
+                    KSheetOption(t("The full form"), !cfg.enabled, { set(cfg.copy(enabled = false)) }, Icons.AutoMirrored.Filled.Article)
                 }
-                Text(if (cfg.enabled) "It asks " + cfg.steps.joinToString(", then ") { it.title.lowercase() }.ifEmpty { "nothing yet: tick a question below" } + "."
-                    else "Everything on one page, to fill in and Save.",
+                Text(if (cfg.enabled) t("It asks {0}.", cfg.steps.joinToString(t(", then ")) { t(it.title).lowercase() }.ifEmpty { t("nothing yet: tick a question below") })
+                    else t("Everything on one page, to fill in and Save."),
                     Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -95,7 +96,7 @@ fun AddStepsScreen(onBack: () -> Unit) {
 
         // One list of every question: ticked ones on top in the order they are asked (drag ⠿ to change it), the rest
         // below to tick. "Spent by" is offered only while that feature is on.
-        item(key = "q-label") { KSectionLabel("Questions, in order") }
+        item(key = "q-label") { KSectionLabel(t("Questions, in order")) }
         items(cfg.steps, key = { "on-" + it.name }) { step ->
             ReorderableItem(reorder, key = "on-" + step.name) { dragging ->
                 val i = cfg.steps.indexOf(step)
@@ -107,15 +108,15 @@ fun AddStepsScreen(onBack: () -> Unit) {
                         .semantics {
                             // TalkBack cannot drag: offer the same moves as actions.
                             customActions = listOfNotNull(
-                                if (i > 0) CustomAccessibilityAction("Move up") { set(cfg.move(step, -1)); true } else null,
-                                if (i < cfg.steps.size - 1) CustomAccessibilityAction("Move down") { set(cfg.move(step, 1)); true } else null,
+                                if (i > 0) CustomAccessibilityAction(t("Move up")) { set(cfg.move(step, -1)); true } else null,
+                                if (i < cfg.steps.size - 1) CustomAccessibilityAction(t("Move down")) { set(cfg.move(step, 1)); true } else null,
                             )
                         },
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(true, { set(cfg.toggle(step)) })
-                        StepText("${i + 1}. ${step.title}", step.description, Modifier.weight(1f))
+                        StepText("${i + 1}. ${t(step.title)}", t(step.description), Modifier.weight(1f))
                         IconButton(onClick = {}, modifier = with(this@ReorderableItem) { Modifier.draggableHandle() }) {
-                            Icon(Icons.Filled.DragIndicator, "Drag to reorder ${step.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Filled.DragIndicator, t("Drag to reorder {0}", t(step.title)), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -128,23 +129,23 @@ fun AddStepsScreen(onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Checkbox) { set(cfg.toggle(step)) },
                     verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(false, { set(cfg.toggle(step)) })
-                    StepText(step.title, step.description, Modifier.weight(1f).padding(end = 16.dp))
+                    StepText(t(step.title), t(step.description), Modifier.weight(1f).padding(end = 16.dp))
                 }
             }
         }
 
-        item(key = "after-label") { KSectionLabel("After the last question") }
+        item(key = "after-label") { KSectionLabel(t("After the last question")) }
         item(key = "after") {
             KCard {
                 KSheetOptions {
-                    KSheetOption("Save it", cfg.addImmediately, { set(cfg.copy(addImmediately = true)) }, Icons.Filled.Save)
-                    KSheetOption("Show the form to check first", !cfg.addImmediately, { set(cfg.copy(addImmediately = false)) }, Icons.Filled.FactCheck)
+                    KSheetOption(t("Save it"), cfg.addImmediately, { set(cfg.copy(addImmediately = true)) }, Icons.Filled.Save)
+                    KSheetOption(t("Show the form to check first"), !cfg.addImmediately, { set(cfg.copy(addImmediately = false)) }, Icons.Filled.FactCheck)
                 }
             }
         }
         if (cfg != AddSteps.DEFAULT) item(key = "reset") {
             TextButton(onClick = { set(AddSteps.DEFAULT) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) {
-                Icon(Icons.Filled.EditNote, null); Text("  Back to title, category, amount")
+                Icon(Icons.Filled.EditNote, null); Text("  " + t("Back to title, category, amount"))
             }
         }
     }
