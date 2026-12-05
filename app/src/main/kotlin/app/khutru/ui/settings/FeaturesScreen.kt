@@ -11,6 +11,7 @@ import app.khutru.ui.components.KDivider
 import app.khutru.ui.components.KPage
 import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.components.KToggleRow
+import app.khutru.ui.i18n.t
 import kotlinx.coroutines.launch
 
 /** Features grouped by meaning for the Features screen and first-run setup; every [Feature] is in exactly one group. */
@@ -25,10 +26,10 @@ fun FeaturesScreen(onBack: () -> Unit) {
     val c = (LocalContext.current.applicationContext as KhutruApp).container
     val features = LocalFeatures.current
     val scope = rememberCoroutineScope()
-    KPage(title = "Features", onBack = onBack,
-        subtitle = "Switching off deletes nothing") {
+    KPage(title = t("Features"), onBack = onBack,
+        subtitle = t("Switching off deletes nothing")) {
         featureGroups.forEach { (label, list) ->
-            item(key = "label-$label") { KSectionLabel(label) }
+            item(key = "label-$label") { KSectionLabel(t(label)) }
             item(key = label) {
                 KCard {
                     list.forEachIndexed { i, f ->
