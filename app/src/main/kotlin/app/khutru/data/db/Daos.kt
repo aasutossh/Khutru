@@ -195,6 +195,21 @@ interface TxnDao {
     )
     fun observeRange(accountId: String?, from: Long, to: Long): Flow<List<TxnWithLines>>
 
+    /**
+     * Activity's filtered list, newest [limit] first: entries between [from] and [to] with a line in [cats] (unless
+     * [anyCat]), on or into an account in [accs] (unless [anyAcc]), of [type] (null = any).
+     */
+    @Transaction
+    @Query(
+        """SELECT * FROM txn t WHERE t.deleted = 0 AND t.status = 'POSTED' AND t.date BETWEEN :from AND :to
+           AND (:type IS NULL OR t.type = :type)
+           AND (:anyAcc OR t.accountId IN (:accs) OR t.toAccountId IN (:accs))
+           AND (:anyCat OR EXISTS (SELECT 1 FROM txn_line l WHERE l.txnId = t.id AND l.deleted = 0 AND l.categoryId IN (:cats)))
+           ORDER BY t.date DESC, t.createdAt DESC LIMIT :limit"""
+    )
+    fun observeFiltered(from: Long, to: Long, type: String?, anyAcc: Boolean, accs: List<String>, anyCat: Boolean, cats: List<String>,
+                        limit: Int): Flow<List<TxnWithLines>>
+
     @Transaction
     @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' ORDER BY date")
     fun observePosted(): Flow<List<TxnWithLines>>

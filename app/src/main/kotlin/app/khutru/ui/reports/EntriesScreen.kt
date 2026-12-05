@@ -12,6 +12,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -126,7 +134,13 @@ fun entriesRoute(title: String, range: DateRange, type: TxnType? = null, categor
 
 data class EntriesState(
     val ready: Boolean = false,
-    val days: List<Pair<LocalDate, List<CountedEntry>>> = emptyList(),
+    /** Day groups; one group with a null day when sorted by amount. */
+    val days: List<Pair<LocalDate?, List<CountedEntry>>> = emptyList(),
+    val query: String = "",
+    val filter: app.khutru.ui.txn.ActivityFilter = app.khutru.ui.txn.ActivityFilter(),
+    val personFilter: String? = null,
+    val sort: app.khutru.ui.txn.EntrySort = app.khutru.ui.txn.EntrySort.NEWEST,
+    val accounts: List<AccountEntity> = emptyList(),
     val count: Int = 0,
     val total: Long = 0,
     val categories: Map<String, CategoryEntity> = emptyMap(),
@@ -140,7 +154,7 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     val title: String = handle.get<String>("title") ?: "Entries"
     val from: Long = handle.get<String>("from")?.toLongOrNull() ?: 0L
     val to: Long = handle.get<String>("to")?.toLongOrNull() ?: Long.MAX_VALUE
-    private val query = EntriesQuery(
+    val query = EntriesQuery(
         type = handle.get<String>("type")?.let { runCatching { TxnType.valueOf(it) }.getOrNull() },
         category = handle.get<String>("cat"), exact = handle.get<String>("exact") == "1",
         person = handle.get<String>("person"), account = handle.get<String>("account"),
@@ -149,20 +163,52 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     val selected = MutableStateFlow<Set<String>>(emptySet())
     val bulkMessage = MutableStateFlow<String?>(null)
 
+    /** Search, sort and the extra filters picked on this list, on top of the report's [query]. */
+    private val search = MutableStateFlow("")
+    private val extra = MutableStateFlow(app.khutru.ui.txn.ActivityFilter())
+    private val person = MutableStateFlow<String?>(null)
+    private val sort = MutableStateFlow(app.khutru.ui.txn.EntrySort.NEWEST)
+    private val tools = combine(search, extra, person, sort) { q, f, p, o -> listOf(q, f, p, o) }
+
     // The database reads only the date range (and account); the rest is filtered here.
     val state: StateFlow<EntriesState> = combine(
-        c.txns.observeRange(query.account, from, to), c.categories.categories, c.accounts.accounts, c.settings.display, c.people.people,
-    ) { txns, cats, accs, disp, people ->
-        val rows = EntriesFilter.apply(txns, query, cats, accs, disp.homeCurrency)
+        combine(c.txns.observeRange(query.account, from, to), c.categories.categories, c.accounts.accounts) { t, cs, a -> Triple(t, cs, a) },
+        c.settings.display, c.people.people, tools,
+    ) { (txns, cats, accs), disp, people, tl ->
+        val q = (tl[0] as String).trim()
+        val f = tl[1] as app.khutru.ui.txn.ActivityFilter
+        val p = tl[2] as String?
+        val order = tl[3] as app.khutru.ui.txn.EntrySort
+        val catMap = cats.associateBy { it.id }
+        val names = accs.associate { it.id to it.name }
+        val personNames = people.associate { it.id to it.name }
+        val catSet = app.khutru.ui.txn.ActivityFilter.categorySet(f.category, cats)
+        val rows = EntriesFilter.apply(txns, query, cats, accs, disp.homeCurrency).mapNotNull { e ->
+            // An extra category (only offered when the report has none) decides what counts; otherwise the report's part.
+            val n = app.khutru.ui.txn.ActivityFilter.counted(e.t, f, catSet, catMap.keys) ?: return@mapNotNull null
+            if (f.category != null) e.copy(counted = n) else e
+        }.filter { e ->
+            val x = e.t.txn
+            when (p) { null -> true; NOT_SET -> x.type == TxnType.EXPENSE && x.spentBy == null; else -> x.spentBy == p }
+        }.filter { e ->
+            q.isEmpty() || (listOf(e.t.txn.title, e.t.txn.note ?: "", names[e.t.txn.accountId] ?: "", e.t.txn.spentBy?.let { personNames[it] } ?: "") +
+                e.t.lines.mapNotNull { l -> l.categoryId?.let { catMap[it]?.name } }).any { it.contains(q, ignoreCase = true) }
+        }
         EntriesState(
             ready = true,
-            days = rows.groupBy { java.time.Instant.ofEpochMilli(it.t.txn.date).atZone(zone).toLocalDate() }
-                .toSortedMap(compareByDescending { it }).map { it.key to it.value },
+            days = app.khutru.ui.txn.EntrySort.arrange(rows, order, zone, { it.t.txn.date }, { it.counted }),
+            query = tl[0] as String, filter = f, personFilter = p, sort = order, accounts = accs.filter { !it.archived },
             count = rows.size, total = rows.sumOf { it.counted },
-            categories = cats.associateBy { it.id }, accountNames = accs.associate { it.id to it.name },
+            categories = catMap, accountNames = names,
             accountCurrency = accs.associate { it.id to it.currency }, people = people,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EntriesState())
+
+    fun setSearch(q: String) { search.value = q }
+    fun setFilter(f: app.khutru.ui.txn.ActivityFilter) { extra.value = f }
+    fun setPerson(p: String?) { person.value = p }
+    fun setSort(o: app.khutru.ui.txn.EntrySort) { sort.value = o }
+    fun clearTools() { extra.value = app.khutru.ui.txn.ActivityFilter(); person.value = null; sort.value = app.khutru.ui.txn.EntrySort.NEWEST }
 
     fun toggleSelect(id: String) = selected.update { if (id in it) it - id else it + id }
     fun clearSelection() { selected.value = emptySet() }
@@ -185,8 +231,12 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
     val bulkMessage by vm.bulkMessage.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     var pickPerson by remember { mutableStateOf(false) }
+    var filtering by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { vm.clearSelection() }
+    androidx.activity.compose.BackHandler(enabled = !selecting && s.query.isNotBlank()) { vm.setSearch("") }
+    val sorted = s.sort != app.khutru.ui.txn.EntrySort.NEWEST
+    val toolCount = s.filter.count + (if (s.personFilter != null) 1 else 0) + (if (sorted) 1 else 0)
     val personNames = s.people.associate { it.id to it.name }
     val dates = if (vm.from > 0 && vm.to < Long.MAX_VALUE) d.date(vm.from) + " – " + d.date(vm.to) else "All dates"
     KPage(
@@ -198,10 +248,34 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                 Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 4.dp))
                 TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" Spent by") }
                 IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Cancel selection") }
+            } else IconButton(onClick = { filtering = true }) {
+                androidx.compose.material3.BadgedBox(badge = { if (toolCount > 0) androidx.compose.material3.Badge { Text("$toolCount") } }) {
+                    Icon(Icons.Filled.FilterList, if (toolCount > 0) "Sort and filter, $toolCount on" else "Sort and filter")
+                }
             }
         },
     ) {
         if (!s.ready) return@KPage
+        item(key = "search") {
+            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = "Search these entries", autoFocus = false,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        // What is on, each with ✕ to take it off; tapping one opens the sheet.
+        if (toolCount > 0) item(key = "tools") {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @Composable fun On(label: String, off: () -> Unit) = androidx.compose.material3.InputChip(selected = true, onClick = { filtering = true },
+                    label = { Text(label) }, trailingIcon = {
+                        Icon(Icons.Filled.Close, "Remove $label", Modifier.size(18.dp).clip(CircleShape).clickable(onClick = off))
+                    })
+                if (sorted) On(s.sort.label + " first") { vm.setSort(app.khutru.ui.txn.EntrySort.NEWEST) }
+                s.filter.type?.let { On(app.khutru.ui.txn.typeLabel(it)) { vm.setFilter(s.filter.copy(type = null)) } }
+                s.filter.category?.let { id -> On(if (id == NOT_SET) "No category" else s.categories[id]?.name ?: "Category") { vm.setFilter(s.filter.copy(category = null)) } }
+                s.filter.account?.let { id -> On(s.accountNames[id] ?: "Account") { vm.setFilter(s.filter.copy(account = null)) } }
+                s.personFilter?.let { p -> On(if (p == NOT_SET) "Spent by: not set" else personNames[p] ?: "Person") { vm.setPerson(null) } }
+                if (toolCount > 1) TextButton(onClick = vm::clearTools) { Text("Clear all") }
+            }
+        }
         bulkMessage?.let { msg ->
             item(key = "bulk") {
                 Text(msg, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
@@ -209,10 +283,14 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
             }
         }
         if (s.days.isEmpty()) item(key = "empty") {
-            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "No entries")
+            EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "No entries",
+                if (s.query.isNotBlank()) "No entry matches \"${s.query.trim()}\"." else if (toolCount > 0) "None match these filters." else null)
         }
         s.days.forEach { (day, list) ->
-            item(key = "h-$day") {
+            if (day == null) item(key = "h-sorted") {
+                Text("${s.sort.label} first", Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 6.dp),
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else item(key = "h-$day") {
                 val head = d.dayHeader(day)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.Bottom) {
@@ -236,7 +314,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                     .padding(top = if (i == 0) 4.dp else 0.dp, bottom = if (i == last) 4.dp else 0.dp)) {
                     if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
                     TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
-                        onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = false,
+                        onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = day == null,
                         personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected)
                     if (e.counted != t.txn.amount && (t.txn.type == TxnType.EXPENSE || t.txn.type == TxnType.INCOME)) Text("Counted here: " + d.money(e.counted),
                         Modifier.padding(start = 68.dp, end = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall,
@@ -245,6 +323,11 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
             }
         }
     }
+    // Only what the report has not already narrowed to (a category report offers no category, and so on).
+    if (filtering) app.khutru.ui.txn.EntryFilterSheet(s.filter, s.personFilter, s.sort, s.categories, s.accounts, s.people,
+        onDismiss = { filtering = false }, onFilter = vm::setFilter, onPerson = vm::setPerson, onSort = vm::setSort, onClear = vm::clearTools,
+        showType = vm.query.type == null, showCategory = vm.query.category == null, showAccount = vm.query.account == null,
+        showPerson = vm.query.person == null)
     if (pickPerson) app.khutru.ui.components.KSheet("Spent by", onDismiss = { pickPerson = false },
         secondaryLabel = "Nobody (clear)", onSecondary = { vm.assignSelected(null); pickPerson = false }) {
         Text("For the ${selected.size} selected entries (expenses only).", Modifier.padding(start = 4.dp),

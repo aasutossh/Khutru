@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -45,9 +44,10 @@ fun CalculatorPad(onKey: (String) -> Unit, onDone: () -> Unit, modifier: Modifie
     // Shorter keys on small phones, so the account and category stay in view above the pad.
     val small = LocalConfiguration.current.screenHeightDp < 720
     val keyHeight = if (small) 48.dp else 60.dp
-    Column(modifier.padding(horizontal = 16.dp, vertical = if (small) 6.dp else 10.dp),
+    // Full width of the screen, as in Cashew (a width cap left a gap on the right of wider phones).
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (small) 6.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (small) 10.dp else 15.dp)) {
-        Column(Modifier.widthIn(max = 400.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.secondaryContainer)) {
             rows.forEach { row ->
                 Row {
@@ -62,7 +62,7 @@ fun CalculatorPad(onKey: (String) -> Unit, onDone: () -> Unit, modifier: Modifie
             }
         }
         Button(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onDone() },
-            modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().height(if (small) 48.dp else 56.dp)) {
+            modifier = Modifier.fillMaxWidth().height(if (small) 48.dp else 56.dp)) {
             Text(doneLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
     }
