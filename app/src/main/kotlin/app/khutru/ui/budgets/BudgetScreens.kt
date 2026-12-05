@@ -84,6 +84,8 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 
 // ---------------- list ----------------
 
@@ -117,26 +119,27 @@ internal fun BudgetProgressBody(card: BudgetCard, showName: Boolean = true) {
     val d = LocalDisplay.current
     val p = card.progress
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(if (showName) card.budget.name else "Spent", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Text(d.money(p.spent) + " of " + d.money(p.amount, compact = true), style = MaterialTheme.typography.labelLarge,
+        Text(if (showName) card.budget.name else t("Spent"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Text(t("{0} of {1}", d.money(p.spent), d.money(p.amount, compact = true)), style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     LinearProgressIndicator(
         progress = { p.usedFraction.toFloat().coerceIn(0f, 1f) },
         color = statusColor(p.status), modifier = Modifier.fillMaxWidth().height(8.dp),
     )
-    val used = d.percent(p.usedFraction) + " used"
+    val used = t("{0} used", d.percent(p.usedFraction))
     val line = when (p.status) {
-        BudgetStatus.OVER -> "$used · over by " + d.money(-p.remaining)
-        BudgetStatus.NOT_STARTED -> "Starts " + d.shortDate(p.range.start)
-        BudgetStatus.ENDED -> "Ended · " + d.money(p.remaining) + " left unspent"
-        BudgetStatus.AT_RISK, BudgetStatus.ON_TRACK -> "$used · " + d.money(p.remaining) + " left"
+        BudgetStatus.OVER -> "$used · " + t("over by {0}", d.money(-p.remaining))
+        BudgetStatus.NOT_STARTED -> t("Starts {0}", d.shortDate(p.range.start))
+        BudgetStatus.ENDED -> t("Ended · {0} left unspent", d.money(p.remaining))
+        BudgetStatus.AT_RISK, BudgetStatus.ON_TRACK -> "$used · " + t("{0} left", d.money(p.remaining))
     }
     Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
         color = if (p.status == BudgetStatus.OVER) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
     val hint = when (p.status) {
-        BudgetStatus.AT_RISK -> "At this pace you'll spend " + d.money(Math.round(p.projected / 100.0) * 100, compact = true)
-        BudgetStatus.ON_TRACK -> "About " + d.money(p.dailyAllowance / 100 * 100) + " a day for ${p.daysLeft} days"
+        BudgetStatus.AT_RISK -> t("At this pace you'll spend {0}", d.money(Math.round(p.projected / 100.0) * 100, compact = true))
+        BudgetStatus.ON_TRACK -> t("About {0} a day", d.money(p.dailyAllowance / 100 * 100)) + " " +
+            tCount(p.daysLeft, "for {0} day", "for {0} days")
         else -> null
     }
     Text(listOfNotNull(hint, d.shortDate(p.range.start) + " – " + d.shortDate(p.range.endInclusive)).joinToString(" · "),
@@ -148,18 +151,18 @@ fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, onOpen: (String
                   vm: BudgetsViewModel = viewModel(factory = BudgetsViewModel.Factory)) {
     val cards by vm.cards.collectAsStateWithLifecycle()
     KPage(
-        title = "Budgets",
+        title = t("Budgets"),
         onBack = onBack,
         floatingActionButton = {
             if (cards.isNotEmpty()) ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text("New budget") })
+                text = { Text(t("New budget")) })
         },
     ) {
         if (cards.isEmpty()) item(key = "empty") {
             KCard {
-                EmptyState(Icons.Filled.Savings, "No budgets yet",
-                    "Set a spending limit for a month, a year or a festival like Dashain.") {
-                    Button(onClick = { onEdit(null) }) { Text("Create a budget") }
+                EmptyState(Icons.Filled.Savings, t("No budgets yet"),
+                    t("Set a spending limit for a month, a year or a festival like Dashain.")) {
+                    Button(onClick = { onEdit(null) }) { Text(t("Create a budget")) }
                 }
             }
         }
@@ -172,7 +175,7 @@ fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, onOpen: (String
 private fun DeleteMenu(label: String, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, t("More actions")) }
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem(text = { Text(label, color = MaterialTheme.colorScheme.error) }, onClick = { open = false; onDelete() })
         }
@@ -235,7 +238,7 @@ class EditBudgetViewModel(private val c: AppContainer, handle: SavedStateHandle)
             ?: return@launch _form.update { it.copy(error = "Enter the budget amount") }
         if (f.period == BudgetPeriod.EVENT && f.end.isBefore(f.start)) return@launch _form.update { it.copy(error = "End date is before the start") }
         val name = f.name.trim().ifEmpty {
-            when (f.period) { BudgetPeriod.MONTH -> "Monthly budget"; BudgetPeriod.FISCAL_YEAR -> "Yearly budget"; BudgetPeriod.EVENT -> "Event budget" }
+            when (f.period) { BudgetPeriod.MONTH -> t("Monthly budget"); BudgetPeriod.FISCAL_YEAR -> t("Yearly budget"); BudgetPeriod.EVENT -> t("Event budget") }
         }
         fun ms(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
         val base = original ?: BudgetEntity(id = f.id, ownerId = "", name = "", period = "", amount = 0, createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")
@@ -265,25 +268,25 @@ fun EditBudgetScreen(onDone: () -> Unit, vm: EditBudgetViewModel = viewModel(fac
     LaunchedEffect(f.saved) { if (f.saved) onDone() }
     if (!f.loaded) return
     val event = f.period == BudgetPeriod.EVENT
-    val periodName = when (f.period) { BudgetPeriod.MONTH -> "Every month"; BudgetPeriod.FISCAL_YEAR -> "Every year"; BudgetPeriod.EVENT -> "Festival / event" }
-    val calName = if (f.calendar == CalendarMode.BS) "Nepali (BS) months" else "English (AD) months"
+    val periodName = when (f.period) { BudgetPeriod.MONTH -> t("Every month"); BudgetPeriod.FISCAL_YEAR -> t("Every year"); BudgetPeriod.EVENT -> t("Festival / event") }
+    val calName = if (f.calendar == CalendarMode.BS) t("Nepali (BS) months") else t("English (AD) months")
     // Open the fold when this budget already uses something other than the defaults.
     val usesOptions = !f.isNew && (f.period != BudgetPeriod.MONTH || f.calendar != d.settings.calendar)
 
     KPage(
-        title = if (f.isNew) "New budget" else "Edit budget",
+        title = if (f.isNew) t("New budget") else t("Edit budget"),
         onBack = onDone,
-        actions = { if (!f.isNew) DeleteMenu("Delete budget", vm::delete) },
-        bottomBar = { KBottomAction("Save budget", vm::save) },
+        actions = { if (!f.isNew) DeleteMenu(t("Delete budget"), vm::delete) },
+        bottomBar = { KBottomAction(t("Save budget"), vm::save) },
     ) {
         item(key = "main") {
             KCard {
-                KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Name",
-                    placeholder = if (event) "e.g. Dashain 2082" else "e.g. Household")
+                KField(f.name, { v -> vm.update { it.copy(name = v) } }, t("Name"),
+                    placeholder = if (event) t("e.g. Dashain 2082") else t("e.g. Household"))
                 KField(f.amount, { v -> vm.update { it.copy(amount = v) } },
-                    when (f.period) { BudgetPeriod.MONTH -> "Limit per month"; BudgetPeriod.FISCAL_YEAR -> "Limit per year"; BudgetPeriod.EVENT -> "Total limit" },
+                    when (f.period) { BudgetPeriod.MONTH -> t("Limit per month"); BudgetPeriod.FISCAL_YEAR -> t("Limit per year"); BudgetPeriod.EVENT -> t("Total limit") },
                     number = true)
-                f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                f.error?.let { Text(t(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
         }
         item(key = "cats") {
@@ -291,8 +294,9 @@ fun EditBudgetScreen(onDone: () -> Unit, vm: EditBudgetViewModel = viewModel(fac
                 // Only the chosen categories are listed; the full list opens on request, so the form stays short.
                 var picking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
                 val all = categories.filter { it.type == CategoryType.EXPENSE && it.parentId == null && !it.archived }.sortedBy { it.sort }
-                KCardTitle("What it covers", if (f.categoryIds.isEmpty()) "All spending" else "${f.categoryIds.size} categories, with their subcategories",
-                    action = { androidx.compose.material3.TextButton(onClick = { picking = !picking }) { Text(if (picking) "Done" else "Choose") } })
+                KCardTitle(t("What it covers"), if (f.categoryIds.isEmpty()) t("All spending")
+                    else tCount(f.categoryIds.size, "{0} category, with its subcategories", "{0} categories, with their subcategories"),
+                    action = { androidx.compose.material3.TextButton(onClick = { picking = !picking }) { Text(if (picking) t("Done") else t("Choose")) } })
                 val shown = if (picking) all else all.filter { it.id in f.categoryIds }
                 if (shown.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     shown.forEach { cat ->
@@ -307,23 +311,23 @@ fun EditBudgetScreen(onDone: () -> Unit, vm: EditBudgetViewModel = viewModel(fac
                 summary = listOf(periodName, if (event) d.shortDate(f.start) + " – " + d.shortDate(f.end) else calName).joinToString(" · "),
                 initiallyOpen = usesOptions,
             ) {
-                Text("How often", style = MaterialTheme.typography.labelLarge)
-                KChoiceChips(listOf(BudgetPeriod.MONTH to "Every month", BudgetPeriod.FISCAL_YEAR to "Every year", BudgetPeriod.EVENT to "Festival / event"),
+                Text(t("How often"), style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(BudgetPeriod.MONTH to t("Every month"), BudgetPeriod.FISCAL_YEAR to t("Every year"), BudgetPeriod.EVENT to t("Festival / event")),
                     f.period, { p -> vm.update { it.copy(period = p) } })
                 if (event) {
-                    KNavRow("From", value = d.date(f.start)) { pickDate = "start" }
+                    KNavRow(t("From"), value = d.date(f.start)) { pickDate = "start" }
                     KDivider()
-                    KNavRow("To", value = d.date(f.end)) { pickDate = "end" }
+                    KNavRow(t("To"), value = d.date(f.end)) { pickDate = "end" }
                 } else {
-                    Text("Months follow", style = MaterialTheme.typography.labelLarge)
-                    KChoiceChips(listOf(CalendarMode.BS to "Nepali (BS)", CalendarMode.AD to "English (AD)"), f.calendar,
+                    Text(t("Months follow"), style = MaterialTheme.typography.labelLarge)
+                    KChoiceChips(listOf(CalendarMode.BS to t("Nepali (BS)"), CalendarMode.AD to t("English (AD)")), f.calendar,
                         { m -> vm.update { it.copy(calendar = m) } })
                     if (f.period == BudgetPeriod.FISCAL_YEAR) Text(
-                        if (f.calendar == CalendarMode.BS) "Nepal fiscal year: 1 Shrawan to end of Asar." else "Calendar year: January to December.",
+                        if (f.calendar == CalendarMode.BS) t("Nepal fiscal year: 1 Shrawan to end of Asar.") else t("Calendar year: January to December."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text("Counts posted expenses in your home currency (${d.settings.homeCurrency}).",
+                Text(t("Counts posted expenses in your home currency ({0}).", d.settings.homeCurrency),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

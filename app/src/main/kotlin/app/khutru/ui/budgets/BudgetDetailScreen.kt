@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.ZoneId
+import app.khutru.ui.i18n.t
 
 /** One top-level category's share of a budget. */
 data class BudgetSlice(val category: CategoryEntity?, val amount: Long)
@@ -137,13 +138,13 @@ fun BudgetDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onOpenTxn: 
     val card = s.card ?: return
     KPage(
         title = card.budget.name, onBack = onBack,
-        actions = { IconButton(onClick = { onEdit(card.budget.id) }) { Icon(Icons.Filled.Edit, "Edit budget") } },
+        actions = { IconButton(onClick = { onEdit(card.budget.id) }) { Icon(Icons.Filled.Edit, t("Edit budget")) } },
     ) {
         item(key = "progress") {
             KCard { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { BudgetProgressBody(card, showName = false) } }
         }
         if (s.slices.isNotEmpty()) {
-            item(key = "cats-h") { KSectionLabel("Where it went") }
+            item(key = "cats-h") { KSectionLabel(t("Where it went")) }
             item(key = "cats") {
                 KCard {
                     val total = s.slices.sumOf { it.amount }.coerceAtLeast(1)
@@ -155,7 +156,7 @@ fun BudgetDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onOpenTxn: 
                             IconBadge(KIcons.of(sl.category?.icon), tint)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row {
-                                    Text(sl.category?.name ?: "No category", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                    Text(sl.category?.name ?: t("No category"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                                     Text(d.money(sl.amount), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                                 }
                                 LinearProgressIndicator(progress = { sl.amount.toFloat() / total }, color = tint,
@@ -166,29 +167,31 @@ fun BudgetDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onOpenTxn: 
                 }
             }
         }
-        item(key = "entries-h") { KSectionLabel("Entries") }
-        if (s.days.isEmpty()) item(key = "empty") { EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, "Nothing spent yet", "Entries in this budget show here.") }
+        item(key = "entries-h") { KSectionLabel(t("Entries")) }
+        if (s.days.isEmpty()) item(key = "empty") { EmptyState(Icons.AutoMirrored.Filled.ReceiptLong, t("Nothing spent yet"), t("Entries in this budget show here.")) }
         s.days.forEach { (day, list) ->
             item(key = "h-$day") {
                 val head = d.dayHeader(day)
+                // Today and Yesterday also show the date; decided by the day, not by the words shown.
+                val recent = !day.isBefore(LocalDate.now().minusDays(1)) && !day.isAfter(LocalDate.now())
                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(if (head == "Today" || head == "Yesterday") "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
+                    Text(if (recent) "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(d.money(list.sumOf { it.second }, compact = true), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             val last = list.size - 1
-            itemsIndexed(list, key = { _, e -> e.first.txn.id }, contentType = { _, _ -> "row" }) { i, (t, part) ->
+            itemsIndexed(list, key = { _, e -> e.first.txn.id }, contentType = { _, _ -> "row" }) { i, (tx, part) ->
                 val big = 24.dp
                 val shape = RoundedCornerShape(topStart = if (i == 0) big else 0.dp, topEnd = if (i == 0) big else 0.dp,
                     bottomStart = if (i == last) big else 0.dp, bottomEnd = if (i == last) big else 0.dp)
                 Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest, shape)
                     .padding(top = if (i == 0) 4.dp else 0.dp, bottom = if (i == last) 4.dp else 0.dp)) {
                     if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
-                    TxnRow(t, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(t.txn.id) }, showDate = false,
+                    TxnRow(tx, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(tx.txn.id) }, showDate = false,
                         personNames = s.personNames)
-                    if (part != t.txn.amount) Text("Counted here: " + d.money(part), Modifier.padding(start = 68.dp, end = 16.dp, bottom = 8.dp),
+                    if (part != tx.txn.amount) Text(t("Counted here: {0}", d.money(part)), Modifier.padding(start = 68.dp, end = 16.dp, bottom = 8.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import app.khutru.ui.i18n.t
 
 /** Preset institutions; free text is also allowed. */
 val INSTITUTIONS = listOf(
@@ -149,48 +150,48 @@ fun EditAccountScreen(onDone: () -> Unit, vm: EditAccountViewModel = viewModel(f
         f.institution.takeIf { it.isNotBlank() && f.subtype != AccountSubtype.CASH },
         f.accountHint.takeIf { it.isNotBlank() && hasDigits }?.let { "SMS ••" + it.takeLast(4) },
         f.currency.takeIf { it != d.settings.homeCurrency },
-        f.creditLimit.takeIf { card && it.isNotBlank() }?.let { "Limit $it" },
-        f.dueDay.takeIf { card && it.isNotBlank() }?.let { "Due day $it" },
-        "Locked".takeIf { f.locked && f.kind == AccountKind.NORMAL },
-        "Someone else's money".takeIf { f.notMine },
-        "Archived".takeIf { f.archived },
+        f.creditLimit.takeIf { card && it.isNotBlank() }?.let { t("Limit {0}", it) },
+        f.dueDay.takeIf { card && it.isNotBlank() }?.let { t("Due day {0}", it) },
+        t("Locked").takeIf { f.locked && f.kind == AccountKind.NORMAL },
+        t("Someone else's money").takeIf { f.notMine },
+        t("Archived").takeIf { f.archived },
     )
 
     KPage(
-        title = if (f.isNew) "New account" else "Edit account",
+        title = if (f.isNew) t("New account") else t("Edit account"),
         onBack = onDone,
-        bottomBar = { KBottomAction(if (f.isNew) "Add account" else "Save account", vm::save) },
+        bottomBar = { KBottomAction(if (f.isNew) t("Add account") else t("Save account"), vm::save) },
     ) {
         item(key = "main") {
             KCard {
-                KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Name", placeholder = "e.g. Wallet cash, NIC Asia savings")
-                Text("Type", style = MaterialTheme.typography.labelLarge)
+                KField(f.name, { v -> vm.update { it.copy(name = v) } }, t("Name"), placeholder = t("e.g. Wallet cash, NIC Asia savings"))
+                Text(t("Type"), style = MaterialTheme.typography.labelLarge)
                 AccountTypeChips(f, vm)
                 KField(f.opening, { v -> vm.update { it.copy(opening = v) } },
-                    when { card -> "Amount currently owed"; f.isNew -> "Balance right now"; else -> "Opening balance" }, number = true,
-                    hint = when { card -> null; f.isNew -> "What it holds today; leave empty for 0"; else -> "The balance before your first entry" })
-                f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                    when { card -> t("Amount currently owed"); f.isNew -> t("Balance right now"); else -> t("Opening balance") }, number = true,
+                    hint = when { card -> null; f.isNew -> t("What it holds today; leave empty for 0"); else -> t("The balance before your first entry") })
+                f.error?.let { Text(t(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
         }
         item(key = "more") {
             KMoreOptions(summary = optionsSet.joinToString(" · "), initiallyOpen = !f.isNew && optionsSet.isNotEmpty()) {
                 if (f.subtype != AccountSubtype.CASH) InstitutionField(f.institution) { v -> vm.update { it.copy(institution = v) } }
-                if (hasDigits) KField(f.accountHint, { v -> vm.update { it.copy(accountHint = v) } }, "Last 4 digits of the account",
-                    hint = "Lets Khutru match bank SMS to this account", number = true)
+                if (hasDigits) KField(f.accountHint, { v -> vm.update { it.copy(accountHint = v) } }, t("Last 4 digits of the account"),
+                    hint = t("Lets Khutru match bank SMS to this account"), number = true)
                 CurrencyField(f.currency) { v -> vm.update { it.copy(currency = v) } }
                 if (card) {
-                    KField(f.creditLimit, { v -> vm.update { it.copy(creditLimit = v) } }, "Credit limit", number = true)
+                    KField(f.creditLimit, { v -> vm.update { it.copy(creditLimit = v) } }, t("Credit limit"), number = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        KField(f.statementDay, { v -> vm.update { it.copy(statementDay = v) } }, "Statement day", Modifier.weight(1f), number = true)
-                        KField(f.dueDay, { v -> vm.update { it.copy(dueDay = v) } }, "Due day", Modifier.weight(1f), number = true)
+                        KField(f.statementDay, { v -> vm.update { it.copy(statementDay = v) } }, t("Statement day"), Modifier.weight(1f), number = true)
+                        KField(f.dueDay, { v -> vm.update { it.copy(dueDay = v) } }, t("Due day"), Modifier.weight(1f), number = true)
                     }
                 }
-                if (f.kind == AccountKind.NORMAL) KToggleRow("Locked savings", f.locked, { v -> vm.update { it.copy(locked = v) } },
-                    subtitle = "Money you don't spend from: share capital, FD, SSF, CIT")
-                KToggleRow("Someone else's money", f.notMine, { v -> vm.update { it.copy(notMine = v) } },
-                    subtitle = "Kept for a family member: left out of your spending, Home and reports")
-                if (!f.isNew) KToggleRow("Archived", f.archived, { v -> vm.update { it.copy(archived = v) } },
-                    subtitle = "Hidden from lists; history stays in reports")
+                if (f.kind == AccountKind.NORMAL) KToggleRow(t("Locked savings"), f.locked, { v -> vm.update { it.copy(locked = v) } },
+                    subtitle = t("Money you don't spend from: share capital, FD, SSF, CIT"))
+                KToggleRow(t("Someone else's money"), f.notMine, { v -> vm.update { it.copy(notMine = v) } },
+                    subtitle = t("Kept for a family member: left out of your spending, Home and reports"))
+                if (!f.isNew) KToggleRow(t("Archived"), f.archived, { v -> vm.update { it.copy(archived = v) } },
+                    subtitle = t("Hidden from lists; history stays in reports"))
             }
         }
     }
@@ -215,7 +216,7 @@ private fun AccountTypeChips(f: AccountForm, vm: EditAccountViewModel) {
                 selected = f.kind == k && f.subtype == st,
                 onClick = { vm.update { it.copy(kind = k, subtype = st,
                     locked = st == AccountSubtype.RETIREMENT_FUND || st == AccountSubtype.FIXED_DEPOSIT || (it.locked && k == AccountKind.NORMAL)) } },
-                label = { Text(label) },
+                label = { Text(t(label)) },
                 leadingIcon = { Icon(KIcons.forAccount(k, st), null, Modifier.size(18.dp)) },
             )
         }
@@ -227,7 +228,7 @@ private fun AccountTypeChips(f: AccountForm, vm: EditAccountViewModel) {
 private fun InstitutionField(value: String, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
-        OutlinedTextField(value, { onChange(it); open = true }, label = { Text("Bank / wallet / institution") }, singleLine = true,
+        OutlinedTextField(value, { onChange(it); open = true }, label = { Text(t("Bank / wallet / institution")) }, singleLine = true,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable))
         val matches = INSTITUTIONS.filter { value.isBlank() || it.contains(value, ignoreCase = true) }
@@ -243,7 +244,7 @@ internal fun CurrencyField(value: String, label: String = "Currency", modifier: 
     var open by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = modifier) {
         val c = Currencies.find(value)
-        OutlinedTextField("${c?.code ?: value} — ${c?.name ?: ""}", {}, readOnly = true, label = { Text(label) },
+        OutlinedTextField("${c?.code ?: value} — ${c?.name ?: ""}", {}, readOnly = true, label = { Text(t(label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable))
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {

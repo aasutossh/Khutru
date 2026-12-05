@@ -60,6 +60,8 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 
 data class ReconcileState(
     val account: AccountEntity? = null,
@@ -133,84 +135,86 @@ fun ReconcileScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenInbox
     var allEntries by remember { mutableStateOf(false) }
 
     KPage(
-        title = "Check against bank",
-        subtitle = a.name + (a.reconciledAt?.let { " · last checked " + d.date(it) + " at " + d.money(a.reconciledBalance ?: 0, ccy) } ?: " · never checked"),
+        title = t("Check against bank"),
+        subtitle = a.name + " · " + (a.reconciledAt?.let { t("last checked {0} at {1}", d.date(it), d.money(a.reconciledBalance ?: 0, ccy)) } ?: t("never checked")),
         onBack = onBack,
         bottomBar = {
             when {
-                diff == null -> KBottomAction("Mark reconciled", {}, enabled = false)
-                diff == 0L -> KBottomAction("Mark reconciled", { vm.finish(adjust = false) })
-                else -> KBottomAction("Add ${d.money(-diff, ccy)} adjustment", { vm.finish(adjust = true) })
+                diff == null -> KBottomAction(t("Mark reconciled"), {}, enabled = false)
+                diff == 0L -> KBottomAction(t("Mark reconciled"), { vm.finish(adjust = false) })
+                else -> KBottomAction(t("Add {0} adjustment", d.money(-diff, ccy)), { vm.finish(adjust = true) })
             }
         },
     ) {
         item(key = "compare") {
             KCard {
-                KCardTitle("Balance on " + d.date(s.asOf), action = { TextButton(onClick = { pickDate = true }) { Text("Change day") } })
-                KField(text, { vm.bankText.value = it }, "What the bank shows", number = true)
-                Row { Text("Khutru shows", Modifier.weight(1f)); Text(d.money(s.appBalance, ccy), fontWeight = FontWeight.SemiBold) }
+                KCardTitle(t("Balance on {0}", d.date(s.asOf)), action = { TextButton(onClick = { pickDate = true }) { Text(t("Change day")) } })
+                KField(text, { vm.bankText.value = it }, t("What the bank shows"), number = true)
+                Row { Text(t("Khutru shows"), Modifier.weight(1f)); Text(d.money(s.appBalance, ccy), fontWeight = FontWeight.SemiBold) }
                 if (diff != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(if (diff == 0L) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline, null,
                         tint = if (diff == 0L) MoneyColors.income() else MaterialTheme.colorScheme.error)
                     Text(when {
-                        diff == 0L -> "Matches the bank"
-                        diff > 0 -> "Khutru shows ${d.money(diff, ccy)} more: an expense missing, or income added twice?"
-                        else -> "Khutru shows ${d.money(-diff, ccy)} less: income missing, or an expense added twice?"
+                        diff == 0L -> t("Matches the bank")
+                        diff > 0 -> t("Khutru shows {0} more: an expense missing, or income added twice?", d.money(diff, ccy))
+                        else -> t("Khutru shows {0} less: income missing, or an expense added twice?", d.money(-diff, ccy))
                     }, fontWeight = FontWeight.SemiBold, color = if (diff == 0L) MoneyColors.income() else MaterialTheme.colorScheme.error)
                 }
-                s.done?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
+                s.done?.let { Text(t(it), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
             }
         }
         if (s.waitingSms > 0) item(key = "sms-waiting") {
             KCard {
-                KNavRow("${s.waitingSms} SMS not added yet", subtitle = "Add them before checking", onClick = onOpenInbox)
+                KNavRow(t("{0} SMS not added yet", s.waitingSms), subtitle = t("Add them before checking"), onClick = onOpenInbox)
             }
         }
         item(key = "sms") {
             KCard {
                 if (s.checks.isEmpty()) {
-                    KCardTitle("Bank SMS", "No bank SMS with a balance for this account yet.")
+                    KCardTitle(t("Bank SMS"), t("No bank SMS with a balance for this account yet."))
                     return@KCard
                 }
                 val oldest = s.checks.last()
-                KCardTitle("Bank SMS vs Khutru")
+                KCardTitle(t("Bank SMS vs Khutru"))
                 drift?.let { dr ->
-                    Text(dr.lastMatch?.let { "Matched on ${d.date(it)}, then stopped matching." } ?: "Doesn't match since the first SMS.",
+                    Text(dr.lastMatch?.let { t("Matched on {0}, then stopped matching.", d.date(it)) } ?: t("Doesn't match since the first SMS."),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                     // A gap that is already there at the first SMS is the opening balance, not a missing entry.
                     if (!oldest.ok) {
-                        Text("On ${d.date(oldest.day)} (the first SMS) Khutru is already ${d.money(kotlin.math.abs(oldest.diff), ccy)} " +
-                            (if (oldest.diff < 0) "lower" else "higher") + ": usually the opening balance.", style = MaterialTheme.typography.bodyMedium)
+                        val gap = d.money(kotlin.math.abs(oldest.diff), ccy)
+                        Text(if (oldest.diff < 0) t("On {0} (the first SMS) Khutru is already {1} lower: usually the opening balance.", d.date(oldest.day), gap)
+                            else t("On {0} (the first SMS) Khutru is already {1} higher: usually the opening balance.", d.date(oldest.day), gap),
+                            style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(onClick = { vm.fixOpening(-oldest.diff) }) {
-                            Text("Set opening balance " + (if (-oldest.diff > 0) "+" else "−") + d.money(kotlin.math.abs(oldest.diff), ccy))
+                            Text(t("Set opening balance {0}", (if (-oldest.diff > 0) "+" else "−") + gap))
                         }
                     }
                     ReconcileRepository.jumps(s.checks).takeLast(5).forEach { j ->
-                        Text("• Between ${d.shortDate(j.from)} and ${d.shortDate(j.to)} Khutru went ${d.money(kotlin.math.abs(j.change), ccy)} " +
-                            (if (j.change < 0) "lower than the bank: an income/credit of that size missing, or an expense added twice."
-                            else "higher than the bank: an expense/debit of that size missing, or an income added twice."),
+                        val from = d.shortDate(j.from); val to = d.shortDate(j.to); val amt = d.money(kotlin.math.abs(j.change), ccy)
+                        Text("• " + (if (j.change < 0) t("Between {0} and {1} Khutru went {2} lower than the bank: an income/credit of that size missing, or an expense added twice.", from, to, amt)
+                            else t("Between {0} and {1} Khutru went {2} higher than the bank: an expense/debit of that size missing, or an income added twice.", from, to, amt)),
                             style = MaterialTheme.typography.bodyMedium)
                     }
-                } ?: Text("Latest SMS balance matches.", style = MaterialTheme.typography.bodyMedium, color = MoneyColors.income())
+                } ?: Text(t("Latest SMS balance matches."), style = MaterialTheme.typography.bodyMedium, color = MoneyColors.income())
                 val checks = s.checks.take(30)
                 checks.take(if (allChecks) checks.size else 6).forEach { ch ->
                     KDivider()
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(d.date(ch.day), style = MaterialTheme.typography.bodyLarge)
-                            Text("Bank ${d.money(ch.bank, ccy)} · Khutru ${d.money(ch.app, ccy)}", style = MaterialTheme.typography.bodySmall,
+                            Text(t("Bank {0} · Khutru {1}", d.money(ch.bank, ccy), d.money(ch.app, ccy)), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (ch.ok) Icon(Icons.Filled.CheckCircle, "Matches", tint = MoneyColors.income())
+                        if (ch.ok) Icon(Icons.Filled.CheckCircle, t("Matches"), tint = MoneyColors.income())
                         else Text((if (ch.diff > 0) "+" else "−") + d.money(kotlin.math.abs(ch.diff), ccy, compact = true), color = MaterialTheme.colorScheme.error)
                     }
                 }
-                if (checks.size > 6) TextButton(onClick = { allChecks = !allChecks }) { Text(if (allChecks) "Show fewer" else "Show all ${checks.size} days") }
+                if (checks.size > 6) TextButton(onClick = { allChecks = !allChecks }) { Text(if (allChecks) t("Show fewer") else t("Show all {0} days", checks.size)) }
             }
         }
         if (s.toReview.isNotEmpty()) item(key = "review") {
             KCard {
-                KCardTitle("Entries since the last check", "${s.toReview.size} entries")
+                KCardTitle(t("Entries since the last check"), tCount(s.toReview.size, "{0} entry", "{0} entries"))
                 s.toReview.take(if (allEntries) s.toReview.size else 6).forEach { t ->
                     val out = t.accountId == a.id && t.type != app.khutru.data.db.TxnType.INCOME && !(t.type == app.khutru.data.db.TxnType.ADJUSTMENT && t.amount > 0)
                     val amt = if (t.toAccountId == a.id) (t.toAmount ?: t.amount) else kotlin.math.abs(t.amount)
@@ -218,8 +222,8 @@ fun ReconcileScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenInbox
                     Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 52.dp).clickable { onOpenTxn(t.id) }.padding(horizontal = 16.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(t.title.ifBlank { t.type.name.lowercase().replaceFirstChar { it.uppercase() } }, style = MaterialTheme.typography.bodyLarge)
-                            Text(d.shortDate(Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate()) + if (t.cleared) " · cleared" else "",
+                            Text(t.title.ifBlank { typeLabel(t.type) }, style = MaterialTheme.typography.bodyLarge)
+                            Text(d.shortDate(Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate()) + if (t.cleared) clearedSuffix() else "",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text((if (out) "−" else "+") + d.money(amt, ccy), color = if (out) MoneyColors.expense() else MoneyColors.income(),
@@ -227,10 +231,19 @@ fun ReconcileScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, onOpenInbox
                     }
                 }
                 if (s.toReview.size > 6) TextButton(onClick = { allEntries = !allEntries }) {
-                    Text(if (allEntries) "Show fewer" else "Show all ${s.toReview.size}")
+                    Text(if (allEntries) t("Show fewer") else t("Show all {0}", s.toReview.size))
                 }
             }
         }
     }
     if (pickDate) KDatePickerDialog(s.asOf, onDismiss = { pickDate = false }) { day -> pickDate = false; vm.bankText.value = ""; vm.refresh(day) }
 }
+
+private fun typeLabel(type: app.khutru.data.db.TxnType): String = when (type) {
+    app.khutru.data.db.TxnType.INCOME -> t("Income")
+    app.khutru.data.db.TxnType.EXPENSE -> t("Expense")
+    app.khutru.data.db.TxnType.TRANSFER -> t("Transfer")
+    app.khutru.data.db.TxnType.ADJUSTMENT -> t("Adjustment")
+}
+
+private fun clearedSuffix(): String = " · " + t("cleared")

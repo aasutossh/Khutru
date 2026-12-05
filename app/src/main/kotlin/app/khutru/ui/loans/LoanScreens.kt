@@ -83,6 +83,7 @@ import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
+import app.khutru.ui.i18n.t
 
 private fun parseMinor(expr: String, code: String): Long? {
     val ccy = Currencies.find(code) ?: Currencies.NPR
@@ -103,28 +104,28 @@ fun LoansScreen(onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit,
     val borrowed = loans.filter { !it.loan.closed && it.direction == LoanDirection.BORROWED }.sumOf { it.outstanding }
     val lent = loans.filter { !it.loan.closed && it.direction == LoanDirection.LENT }.sumOf { it.outstanding }
     KPage(
-        title = "Loans",
+        title = t("Loans"),
         onBack = onBack,
         floatingActionButton = {
-            if (loans.isNotEmpty()) ExtendedFloatingActionButton(onClick = onNew, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New loan") })
+            if (loans.isNotEmpty()) ExtendedFloatingActionButton(onClick = onNew, icon = { Icon(Icons.Filled.Add, null) }, text = { Text(t("New loan")) })
         },
     ) {
         if (loans.isEmpty()) item(key = "empty") {
             KCard {
-                EmptyState(Icons.Filled.Handshake, "No loans yet",
-                    "Bank loans with EMIs, or money borrowed from or lent to friends.") {
-                    Button(onClick = onNew) { Text("Add a loan") }
+                EmptyState(Icons.Filled.Handshake, t("No loans yet"),
+                    t("Bank loans with EMIs, or money borrowed from or lent to friends.")) {
+                    Button(onClick = onNew) { Text(t("Add a loan")) }
                 }
             }
         } else item(key = "totals") {
             KCard {
                 Row {
                     Column(Modifier.weight(1f)) {
-                        Text("You owe", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(t("You owe"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(d.money(borrowed, compact = true), style = MaterialTheme.typography.titleLarge, color = MoneyColors.expense(), fontWeight = FontWeight.Bold)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Owed to you", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(t("Owed to you"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(d.money(lent, compact = true), style = MaterialTheme.typography.titleLarge, color = MoneyColors.income(), fontWeight = FontWeight.Bold)
                     }
                 }
@@ -143,20 +144,20 @@ private fun LoanCardBody(v: LoanView) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(v.loan.counterparty, style = MaterialTheme.typography.titleMedium)
-            Text((if (v.direction == LoanDirection.LENT) "You lent" else "You borrowed") + (if (v.loan.closed) " · closed" else ""),
+            Text((if (v.direction == LoanDirection.LENT) t("You lent") else t("You borrowed")) + (if (v.loan.closed) " · " + t("closed") else ""),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(d.money(v.outstanding, ccy), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
             color = if (v.direction == LoanDirection.LENT) MoneyColors.income() else MoneyColors.expense())
     }
     LinearProgressIndicator(progress = { share.toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp))
-    Text(d.percent(share) + " repaid · " + d.money(v.outstanding, ccy) + " left of " + d.money(v.loan.principal, ccy, compact = true),
+    Text(t("{0} repaid · {1} left of {2}", d.percent(share), d.money(v.outstanding, ccy), d.money(v.loan.principal, ccy, compact = true)),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     v.state?.let { s ->
         val next = s.nextDue
-        if (s.arrears > 0) Text("Overdue: " + d.money(s.arrears, ccy), color = MoneyColors.expense(), style = MaterialTheme.typography.bodyMedium,
+        if (s.arrears > 0) Text(t("Overdue: {0}", d.money(s.arrears, ccy)), color = MoneyColors.expense(), style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold)
-        else if (next != null && !v.loan.closed) Text("Next ${d.money(s.nextDueAmount, ccy)} on ${d.date(next.dueDate)}", style = MaterialTheme.typography.bodyMedium)
+        else if (next != null && !v.loan.closed) Text(t("Next {0} on {1}", d.money(s.nextDueAmount, ccy), d.date(next.dueDate)), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -278,73 +279,73 @@ fun EditLoanScreen(onDone: () -> Unit, vm: EditLoanViewModel = viewModel(factory
     val lent = f.direction == LoanDirection.LENT
     val linked = accounts.firstOrNull { it.id == f.linkedAccountId }
     val optionsSet = listOfNotNull(
-        ("Started " + d.shortDate(f.start)).takeIf { f.start != LocalDate.now() },
+        t("Started {0}", d.shortDate(f.start)).takeIf { f.start != LocalDate.now() },
         when (f.interest) {
             InterestType.NONE -> null
-            InterestType.REDUCING -> (f.rate.ifBlank { "?" }) + "% reducing"
-            InterestType.FLAT -> (f.rate.ifBlank { "?" }) + "% flat"
+            InterestType.REDUCING -> t("{0}% reducing", f.rate.ifBlank { "?" })
+            InterestType.FLAT -> t("{0}% flat", f.rate.ifBlank { "?" })
         },
-        when (f.planBy) { "TENURE" -> f.tenure.takeIf { it.isNotBlank() }?.let { "EMI over $it months" }; "EMI" -> "Fixed EMI"; else -> null },
+        when (f.planBy) { "TENURE" -> f.tenure.takeIf { it.isNotBlank() }?.let { t("EMI over {0} months", it) }; "EMI" -> t("Fixed EMI"); else -> null },
         linked?.name,
     )
 
     // A new loan asks one question at a time in front of this page, filling it in as it goes.
     var prompt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (f.isNew) 0 else null) }
     KPage(
-        title = if (f.isNew) "New loan" else "Edit loan",
+        title = if (f.isNew) t("New loan") else t("Edit loan"),
         onBack = onDone,
-        bottomBar = { KBottomAction("Save loan", vm::save) },
+        bottomBar = { KBottomAction(t("Save loan"), vm::save) },
     ) {
         // One list item: the prompt's answers change this form while it is behind the sheet, and an M3 Surface in a lazy
         // item that changes while deactivated crashed Compose ("visitAncestors called on an unattached node").
         item(key = "form") { Column {
             KCard {
-                if (f.isNew) KChoiceChips(listOf(LoanDirection.BORROWED to "I borrowed", LoanDirection.LENT to "I lent"), f.direction,
+                if (f.isNew) KChoiceChips(listOf(LoanDirection.BORROWED to t("I borrowed"), LoanDirection.LENT to t("I lent")), f.direction,
                     { dir -> vm.update { it.copy(direction = dir) } })
-                else Text(if (lent) "You lent" else "You borrowed", style = MaterialTheme.typography.labelLarge)
-                KField(f.counterparty, { v -> vm.update { it.copy(counterparty = v) } }, if (lent) "Lent to" else "Borrowed from",
-                    placeholder = if (lent) "Person's name" else "Bank, cooperative or person")
-                if (f.isNew) KField(f.principal, { v -> vm.update { it.copy(principal = v) } }, "Amount (${f.currency})", number = true)
+                else Text(if (lent) t("You lent") else t("You borrowed"), style = MaterialTheme.typography.labelLarge)
+                KField(f.counterparty, { v -> vm.update { it.copy(counterparty = v) } }, if (lent) t("Lent to") else t("Borrowed from"),
+                    placeholder = if (lent) t("Person's name") else t("Bank, cooperative or person"))
+                if (f.isNew) KField(f.principal, { v -> vm.update { it.copy(principal = v) } }, t("Amount ({0})", f.currency), number = true)
                 else Column {
-                    Text("Amount", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(t("Amount"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("${f.currency} ${f.principal}", style = MaterialTheme.typography.titleMedium)
-                    Text("Can't be changed after the loan is saved", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(t("Can't be changed after the loan is saved"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                f.error?.let { Text(t(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
             KMoreOptions(
-                title = "Interest, EMI and account",
+                title = t("Interest, EMI and account"),
                 summary = optionsSet.joinToString(" · "),
                 initiallyOpen = !f.isNew && (f.interest != InterestType.NONE || f.planBy != "NONE" || f.linkedAccountId != null),
             ) {
-                KNavRow("Started on", value = d.date(f.start)) { pick = "start" }
+                KNavRow(t("Started on"), value = d.date(f.start)) { pick = "start" }
                 KDivider()
-                Text("Interest", style = MaterialTheme.typography.labelLarge)
-                KChoiceChips(listOf(InterestType.NONE to "No interest", InterestType.REDUCING to "Reducing balance", InterestType.FLAT to "Flat"),
-                    f.interest, { t -> vm.update { it.copy(interest = t) } })
-                if (f.interest != InterestType.NONE) KField(f.rate, { v -> vm.update { it.copy(rate = v) } }, "Yearly rate %", number = true,
-                    hint = if (f.interest == InterestType.REDUCING) "Bank loans: interest on the balance still owed" else "Interest on the full amount for the whole term")
+                Text(t("Interest"), style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(InterestType.NONE to t("No interest"), InterestType.REDUCING to t("Reducing balance"), InterestType.FLAT to t("Flat")),
+                    f.interest, { ty -> vm.update { it.copy(interest = ty) } })
+                if (f.interest != InterestType.NONE) KField(f.rate, { v -> vm.update { it.copy(rate = v) } }, t("Yearly rate %"), number = true,
+                    hint = if (f.interest == InterestType.REDUCING) t("Bank loans: interest on the balance still owed") else t("Interest on the full amount for the whole term"))
                 KDivider()
-                Text("Repayment", style = MaterialTheme.typography.labelLarge)
-                KChoiceChips(listOf("NONE" to "Whenever", "TENURE" to "EMI by months", "EMI" to "Fixed EMI amount"), f.planBy,
+                Text(t("Repayment"), style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf("NONE" to t("Whenever"), "TENURE" to t("EMI by months"), "EMI" to t("Fixed EMI amount")), f.planBy,
                     { k -> vm.update { it.copy(planBy = k) } })
                 when (f.planBy) {
                     "TENURE" -> {
-                        KField(f.tenure, { v -> vm.update { it.copy(tenure = v.filter(Char::isDigit).take(4)) } }, "Number of months", number = true)
-                        vm.previewEmi()?.let { Text("EMI: " + d.money(it, d.currency(f.currency)), style = MaterialTheme.typography.titleMedium) }
+                        KField(f.tenure, { v -> vm.update { it.copy(tenure = v.filter(Char::isDigit).take(4)) } }, t("Number of months"), number = true)
+                        vm.previewEmi()?.let { Text(t("EMI: {0}", d.money(it, d.currency(f.currency))), style = MaterialTheme.typography.titleMedium) }
                     }
-                    "EMI" -> KField(f.emi, { v -> vm.update { it.copy(emi = v) } }, "EMI per month", number = true)
-                    else -> Text("Repayments whenever they happen",
+                    "EMI" -> KField(f.emi, { v -> vm.update { it.copy(emi = v) } }, t("EMI per month"), number = true)
+                    else -> Text(t("Repayments whenever they happen"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (f.planBy != "NONE") KNavRow("First EMI on", value = d.date(f.firstDue)) { pick = "due" }
+                if (f.planBy != "NONE") KNavRow(t("First EMI on"), value = d.date(f.firstDue)) { pick = "due" }
                 KDivider()
-                Text(if (lent) "Paid from account" else "Received into / EMIs paid from", style = MaterialTheme.typography.labelLarge)
+                Text(if (lent) t("Paid from account") else t("Received into / EMIs paid from"), style = MaterialTheme.typography.labelLarge)
                 AccountChips(accounts.filter { it.currency == f.currency }, f.linkedAccountId) { id -> vm.update { it.copy(linkedAccountId = id) } }
                 if (f.isNew && f.linkedAccountId != null) KToggleRow(
-                    if (lent) "Record the money going out now" else "Record the money coming in now",
+                    if (lent) t("Record the money going out now") else t("Record the money coming in now"),
                     f.recordDisbursement, { v -> vm.update { it.copy(recordDisbursement = v) } },
-                    subtitle = "Turn off if the account balance already includes it",
+                    subtitle = t("Turn off if the account balance already includes it"),
                 )
             }
         } }
@@ -376,7 +377,7 @@ private fun NewLoanPrompt(f: LoanForm, step: Int, accounts: List<AccountEntity>,
     val principal = parseMinor(f.principal, f.currency)?.takeIf { it > 0 }
     val rateOk = f.interest == InterestType.NONE || f.rate.toBigDecimalOrNull()?.let { it > BigDecimal.ZERO } == true
     // Each question is also the label of the button that leads to it.
-    val questions = listOf("Who is it with?", "Enter amount", "Set repayment", "Set dates", "Check and save")
+    val questions = listOf(t("Who is it with?"), t("Enter amount"), t("Set repayment"), t("Set dates"), t("Check and save"))
     val last = step == questions.lastIndex
     val ok = when (step) {
         0 -> f.counterparty.isNotBlank()
@@ -390,7 +391,7 @@ private fun NewLoanPrompt(f: LoanForm, step: Int, accounts: List<AccountEntity>,
     }
     app.khutru.ui.components.KPromptSheet(
         question = questions[step],
-        primaryLabel = if (last) "Save loan" else questions[step + 1],
+        primaryLabel = if (last) t("Save loan") else questions[step + 1],
         onPrimary = { if (last) onSave() else onStep(step + 1) },
         onDismiss = { onStep(null) },
         primaryEnabled = ok,
@@ -402,30 +403,30 @@ private fun NewLoanPrompt(f: LoanForm, step: Int, accounts: List<AccountEntity>,
     ) {
         when (step) {
             0 -> {
-                KChoiceChips(listOf(LoanDirection.BORROWED to "I borrowed", LoanDirection.LENT to "I lent"), f.direction,
+                KChoiceChips(listOf(LoanDirection.BORROWED to t("I borrowed"), LoanDirection.LENT to t("I lent")), f.direction,
                     { dir -> vm.update { it.copy(direction = dir) } })
-                KField(f.counterparty, { v -> vm.update { it.copy(counterparty = v) } }, if (lent) "Lent to" else "Borrowed from",
-                    placeholder = if (lent) "Person's name" else "Bank, cooperative or person")
+                KField(f.counterparty, { v -> vm.update { it.copy(counterparty = v) } }, if (lent) t("Lent to") else t("Borrowed from"),
+                    placeholder = if (lent) t("Person's name") else t("Bank, cooperative or person"))
             }
             1 -> {
-                KField(f.principal, { v -> vm.update { it.copy(principal = v) } }, "Amount (${f.currency})", number = true)
-                Text(if (lent) "Paid from account" else "Received into / EMIs paid from", style = MaterialTheme.typography.labelLarge)
+                KField(f.principal, { v -> vm.update { it.copy(principal = v) } }, t("Amount ({0})", f.currency), number = true)
+                Text(if (lent) t("Paid from account") else t("Received into / EMIs paid from"), style = MaterialTheme.typography.labelLarge)
                 val usable = accounts.filter { it.currency == f.currency }
                 if (usable.isNotEmpty()) AccountChips(usable, f.linkedAccountId) { id ->
                     vm.update { it.copy(linkedAccountId = if (it.linkedAccountId == id) null else id) }
-                } else Text("No account yet: you can link one later.", style = MaterialTheme.typography.bodySmall,
+                } else Text(t("No account yet: you can link one later."), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (f.linkedAccountId != null) KToggleRow(
-                    if (lent) "Record the money going out now" else "Record the money coming in now",
+                    if (lent) t("Record the money going out now") else t("Record the money coming in now"),
                     f.recordDisbursement, { v -> vm.update { it.copy(recordDisbursement = v) } },
-                    subtitle = "Turn off if the account balance already includes it",
+                    subtitle = t("Turn off if the account balance already includes it"),
                 )
             }
             2 -> {
-                KChoiceChips(listOf("NONE" to "Whenever", "TENURE" to "EMI by months", "EMI" to "Fixed EMI amount"), f.planBy, { k ->
+                KChoiceChips(listOf("NONE" to t("Whenever"), "TENURE" to t("EMI by months"), "EMI" to t("Fixed EMI amount")), f.planBy, { k ->
                     vm.update { if (k == "NONE") it.copy(planBy = k, interest = InterestType.NONE, rate = "") else it.copy(planBy = k) }
                 })
-                if (f.planBy == "NONE") Text("Repayments whenever they happen",
+                if (f.planBy == "NONE") Text(t("Repayments whenever they happen"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else {
                     KField(f.rate, { v ->
@@ -436,37 +437,38 @@ private fun NewLoanPrompt(f: LoanForm, step: Int, accounts: List<AccountEntity>,
                                 else -> it.interest
                             })
                         }
-                    }, "Yearly interest % (blank = none)", number = true)
+                    }, t("Yearly interest % (blank = none)"), number = true)
                     if (f.interest != InterestType.NONE) KChoiceChips(
-                        listOf(InterestType.REDUCING to "Reducing balance", InterestType.FLAT to "Flat"), f.interest,
-                        { t -> vm.update { it.copy(interest = t) } })
+                        listOf(InterestType.REDUCING to t("Reducing balance"), InterestType.FLAT to t("Flat")), f.interest,
+                        { ty -> vm.update { it.copy(interest = ty) } })
                     if (f.planBy == "TENURE") {
-                        KField(f.tenure, { v -> vm.update { it.copy(tenure = v.filter(Char::isDigit).take(4)) } }, "Number of months", number = true)
-                        vm.previewEmi()?.let { Text("EMI: " + d.money(it, ccy), style = MaterialTheme.typography.titleMedium) }
-                    } else KField(f.emi, { v -> vm.update { it.copy(emi = v) } }, "EMI per month", number = true)
+                        KField(f.tenure, { v -> vm.update { it.copy(tenure = v.filter(Char::isDigit).take(4)) } }, t("Number of months"), number = true)
+                        vm.previewEmi()?.let { Text(t("EMI: {0}", d.money(it, ccy)), style = MaterialTheme.typography.titleMedium) }
+                    } else KField(f.emi, { v -> vm.update { it.copy(emi = v) } }, t("EMI per month"), number = true)
                 }
             }
             3 -> {
-                KNavRow("Started on", value = d.date(f.start)) { onPick("start") }
-                if (f.planBy != "NONE") { KDivider(); KNavRow("First EMI on", value = d.date(f.firstDue)) { onPick("due") } }
+                KNavRow(t("Started on"), value = d.date(f.start)) { onPick("start") }
+                if (f.planBy != "NONE") { KDivider(); KNavRow(t("First EMI on"), value = d.date(f.firstDue)) { onPick("due") } }
             }
             else -> {
                 @Composable fun line(label: String, value: String) = Row {
                     Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(value, fontWeight = FontWeight.SemiBold)
                 }
-                line(if (lent) "Lent to" else "Borrowed from", f.counterparty.trim())
-                line("Amount", principal?.let { d.money(it, ccy) } ?: "?")
-                line("Account", accounts.firstOrNull { it.id == f.linkedAccountId }?.name ?: "None")
-                line("Repayment", when (f.planBy) {
-                    "TENURE" -> (vm.previewEmi()?.let { d.money(it, ccy) + " × " } ?: "") + "${f.tenure} months"
-                    "EMI" -> parseMinor(f.emi, f.currency)?.let { d.money(it, ccy) + " a month" } ?: "Fixed EMI"
-                    else -> "Whenever"
+                line(if (lent) t("Lent to") else t("Borrowed from"), f.counterparty.trim())
+                line(t("Amount"), principal?.let { d.money(it, ccy) } ?: "?")
+                line(t("Account"), accounts.firstOrNull { it.id == f.linkedAccountId }?.name ?: t("None"))
+                line(t("Repayment"), when (f.planBy) {
+                    "TENURE" -> (vm.previewEmi()?.let { d.money(it, ccy) + " × " } ?: "") + t("{0} months", f.tenure)
+                    "EMI" -> parseMinor(f.emi, f.currency)?.let { t("{0} a month", d.money(it, ccy)) } ?: t("Fixed EMI")
+                    else -> t("Whenever")
                 })
-                if (f.interest != InterestType.NONE) line("Interest", f.rate + "% " + if (f.interest == InterestType.FLAT) "flat" else "reducing")
-                line("Started", d.date(f.start))
-                if (f.planBy != "NONE") line("First EMI", d.date(f.firstDue))
-                f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                if (f.interest != InterestType.NONE) line(t("Interest"),
+                    if (f.interest == InterestType.FLAT) t("{0}% flat", f.rate) else t("{0}% reducing", f.rate))
+                line(t("Started"), d.date(f.start))
+                if (f.planBy != "NONE") line(t("First EMI"), d.date(f.firstDue))
+                f.error?.let { Text(t(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
         }
     }
@@ -496,46 +498,46 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
 
     KPage(
         title = loan.loan.counterparty,
-        subtitle = (if (lent) "You lent" else "You borrowed") + (if (closed) " · closed" else ""),
+        subtitle = (if (lent) t("You lent") else t("You borrowed")) + (if (closed) " · " + t("closed") else ""),
         onBack = onBack,
         actions = {
-            IconButton(onClick = { onEdit(loan.loan.id) }) { Icon(Icons.Filled.Edit, "Edit loan") }
+            IconButton(onClick = { onEdit(loan.loan.id) }) { Icon(Icons.Filled.Edit, t("Edit loan")) }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, t("More actions")) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(if (closed) "Reopen loan" else "Mark as closed") },
+                    DropdownMenuItem(text = { Text(if (closed) t("Reopen loan") else t("Mark as closed")) },
                         onClick = { menu = false; vm.setClosed(!closed) })
                 }
             }
         },
         bottomBar = {
-            if (closed) KBottomAction("Reopen loan", { vm.setClosed(false) })
-            else KBottomAction(if (lent) "Record repayment" else "Pay EMI / repay", { onPay(loan.loan.id) })
+            if (closed) KBottomAction(t("Reopen loan"), { vm.setClosed(false) })
+            else KBottomAction(if (lent) t("Record repayment") else t("Pay EMI / repay"), { onPay(loan.loan.id) })
         },
     ) {
         item(key = "summary") {
             KCard {
                 val share = (loan.loan.principal - loan.outstanding).coerceAtLeast(0).toDouble() / loan.loan.principal.coerceAtLeast(1)
-                Text(if (lent) "Still owed to you" else "Still to repay", style = MaterialTheme.typography.labelLarge,
+                Text(if (lent) t("Still owed to you") else t("Still to repay"), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(d.money(loan.outstanding, ccy), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 LinearProgressIndicator(progress = { share.toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp))
-                Text(d.percent(share) + " repaid of " + d.money(loan.loan.principal, ccy) + " · started " + d.date(loan.loan.startDate),
+                Text(t("{0} repaid of {1} · started {2}", d.percent(share), d.money(loan.loan.principal, ccy), d.date(loan.loan.startDate)),
                     style = MaterialTheme.typography.bodyMedium)
                 loan.state?.let { s ->
-                    if (s.arrears > 0) Text("Overdue: " + d.money(s.arrears, ccy) + " (${s.overdue.size} EMI)", color = MoneyColors.expense(), fontWeight = FontWeight.SemiBold)
-                    else if (!closed) s.nextDue?.let { Text("Next: " + d.money(s.nextDueAmount, ccy) + " on " + d.date(it.dueDate), fontWeight = FontWeight.SemiBold) }
+                    if (s.arrears > 0) Text(t("Overdue: {0} ({1} EMI)", d.money(s.arrears, ccy), s.overdue.size), color = MoneyColors.expense(), fontWeight = FontWeight.SemiBold)
+                    else if (!closed) s.nextDue?.let { Text(t("Next: {0} on {1}", d.money(s.nextDueAmount, ccy), d.date(it.dueDate)), fontWeight = FontWeight.SemiBold) }
                 }
                 loan.summary?.let { s ->
-                    Text("Interest paid " + d.money(s.paidInterest, ccy) + " · about " + d.money(s.remainingInterest, ccy) + " still to come" +
-                        (s.payoffDate?.let { " · ends " + d.date(it) } ?: ""),
+                    Text(t("Interest paid {0} · about {1} still to come", d.money(s.paidInterest, ccy), d.money(s.remainingInterest, ccy)) +
+                        (s.payoffDate?.let { " · " + t("ends {0}", d.date(it)) } ?: ""),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         if (loan.payments.isNotEmpty()) item(key = "payments") {
             KCard {
-                KCardTitle("Payments", "${loan.payments.size} so far · " + d.money(loan.payments.sumOf { it.amount }, ccy))
+                KCardTitle(t("Payments"), t("{0} so far · {1}", loan.payments.size, d.money(loan.payments.sumOf { it.amount }, ccy)))
                 loan.payments.reversed().forEach { p ->
                     KDivider()
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -548,8 +550,8 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
         loan.state?.let { s ->
             item(key = "schedule") {
                 KCard {
-                    KCardTitle("EMI schedule", "${s.installmentsCovered} of ${s.plan.size} paid")
-                    Row { listOf("#", "Due", "EMI", "Principal", "Interest", "Balance").forEachIndexed { i, h ->
+                    KCardTitle(t("EMI schedule"), t("{0} of {1} paid", s.installmentsCovered, s.plan.size))
+                    Row { listOf("#", t("Due"), t("EMI"), t("Principal"), t("Interest"), t("Balance")).forEachIndexed { i, h ->
                         Text(h, Modifier.weight(if (i == 0) 0.5f else if (i == 1) 1.4f else 1f), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     } }
                     // Paid rows, then the next 6: a 10-year loan is 120 rows, too many to scroll past by default.
@@ -561,14 +563,14 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
                             listOf(ins.no.toString(), d.shortDate(ins.dueDate), d.money(ins.emi, ccy, compact = true, showSymbol = false),
                                 d.money(ins.principal, ccy, compact = true, showSymbol = false), d.money(ins.interest, ccy, compact = true, showSymbol = false),
                                 d.money(ins.closingBalance, ccy, compact = true, showSymbol = false))
-                                .forEachIndexed { i, t ->
-                                    Text((if (i == 0 && done) "✓" else "") + t, Modifier.weight(if (i == 0) 0.5f else if (i == 1) 1.4f else 1f),
+                                .forEachIndexed { i, cell ->
+                                    Text((if (i == 0 && done) "✓" else "") + cell, Modifier.weight(if (i == 0) 0.5f else if (i == 1) 1.4f else 1f),
                                         style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1)
                                 }
                         }
                     }
                     if (s.plan.size > shown.size || showAll) TextButton(onClick = { showAll = !showAll }) {
-                        Text(if (showAll) "Show less" else "Show all ${s.plan.size} (ends ${d.date(s.plan.last().dueDate)})")
+                        Text(if (showAll) t("Show less") else t("Show all {0} (ends {1})", s.plan.size, d.date(s.plan.last().dueDate)))
                     }
                 }
             }
