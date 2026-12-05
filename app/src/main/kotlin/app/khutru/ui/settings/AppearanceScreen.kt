@@ -102,14 +102,21 @@ fun AppearanceScreen(onBack: () -> Unit) {
                 }
             }
         }
+        // The whole app in Nepali (words, month and day names) or English; Nepali turns on Devanagari digits too, which
+        // can still be switched back below.
+        item(key = "language") {
+            KCard {
+                KCardTitle(app.khutru.ui.i18n.t("Language"))
+                KChoiceChips(listOf(false to "English", true to "नेपाली"), disp.nepaliLanguage, { ne ->
+                    scope.launch { settings.setNepaliLanguage(ne); settings.setDevanagariDigits(ne) }
+                })
+            }
+        }
         item(key = "dates") {
             KCard {
                 KCardTitle("Dates", "Today: " + d.date(LocalDate.now()) + "  ·  " + d.altDate(LocalDate.now()))
                 KChoiceChips(listOf(CalendarMode.BS to "Nepali (BS)", CalendarMode.AD to "English (AD)"),
                     disp.calendar, { m -> scope.launch { settings.setCalendar(m) } })
-                KToggleRow("Nepali month names", disp.nepaliLanguage, { v -> scope.launch { settings.setNepaliLanguage(v) } },
-                    subtitle = "साउन instead of Shrawan")
-                KDivider()
                 KToggleRow("Devanagari digits", disp.devanagariDigits, { v -> scope.launch { settings.setDevanagariDigits(v) } },
                     subtitle = "रु. १,२३,४५६ instead of Rs. 1,23,456")
             }

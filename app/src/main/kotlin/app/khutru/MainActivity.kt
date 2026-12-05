@@ -67,6 +67,8 @@ class MainActivity : FragmentActivity() {
             // Null until loaded, so nothing is shown before we know whether the lock is on.
             val security by remember { container.settings.security.map<SecuritySettings, SecuritySettings?> { it } }.collectAsStateWithLifecycle(null)
             val display = remember(displaySettings) { Display(displaySettings) }
+            // The app's language: set before anything below reads a phrase, and the screen is rebuilt when it changes.
+            app.khutru.ui.i18n.Lang.nepali = displaySettings.nepaliLanguage
             val scope = rememberCoroutineScope()
             LaunchedEffect(security?.hideInRecents) {
                 if (security?.hideInRecents == true) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -109,11 +111,13 @@ class MainActivity : FragmentActivity() {
                 val features by container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features())
                 androidx.compose.runtime.SideEffect { startupMark("gates passed, nav composing") }
                 CompositionLocalProvider(LocalDisplay provides display, app.khutru.settings.LocalFeatures provides features) {
+                    androidx.compose.runtime.key(displaySettings.nepaliLanguage) {
                     KhutruNav(
                         onTogglePrivacy = { scope.launch { container.settings.setPrivacyMode(!displaySettings.privacyMode) } },
                         openRoute = openRoute, onRouteOpened = { openRoute = null },
                         nav = nav,
                     )
+                    }
                 }
             }
         }

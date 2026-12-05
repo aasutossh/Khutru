@@ -30,10 +30,16 @@ class Display(val settings: DisplaySettings) {
     private val bsShort = BsDateFormatter.ofPattern("d MMMM", lang, digits)
     private val bsMonth = BsDateFormatter.ofPattern("MMMM yyyy", lang, digits)
     private val bsDay = BsDateFormatter.ofPattern("EEEE, d MMMM", lang, digits)
-    private val adLong = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
-    private val adShort = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-    private val adMonth = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
-    private val adDay = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
+    // AD dates in Nepali use the phone's Nepali names (जनवरी, आइतबार); digits follow the digits setting.
+    private val adLocale = if (settings.nepaliLanguage) Locale.forLanguageTag("ne-NP") else Locale.ENGLISH
+    private val adLongF = DateTimeFormatter.ofPattern("d MMM yyyy", adLocale)
+    private val adShortF = DateTimeFormatter.ofPattern("d MMM", adLocale)
+    private val adMonthF = DateTimeFormatter.ofPattern("MMMM yyyy", adLocale)
+    private val adDayF = DateTimeFormatter.ofPattern("EEEE, d MMMM", adLocale)
+    private fun DateTimeFormatter.ad(d: LocalDate): String = digitsOf(format(d))
+    /** ASCII or Devanagari digits as set (a Nepali-locale formatter may already give Devanagari ones). */
+    private fun digitsOf(s: String): String =
+        if (digits) app.khutru.core.calendar.Devanagari.toDevanagariDigits(s) else app.khutru.core.calendar.Devanagari.toLatinDigits(s)
 
     fun currency(code: String?): Currency = code?.let { Currencies.find(it) } ?: home
 
@@ -55,7 +61,7 @@ class Display(val settings: DisplaySettings) {
 
     /** Clock time, e.g. "2:05 PM" (in the app's digits). */
     fun time(t: java.time.LocalTime): String {
-        val s = t.format(timeFmt)
+        val s = t.format(timeFmt).let { if (settings.nepaliLanguage) it.replace("AM", "बिहान").replace("PM", "बेलुका") else it }
         return if (digits) app.khutru.core.calendar.Devanagari.toDevanagariDigits(s) else s
     }
     fun time(epochMs: Long): String = time(Instant.ofEpochMilli(epochMs).atZone(zone).toLocalTime())
@@ -64,13 +70,13 @@ class Display(val settings: DisplaySettings) {
     fun localDate(epochMs: Long): LocalDate = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
 
     fun date(epochMs: Long): String = date(localDate(epochMs))
-    fun date(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsLong.format(d.toBsDate()) else adLong.format(d)
-    fun shortDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsShort.format(d.toBsDate()) else adShort.format(d)
-    fun month(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsMonth.format(d.toBsDate()) else adMonth.format(d)
+    fun date(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsLong.format(d.toBsDate()) else adLongF.ad(d)
+    fun shortDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsShort.format(d.toBsDate()) else adShortF.ad(d)
+    fun month(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsMonth.format(d.toBsDate()) else adMonthF.ad(d)
 
     private val bsDayMonth = BsDateFormatter.ofPattern("d MMMM", lang, digits)
     private val bsDayOnly = BsDateFormatter.ofPattern("d", lang, digits)
-    private val adDayMonth = DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH)
+    private val adDayMonth = DateTimeFormatter.ofPattern("d MMMM", adLocale)
 
     /** "10 – 25 Mangsir 2083", "28 Kartik – 5 Mangsir 2083", or the single date. */
     fun range(a: LocalDate, b: LocalDate): String {
@@ -80,7 +86,7 @@ class Display(val settings: DisplaySettings) {
         val sameYear = if (bs) a.toBsDate().year == b.toBsDate().year else a.year == b.year
         val first = when {
             sameMonth -> if (bs) bsDayOnly.format(a.toBsDate()) else a.dayOfMonth.toString()
-            sameYear -> if (bs) bsDayMonth.format(a.toBsDate()) else adDayMonth.format(a)
+            sameYear -> if (bs) bsDayMonth.format(a.toBsDate()) else adDayMonth.ad(a)
             else -> date(a)
         }
         return "$first – " + date(b)
@@ -93,14 +99,14 @@ class Display(val settings: DisplaySettings) {
     fun dayHeader(d: LocalDate): String {
         val today = LocalDate.now(zone)
         return when (d) {
-            today -> "Today"
-            today.minusDays(1) -> "Yesterday"
-            else -> if (settings.calendar == CalendarMode.BS) bsDay.format(d.toBsDate()) else adDay.format(d)
+            today -> app.khutru.ui.i18n.t("Today")
+            today.minusDays(1) -> app.khutru.ui.i18n.t("Yesterday")
+            else -> if (settings.calendar == CalendarMode.BS) bsDay.format(d.toBsDate()) else adDayF.ad(d)
         }
     }
 
     /** The other calendar, shown as a hint under dates ("2025-07-31 AD"). */
-    fun altDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) adLong.format(d) + " AD" else bsLong.format(d.toBsDate()) + " BS"
+    fun altDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) adLongF.ad(d) + app.khutru.ui.i18n.t(" AD") else bsLong.format(d.toBsDate()) + app.khutru.ui.i18n.t(" BS")
 }
 
 val LocalDisplay = staticCompositionLocalOf { Display(DisplaySettings()) }
