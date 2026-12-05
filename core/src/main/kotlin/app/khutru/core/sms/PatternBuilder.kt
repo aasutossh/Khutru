@@ -259,6 +259,7 @@ object PatternBuilder {
         RegexOption.IGNORE_CASE,
     )
     private val LETTER_WORD = Regex("""\S*[A-Za-z]\S*""")
+    private val CURRENCY_WORD = Regex("""^(?:NPR|Rs|INR|USD|रु)""", RegexOption.IGNORE_CASE)
 
     /**
      * Whether [m] really starts free text: "for" only with a colon ("For: Momo", not "for NPR 500"); "at" and "by"
@@ -268,7 +269,9 @@ object PatternBuilder {
         val word = m.value.trim().trimEnd(':', '.', '-').lowercase()
         val next = text.substring(m.range.last + 1).trimStart().firstOrNull()
         return when (word) {
-            "for" -> m.value.trimEnd().endsWith(":") && next != null
+            // "For: Momo" and the common "for Mobile topup" / "for Fund Trf to …"; never "for NPR 500" (an amount).
+            "for" -> next != null && (m.value.trimEnd().endsWith(":") ||
+                (next.isLetter() && !CURRENCY_WORD.containsMatchIn(text.substring(m.range.last + 1).trimStart().take(4))))
             "at", "by" -> next != null && next.isLetter()
             else -> next != null && next != '\n'
         }

@@ -43,6 +43,25 @@ class PatternBuilderTest {
         balance = at(nmbSample, "25,300.50"), directionWord = at(nmbSample, "debited"),
     ), institution = "NMB Bank", receivedAt = now))
 
+    // ---- "for <purpose>" without a colon (Sanima-style; found on the emulator): the purpose must not be fixed ----
+
+    @Test fun purposeAfterPlainForIsFreeText() {
+        val s = "Dear Customer, A/C XX4455 is debited NPR 1,234.50 on 2026-12-05 for Mobile topup. Avl Bal NPR 12,000.00 -Sanima Bank"
+        val p = ok(PatternBuilder.build("user_sanima", "SANIMA", s, TeachMarks(
+            amount = at(s, "1,234.50"), direction = Direction.DEBIT, account = at(s, "XX4455"), balance = at(s, "12,000.00"),
+            date = at(s, "2026-12-05"), directionWord = at(s, "debited"),
+        ), institution = "Sanima Bank", receivedAt = now))
+        assertEquals("Mobile topup", parse(p, "SANIMA", s)!!.remarks)
+        val salary = parse(p, "SANIMA", "Dear Customer, A/C XX4455 is credited NPR 25,000.00 on 2026-12-06 for Salary Dec from ACME PVT LTD. Avl Bal NPR 37,000.00 -Sanima Bank")!!
+        assertEquals(Direction.CREDIT, salary.direction)
+        assertEquals(25_000_00L, salary.amountMinor)
+        assertEquals(37_000_00L, salary.balanceMinor)
+        assertEquals("Salary Dec from ACME PVT LTD", salary.remarks)
+        val bill = parse(p, "SANIMA", "Dear Customer, A/C XX4455 is debited NPR 80.00 on 2026-12-06 for NEA bill. Avl Bal NPR 36,920.00 -Sanima Bank")!!
+        assertEquals(80_00L, bill.amountMinor)
+        assertEquals("NEA bill", bill.remarks)
+    }
+
     @Test fun nmb_readsItsOwnSample() {
         val t = parse(nmb(), "NMB_INFO", nmbSample)!!
         assertEquals(1_500_00L, t.amountMinor)
