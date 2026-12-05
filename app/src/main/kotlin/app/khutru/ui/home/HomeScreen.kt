@@ -386,6 +386,8 @@ private fun PaydayWidget(vm: HomeViewModel, onOpenSalary: () -> Unit, edit: (() 
         Text(m, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         androidx.compose.runtime.LaunchedEffect(m) { kotlinx.coroutines.delay(4000); vm.salaryMessage.value = null }
     }
+    // Recording pay happens here, in the same sheets as Salary / Bonus on the add page; the Salary page only sets up.
+    var sheet by remember { mutableStateOf<String?>(null) } // "record" or "bonus"
     val p = prompt
     if (p != null) KCard(onLongClick = edit) {
         KCardTitle(t("{0} salary received?", p.month), takeHome(d.money(p.takeHome, d.currency(p.currency)),
@@ -393,11 +395,12 @@ private fun PaydayWidget(vm: HomeViewModel, onOpenSalary: () -> Unit, edit: (() 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = vm::salaryReceived) { Text(t("Received")) }
             OutlinedButton(onClick = vm::salaryNotYet) { Text(t("Not yet")) }
-            TextButton(onClick = onOpenSalary) { Text(t("Change")) }
+            // A different amount this month (overtime, unpaid leave): the payslip sheet, filled in, to change and record.
+            TextButton(onClick = { sheet = "record" }) { Text(t("Change")) }
         }
     } else pay?.let { pd ->
         val days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), pd.date)
-        KCard(onClick = onOpenSalary, onLongClick = edit) {
+        KCard(onClick = { sheet = "record" }, onLongClick = edit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(Icons.Filled.Work, MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
@@ -407,7 +410,15 @@ private fun PaydayWidget(vm: HomeViewModel, onOpenSalary: () -> Unit, edit: (() 
                         " · " + d.date(pd.date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { sheet = "record" }) { Text(t("Record salary")) }
+                TextButton(onClick = { sheet = "bonus" }) { Text(t("Bonus")) }
+            }
         }
+    }
+    when (sheet) {
+        "record" -> app.khutru.ui.settings.RecordSalarySheet(onDismiss = { sheet = null }, onRecorded = { sheet = null })
+        "bonus" -> app.khutru.ui.settings.RecordBonusSheet(onDismiss = { sheet = null }, onRecorded = { sheet = null })
     }
 }
 

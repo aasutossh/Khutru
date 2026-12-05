@@ -186,26 +186,12 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
     val est by vm.estimate.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val ccy = Currencies.find(code) ?: Currencies.NPR
-    var recordFor by remember { mutableStateOf<LocalDate?>(null) }
     var newFund by remember { mutableStateOf<Boolean?>(null) } // true = SSF, false = CIT
-    var bonusOpen by remember { mutableStateOf(false) }
-    // Came from "Salary" / "Bonus" on the Income tab: open that dialog once the salary setup is loaded (if there is one).
-    var opened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(p != null) {
-        if (p == null || opened || open == null) return@LaunchedEffect
-        opened = true
-        if (p.gross > 0 && p.bankAccountId != null) when (open) { "record" -> recordFor = LocalDate.now(); "bonus" -> bonusOpen = true }
-    }
     val guide by vm.guide.collectAsStateWithLifecycle()
 
-    val canRecord = p != null && p.gross > 0 && vm.split(p).isSuccess && vm.missing(p) == null && p.bankAccountId != null
-    KPage(
-        title = t("Salary & tax"), onBack = onBack,
-        bottomBar = {
-            if (p != null && p.gross > 0) KBottomAction(t("Record salary"), enabled = canRecord, onClick = { recordFor = LocalDate.now() },
-                secondary = t("Bonus") to { bonusOpen = true })
-        },
-    ) {
+    // This page only sets salary and tax up. Recording a month's pay or a bonus happens where it is needed: Home's
+    // payday card and Salary / Bonus on the add page, in the same sheets.
+    KPage(title = t("Salary & tax"), onBack = onBack) {
         if (p == null) return@KPage
         val funds = accounts.filter { it.subtype == AccountSubtype.RETIREMENT_FUND }
         val fy = est?.schedule?.fiscalYear
@@ -306,8 +292,6 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
         } }
     }
     if (p != null) guide?.let { step -> SalaryPrompt(vm, p, step, est, code, accounts, ccy) }
-    recordFor?.let { date -> RecordSalarySheet(onDismiss = { recordFor = null }, onRecorded = { recordFor = null }, initialDate = date, vm = vm) }
-    if (bonusOpen) RecordBonusSheet(onDismiss = { bonusOpen = false }, onRecorded = { bonusOpen = false }, vm = vm)
     newFund?.let { ssf -> NewFundDialog(if (ssf) "SSF" else "CIT", onDismiss = { newFund = null }) { name -> vm.createFund(ssf, name); newFund = null } }
 }
 
