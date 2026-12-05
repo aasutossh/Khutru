@@ -278,4 +278,93 @@ internal val NeOther: Map<String, String> = mapOf(
     "2. Sign in with your email, then More → Family → Join." to "2. आफ्नो इमेलले साइन इन गर्नुहोस्, अनि थप → परिवार → सामेल हुनुहोस्।",
     "Family members see none of your accounts until you share one. The project's owner runs the server your data syncs to." to
         "तपाईंले नबाँडेसम्म परिवारका सदस्यले तपाईंको कुनै खाता देख्दैनन्। तपाईंको डाटा सिंक हुने सर्भर प्रोजेक्टको मालिकले चलाउँछन्।",
+
+    // Teach this SMS / Bank SMS formats
+    "Teach this SMS" to "यो SMS सिकाउनुहोस्",
+    "Read wrong? Teach this SMS" to "गलत पढ्यो? यो SMS सिकाउनुहोस्",
+    "Teach Khutru your bank's messages" to "आफ्नो बैंकका SMS Khutru लाई सिकाउनुहोस्",
+    "Teach a bank SMS" to "बैंक SMS सिकाउनुहोस्",
+    "Built-in bank formats" to "पहिल्यै भएका बैंक ढाँचा",
+    "Step {0} of {1}" to "{1} मध्ये {0} चरण",
+    "Paste the message" to "SMS टाँस्नुहोस्",
+    "Copy a bank SMS in your messages app, then paste it here with the name it came from." to
+        "मेसेज एपबाट बैंकको SMS कपी गर्नुहोस्, अनि पठाउनेको नामसहित यहाँ टाँस्नुहोस्।",
+    "Paste from clipboard" to "कपी गरेको टाँस्नुहोस्",
+    "Message" to "SMS",
+    "Sent by" to "पठाउने",
+    "The name at the top of the message, like NABIL_ALERT or NICASIA." to "SMS माथि देखिने नाम, जस्तै NABIL_ALERT वा NICASIA।",
+    "Tap the amount" to "रकममा थिच्नुहोस्",
+    "The money that moved, not the balance." to "कारोबार भएको रकम, मौज्दात होइन।",
+    "Tap your account number (optional)" to "खाता नम्बरमा थिच्नुहोस् (ऐच्छिक)",
+    "Usually the last digits, like 4567 or XXXX4567. It tells your accounts apart." to
+        "प्रायः अन्तिम अङ्क, जस्तै 4567 वा XXXX4567। यसले तपाईंका खाता छुट्याउँछ।",
+    "Tap the balance (optional)" to "मौज्दातमा थिच्नुहोस् (ऐच्छिक)",
+    "The money left in the account after this, if the message shows it." to "यसपछि खातामा बाँकी रकम, SMS मा देखाएको छ भने।",
+    "Tap the date (optional)" to "मितिमा थिच्नुहोस् (ऐच्छिक)",
+    "Which date should the entry get?" to "कारोबारमा कुन मिति राख्ने?",
+    "Is this money out or in?" to "पैसा गयो कि आयो?",
+    "Then tap the word that says it, like \"debited\", so Khutru also reads the opposite messages." to
+        "अनि त्यो भन्ने शब्दमा थिच्नुहोस्, जस्तै \"debited\", ताकि Khutru ले उल्टो SMS पनि पढोस्।",
+    "Khutru guessed the coloured part. Tap Next if it is right, or tap another part." to
+        "रङ लगाइएको भाग Khutru को अनुमान हो। ठिक छ भने 'अर्को' थिच्नुहोस्, नत्र अर्को भागमा थिच्नुहोस्।",
+    "Or pick it here:" to "वा यहाँबाट छान्नुहोस्:",
+    "The word that says it:" to "त्यो भन्ने शब्द:",
+    "No such word" to "यस्तो शब्द छैन",
+    "Date to use:" to "राख्ने मिति:",
+    "Date in the message" to "SMS मा भएको मिति",
+    "When the SMS arrived" to "SMS आएको बेला",
+    "Direction" to "पैसा गयो/आयो",
+    "Checking your messages…" to "तपाईंका SMS जाँच्दै…",
+    "Reads {0} of {1} messages from {2}" to "{2} का {1} मध्ये {0} SMS पढ्छ",
+    "Every message from this sender in the inbox and the last 6 months of SMS fits." to
+        "इनबक्स र पछिल्लो ६ महिनाका यो पठाउनेका सबै SMS मिल्छन्।",
+    "The others are a different kind of message. You can teach one of them too." to
+        "बाँकी फरक किसिमका SMS हुन्। तीमध्ये एउटा पनि सिकाउन सक्नुहुन्छ।",
+    "Read like this" to "यसरी पढ्छ",
+    "Account ••{0}" to "खाता ••{0}",
+    "Not read by this" to "यसले नपढेका",
+    "Tap to teach this one" to "यो सिकाउन थिच्नुहोस्",
+    "Saved. New messages from {0} are read this way." to "सेभ भयो। {0} का नयाँ SMS अब यसरी पढिन्छन्।",
+    "New messages from {0} are read this way. Nothing is added by itself: they still wait in the SMS inbox for you." to
+        "{0} का नयाँ SMS यसरी पढिन्छन्। आफैँ केही थपिँदैन: ती SMS इनबक्समा तपाईंलाई पर्खिरहन्छन्।",
+    "Read old messages again" to "पुराना SMS फेरि पढ्नुहोस्",
+    "Reading…" to "पढ्दै…",
+    "No other messages changed." to "अरू कुनै SMS फेरिएन।",
+    "{0} message read again. See the SMS inbox." to "{0} SMS फेरि पढियो। SMS इनबक्स हेर्नुहोस्।",
+    "{0} messages read again. See the SMS inbox." to "{0} SMS फेरि पढिए। SMS इनबक्स हेर्नुहोस्।",
+    "This message came from an ordinary phone number. Anyone can send those, so Khutru does not learn them." to
+        "यो SMS साधारण फोन नम्बरबाट आयो। त्यस्तो जो कसैले पठाउन सक्छ, त्यसैले Khutru ले सिक्दैन।",
+    "This looks like a code, offer or reminder, not a payment. Khutru leaves such messages out." to
+        "यो कोड, अफर वा सम्झाउने SMS जस्तो छ, कारोबार होइन। Khutru ले यस्ता SMS छोड्छ।",
+    "The amount must be a number. Go back and tap it again." to "रकम अङ्क हुनुपर्छ। पछाडि गएर फेरि थिच्नुहोस्।",
+    "Two answers point at the same part of the message. Go back and tap again." to
+        "दुई उत्तरले SMS को एउटै भाग देखाए। पछाडि गएर फेरि थिच्नुहोस्।",
+    "Khutru could not read the message this way. Go back and try other parts." to
+        "Khutru ले यसरी SMS पढ्न सकेन। पछाडि गएर अरू भाग छानेर हेर्नुहोस्।",
+    "How Khutru reads your bank's messages" to "Khutru ले तपाईंको बैंकका SMS कसरी पढ्छ",
+    "Khutru reads most Nepali bank SMS by itself. If your bank's messages are missed or read wrong, teach it one: tap the amount and a few other parts, and Khutru reads every message like it." to
+        "Khutru ले धेरैजसो नेपाली बैंकका SMS आफैँ पढ्छ। तपाईंको बैंकका SMS छुटे वा गलत पढिए भने एउटा सिकाउनुहोस्: रकम र अरू केही भागमा थिच्नुहोस्, अनि Khutru ले त्यस्ता सबै SMS पढ्छ।",
+    "Taught by you" to "तपाईंले सिकाएका",
+    "Nothing taught yet." to "अहिलेसम्म केही सिकाइएको छैन।",
+    "Example not kept in backups" to "ब्याकअपमा नमुना SMS राखिँदैन",
+    "Built in" to "पहिल्यै भएका",
+    "Seen in real messages" to "साँच्चिकै SMS मा देखिएको",
+    "Teach a new message" to "नयाँ SMS सिकाउनुहोस्",
+    "Paste one" to "टाँस्नुहोस्",
+    "Pick a message to teach" to "सिकाउने SMS छान्नुहोस्",
+    "Looking for unread bank messages…" to "नपढिएका बैंक SMS खोज्दै…",
+    "No unread bank messages in the last 3 months. You can also teach a message from the SMS inbox." to
+        "पछिल्लो ३ महिनामा नपढिएका बैंक SMS छैनन्। SMS इनबक्सबाट पनि SMS सिकाउन सक्नुहुन्छ।",
+    "Messages Khutru could not read with a known format:" to "Khutru ले चिनेको ढाँचाले पढ्न नसकेका SMS:",
+    "Removed the format for {0}" to "{0} को ढाँचा हटाइयो",
+    "Card purchases" to "कार्डबाट किनमेल",
+    "Credit card bill payments" to "क्रेडिट कार्डको बिल भुक्तानी",
+    "Wallet payments from the account" to "खाताबाट वालेट भुक्तानी",
+    "Fund transfers" to "रकम स्थानान्तरण",
+    "eSewa loads from the account" to "खाताबाट eSewa लोड",
+    "Wallet loads" to "वालेट लोड",
+    "Payments sent and received" to "पठाएको र पाएको भुक्तानी",
+    "Account debits" to "खाताबाट गएको रकम",
+    "Account credits" to "खातामा आएको रकम",
+    "Account debits and credits" to "खाताबाट गएको र आएको रकम",
 )

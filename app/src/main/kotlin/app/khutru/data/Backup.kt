@@ -19,7 +19,11 @@ import java.io.OutputStream
 import java.io.OutputStreamWriter
 
 /** What a backup file holds, read before restoring. */
-data class BackupInfo(val schemaVersion: Int, val createdAt: Long, val rows: Map<String, Int>) {
+data class BackupInfo(
+    val schemaVersion: Int, val createdAt: Long, val rows: Map<String, Int>,
+    /** The taught bank SMS formats (PatternFile JSON); null in backups without any (and in older backups). */
+    val smsPatterns: String? = null,
+) {
     val total: Int get() = rows.values.sum()
 }
 
@@ -87,9 +91,10 @@ object BackupCrypto {
  * Full JSON backup of every table, schema-agnostic: `{"app":"khutru","format":1,"schemaVersion":N,"createdAt":ms,
  * "tables":{"name":[{"col":value,...}]}}`. Blobs are `{"b64":"..."}`. Receipts, app settings and the SMS inbox
  * ([EXCLUDED]: raw bank SMS with balances and account digits) are not included, because backups often go to cloud drives.
- * Restore replaces all data in one transaction; columns unknown to this version are ignored.
+ * Restore replaces all data in one transaction; columns unknown to this version are ignored. One setting is kept:
+ * the taught bank SMS formats, as `"smsPatterns": "<PatternFile JSON>"` (without their sample messages).
  */
-class BackupManager(private val db: KhutruDatabase) {
+class BackupManager(private val db: KhutruDatabase, private val smsPatterns: app.khutru.capture.SmsPatternStore? = null) {
 
     private fun sql(): SupportSQLiteDatabase = db.openHelper.writableDatabase
 
@@ -104,6 +109,8 @@ class BackupManager(private val db: KhutruDatabase) {
         val s = sql()
         val counts = linkedMapOf<String, Int>()
         val now = System.currentTimeMillis()
+        // Taught bank SMS formats, without their sample messages. Older apps skip this unknown key.
+        val patterns = smsPatterns?.exportJson()
         // A read transaction keeps the snapshot consistent across tables.
         db.withTransaction {
             JsonWriter(java.io.BufferedWriter(OutputStreamWriter(out, Charsets.UTF_8), 1 shl 16)).use { w ->
@@ -124,11 +131,12 @@ class BackupManager(private val db: KhutruDatabase) {
                     counts[t] = n
                 }
                 w.endObject()
+                if (patterns != null) w.name("smsPatterns").value(patterns)
                 w.endObject()
                 w.flush()
             }
         }
-        BackupInfo(s.version, now, counts)
+        BackupInfo(s.version, now, counts, patterns)
     }
 
     private fun writeRow(w: JsonWriter, c: Cursor) {
@@ -177,11 +185,13 @@ class BackupManager(private val db: KhutruDatabase) {
             }
             if (info.schemaVersion > s.version) throw BackupException(t("This backup is from a newer Khutru. Update the app first."))
         }
+        // Only once the data is restored; a backup without taught formats leaves the phone's own alone.
+        info.smsPatterns?.let { smsPatterns?.importJson(it) }
         info
     }
 
     private inline fun parse(input: InputStream, onRow: (String, Map<String, Any?>) -> Unit): BackupInfo {
-        var app: String? = null; var version = -1; var created = 0L
+        var app: String? = null; var version = -1; var created = 0L; var patterns: String? = null
         val counts = linkedMapOf<String, Int>()
         try {
             JsonReader(InputStreamReader(input, Charsets.UTF_8)).use { r ->
@@ -192,6 +202,7 @@ class BackupManager(private val db: KhutruDatabase) {
                         "format" -> if (r.nextInt() > FORMAT) throw BackupException(t("Backup format is newer than this app understands."))
                         "schemaVersion" -> version = r.nextInt()
                         "createdAt" -> created = r.nextLong()
+                        "smsPatterns" -> patterns = if (r.peek() == JsonToken.NULL) { r.nextNull(); null } else r.nextString()
                         "tables" -> {
                             if (app != "khutru") throw BackupException(t("Not a Khutru backup."))
                             r.beginObject()
@@ -213,7 +224,7 @@ class BackupManager(private val db: KhutruDatabase) {
         } catch (e: BackupException) { throw e }
         catch (e: Exception) { throw BackupException(t("The file is damaged or not a Khutru backup ({0}).", e.javaClass.simpleName)) }
         if (app != "khutru" || version < 1) throw BackupException(t("Not a Khutru backup."))
-        return BackupInfo(version, created, counts)
+        return BackupInfo(version, created, counts, patterns)
     }
 
     private fun readRow(r: JsonReader): Map<String, Any?> {

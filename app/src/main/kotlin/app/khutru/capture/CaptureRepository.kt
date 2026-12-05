@@ -15,7 +15,13 @@ import app.khutru.data.db.TxnType
 import app.khutru.data.db.TxnEntity
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.data.db.TxnSource
+import app.khutru.core.sms.PatternLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
@@ -27,9 +33,30 @@ data class InboxEntry(val item: InboxItemEntity, val parsed: ParsedTxn)
  * Turns bank SMS into review-inbox items. Nothing is posted to the ledger here: the user reviews each item.
  * Item ids are a hash of sender + body, so the live receiver and the backfill never create the same item twice.
  */
-class CaptureRepository(private val db: KhutruDatabase) {
-    private val parser by lazy { SmsParser() }
+class CaptureRepository(
+    private val db: KhutruDatabase,
+    /** The user's taught patterns as PatternFile JSON (SettingsRepository.smsPatternsJson). */
+    private val userPatterns: Flow<String?> = flowOf(null),
+) {
+    private val bundled by lazy { PatternLoader.loadBundled() }
+    private val parserLock = Mutex()
+    /** The parser and the taught-patterns JSON it was built from; rebuilt (off the main thread) when that changes. */
+    @Volatile private var cached: Pair<String?, SmsParser>? = null
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** The built-in formats shipped with the app (all of them, switched off or not). */
+    fun bundledPatterns(): List<app.khutru.core.sms.SmsPattern> = bundled.patterns
+
+    /** Bundled patterns plus the user's taught ones (first, so they win for their sender). Regexes compile once per change. */
+    suspend fun parser(): SmsParser {
+        val user = userPatterns.first()
+        cached?.let { (j, p) -> if (j == user) return p }
+        return parserLock.withLock {
+            cached?.takeIf { it.first == user }?.second ?: withContext(Dispatchers.Default) {
+                SmsParser(PatternLoader.userFirst(bundled, SmsPatternStore.decode(user)))
+            }.also { cached = user to it }
+        }
+    }
 
     val inbox = db.inbox().observeNew()
 
@@ -40,11 +67,11 @@ class CaptureRepository(private val db: KhutruDatabase) {
     suspend fun ingestSms(sender: String, body: String, receivedAt: Long): Boolean = ingest(sender, body, receivedAt) != null
 
     /** Stores a bank SMS for review; returns its id and parse, or null for noise/duplicates. */
-    suspend fun ingest(sender: String, body: String, receivedAt: Long): Pair<String, ParsedTxn>? {
-        val id = "sms:" + sha256("$sender\u0000$body")
+    suspend fun ingest(sender: String, body: String, receivedAt: Long, using: SmsParser? = null): Pair<String, ParsedTxn>? {
+        val id = smsId(sender, body)
         if (db.inbox().get(id) != null) return null
         if (db.txns().findBySourceRef(id) != null) return null
-        val parsed = parser.parse(sender, body, receivedAt) ?: return null
+        val parsed = (using ?: parser()).parse(sender, body, receivedAt) ?: return null
         val dup = sameAsRecent(parsed, receivedAt, TxnSource.SMS)
         val ignored = !dup && ignoredByRule(parsed, sender, body)
         db.inbox().upsert(
@@ -60,7 +87,7 @@ class CaptureRepository(private val db: KhutruDatabase) {
      * within 10 minutes is stored as DUPLICATE (searchable, can be put back), not listed for review twice.
      */
     suspend fun ingestNotification(packageName: String, title: String?, text: String, postedAt: Long): Pair<String, ParsedTxn>? {
-        val parsed = parser.parseNotification(packageName, title, text, postedAt) ?: return null
+        val parsed = parser().parseNotification(packageName, title, text, postedAt) ?: return null
         val id = "ntf:" + sha256("$packageName\u0000$title\u0000$text")
         if (db.inbox().get(id) != null || db.txns().findBySourceRef(id) != null) return null
         val raw = listOfNotNull(title?.takeIf { it.isNotBlank() }, text).joinToString("\n")
@@ -92,6 +119,7 @@ class CaptureRepository(private val db: KhutruDatabase) {
     suspend fun backfill(context: Context, days: Int = 30): Int = withContext(Dispatchers.IO) {
         val since = System.currentTimeMillis() - days * 86_400_000L
         var added = 0
+        val p = parser()
         context.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI,
             arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
@@ -100,20 +128,100 @@ class CaptureRepository(private val db: KhutruDatabase) {
             while (c.moveToNext()) {
                 val address = c.getString(0) ?: continue
                 val body = c.getString(1) ?: continue
-                if (ingestSms(address, body, c.getLong(2))) added++
+                if (ingest(address, body, c.getLong(2), p) != null) added++
             }
         }
         added
+    }
+
+    /** A message from the phone's SMS inbox (or the app's own inbox, [inboxId] set). */
+    data class PhoneSms(val sender: String, val body: String, val at: Long, val inboxId: String? = null)
+
+    /** The phone's SMS from the last [days] days, newest first; empty without READ_SMS. */
+    suspend fun phoneSms(context: Context, days: Int, limit: Int = 3000): List<PhoneSms> = withContext(Dispatchers.IO) {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_SMS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return@withContext emptyList()
+        val since = System.currentTimeMillis() - days * 86_400_000L
+        val out = ArrayList<PhoneSms>()
+        runCatching {
+            context.contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                "${Telephony.Sms.DATE} >= ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} DESC",
+            )?.use { c ->
+                while (c.moveToNext() && out.size < limit) {
+                    out += PhoneSms(c.getString(0) ?: continue, c.getString(1) ?: continue, c.getLong(2))
+                }
+            }
+        }
+        out
+    }
+
+    /**
+     * Messages from the sender(s) [senderRegex] matches, from the app's inbox and the phone's SMS (last [days] days),
+     * one per text, for checking a taught pattern.
+     */
+    suspend fun messagesFrom(context: Context, senderRegex: String, days: Int = 180): List<PhoneSms> = withContext(Dispatchers.IO) {
+        val re = runCatching { senderRegex.toRegex(RegexOption.IGNORE_CASE) }.getOrNull() ?: return@withContext emptyList()
+        val inbox = db.inbox().latestSms(2000).filter { re.containsMatchIn(it.sender.trim()) }
+            .map { PhoneSms(it.sender, it.raw, it.receivedAt, it.id) }
+        val phone = phoneSms(context, days).filter { re.containsMatchIn(it.sender.trim()) }
+        (inbox + phone).distinctBy { it.body }.sortedByDescending { it.at }
+    }
+
+    /**
+     * Recent bank-looking messages Khutru could not read with a known format: no pattern matched (the generic
+     * reader guessed, or nothing was read). From the phone's SMS (last [days] days) and the inbox; newest first, one
+     * per text. Ordinary phone numbers, OTPs and offers are left out.
+     */
+    suspend fun unrecognised(context: Context, days: Int = 90, max: Int = 50): List<PhoneSms> = withContext(Dispatchers.IO) {
+        val p = parser()
+        val inbox = db.inbox().latestSms(500).filter { it.status == "NEW" || it.status == "DISMISSED" }
+            .map { PhoneSms(it.sender, it.raw, it.receivedAt, it.id) }
+        val all = (inbox + phoneSms(context, days)).distinctBy { it.sender.trim() + "\u0000" + it.body }.sortedByDescending { it.at }
+        withContext(Dispatchers.Default) {
+            all.asSequence()
+                .filter { !SmsParser.isPhoneNumber(it.sender) && !SmsParser.isNoise(it.body) && MONEY.containsMatchIn(it.body) }
+                .filter { p.parse(it.sender, it.body, it.at)?.patternId == null }
+                .distinctBy { it.body }
+                .take(max).toList()
+        }
+    }
+
+    /**
+     * After teaching: inbox items from the taught sender that only the generic reader understood are read again with
+     * the new pattern, and (with SMS access) the last [days] days of the phone's SMS are scanned for messages that
+     * could not be read at all before. Returns how many items changed or were added.
+     */
+    suspend fun readAgain(context: Context, senderRegex: String, days: Int = 90): Int = withContext(Dispatchers.IO) {
+        val re = runCatching { senderRegex.toRegex(RegexOption.IGNORE_CASE) }.getOrNull() ?: return@withContext 0
+        val p = parser()
+        var changed = 0
+        for (item in db.inbox().latestSms(5000)) {
+            if (item.status != "NEW" || !re.containsMatchIn(item.sender.trim())) continue
+            val old = decode(item) ?: continue
+            if (old.patternId != null) continue
+            val now = withContext(Dispatchers.Default) { p.parse(item.sender, item.raw, item.receivedAt) } ?: continue
+            if (now.patternId == null) continue
+            db.inbox().setParsed(item.id, json.encodeToString(ParsedTxn.serializer(), now))
+            changed++
+        }
+        changed + backfill(context, days)
     }
 
     suspend fun dismiss(id: String) = db.inbox().setStatus(id, "DISMISSED")
     suspend fun markPosted(id: String, txnId: String) = db.inbox().setStatus(id, "POSTED", txnId)
     suspend fun get(id: String) = db.inbox().get(id)
 
+    private fun smsId(sender: String, body: String) = "sms:" + sha256("$sender\u0000$body")
+
     private fun sha256(s: String): String =
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
     companion object {
+        /** An amount with a currency, or a debit/credit word: worth offering to teach. */
+        private val MONEY = Regex("""(?:NPR|NRs|Rs|रु)\.?\s*[0-9]|\b(?:debited|credited|withdrawn|deposited|dr|cr)\b""", RegexOption.IGNORE_CASE)
+
         /**
          * The account an SMS belongs to: last digits + bank first, then digits alone, then a single
          * account at that bank. Card messages prefer credit-card accounts.
