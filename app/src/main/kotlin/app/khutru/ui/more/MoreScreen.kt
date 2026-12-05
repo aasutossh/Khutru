@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sms
@@ -91,6 +92,8 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry("Plan ahead", "Forecast", "Money left after upcoming bills", Icons.AutoMirrored.Filled.TrendingUp, Routes.FORECAST, "cash-flow future projection runs short"),
     MoreEntry("Money owed", "Loans & EMIs", "Bank loans, money lent or borrowed", Icons.Filled.Handshake, Routes.LOANS, "borrow lend emi interest friend"),
     MoreEntry("Save time", "Bank SMS inbox", "Bank SMS waiting to be added", Icons.Filled.Sms, Routes.INBOX, "message bank scan"),
+    MoreEntry("Save time", "Bank SMS", "Teach Khutru your bank's messages", Icons.Filled.School, Routes.BANK_SMS,
+        "teach learn format pattern recognise read wrong message bank alert template"),
     MoreEntry("Save time", "Quick entries", "Things you add often", Icons.Filled.Bolt, Routes.QUICK, "template shortcut favourite tea bus"),
     MoreEntry("Save time", "Auto-categorise rules", "\"Bhatbhateni\" → Groceries", Icons.Filled.AutoFixHigh, Routes.RULES, "rule automatic category ignore spam"),
     MoreEntry("Organise", "Tags & trips", "What each trip or event cost", Icons.Filled.Tag, Routes.TAGS, "trip travel wedding event project label hashtag"),
@@ -123,6 +126,8 @@ val settingHits: List<SettingHit> = listOf(
     SettingHit("App lock","Security", Routes.SECURITY, "fingerprint biometric pin password"),
     SettingHit("Hide in recent apps", "Security", Routes.SECURITY, "screenshot recents"),
     SettingHit("SMS scan period", "Bank SMS inbox", Routes.INBOX, "days old messages 30 90"),
+    SettingHit("Teach a bank SMS", "Bank SMS", Routes.BANK_SMS, "learn format recognise read wrong message"),
+    SettingHit("Built-in bank formats", "Bank SMS", Routes.BANK_SMS, "switch off template nabil nic nmb global ime esewa khalti"),
     SettingHit("Pay day and calendar", "Salary & tax", Routes.SALARY, "salary date last day"),
     SettingHit("Income tax (TDS) and SSF", "Salary & tax", Routes.SALARY, "slab cit retirement insurance"),
     SettingHit("Subscriptions", "Bills & subscriptions", Routes.RECURRING, "netflix spotify monthly cost"),
@@ -137,7 +142,7 @@ private val routeFeature = mapOf(
     Routes.BUDGETS to Feature.BUDGETS, Routes.RECURRING to Feature.RECURRING,
     Routes.FORECAST to Feature.FORECAST, Routes.PEOPLE to Feature.SPENT_BY,
     Routes.TAGS to Feature.TAGS, Routes.QUICK to Feature.QUICK,
-    Routes.INBOX to Feature.SMS,
+    Routes.INBOX to Feature.SMS, Routes.BANK_SMS to Feature.SMS,
 )
 
 /** Settings and data tools (also listed at the bottom of the More tab). */

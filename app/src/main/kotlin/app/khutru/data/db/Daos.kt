@@ -416,6 +416,9 @@ interface InboxDao {
     @Query("SELECT * FROM inbox_item ORDER BY receivedAt DESC") fun observeAll(): Flow<List<InboxItemEntity>>
     @Query("UPDATE inbox_item SET status = :status, txnId = :txnId WHERE id = :id")
     suspend fun setStatus(id: String, status: String, txnId: String? = null)
+    /** The newest captured SMS (not wallet notifications), for teaching and re-reading formats. */
+    @Query("SELECT * FROM inbox_item WHERE source = 'SMS' ORDER BY receivedAt DESC LIMIT :limit") suspend fun latestSms(limit: Int): List<InboxItemEntity>
+    @Query("UPDATE inbox_item SET parsedJson = :json WHERE id = :id") suspend fun setParsed(id: String, json: String)
 }
 
 @Dao

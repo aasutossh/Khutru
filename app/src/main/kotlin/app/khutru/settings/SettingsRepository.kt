@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.khutru.core.calendar.CalendarMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -88,6 +89,7 @@ class SettingsRepository(private val context: Context) {
         val pinWaitBoot = androidx.datastore.preferences.core.intPreferencesKey("pin_wait_boot")
         val salary = stringPreferencesKey("salary_profile")
         val sync = stringPreferencesKey("sync_state")
+        val smsPatterns = stringPreferencesKey("sms_user_patterns")
     }
 
     val appearance: Flow<AppearanceSettings> = context.dataStore.data.map { p ->
@@ -234,6 +236,14 @@ class SettingsRepository(private val context: Context) {
     /** Sync connection and session as JSON (see app.khutru.sync.SyncState). App data is excluded from Android backup. */
     val syncJson: Flow<String?> = context.dataStore.data.map { it[Keys.sync] }
     suspend fun setSyncJson(json: String?) = context.dataStore.edit { if (json == null) it.remove(Keys.sync) else it[Keys.sync] = json }
+
+    /** Bank SMS formats the user taught ("Teach this SMS"), as a PatternFile JSON (see app.khutru.capture.SmsPatternStore). */
+    val smsPatternsJson: Flow<String?> = context.dataStore.data.map { it[Keys.smsPatterns] }.distinctUntilChanged()
+    /** Read-modify-write in one DataStore transaction, so two quick edits never lose one. */
+    suspend fun updateSmsPatternsJson(transform: (String?) -> String?) = context.dataStore.edit {
+        val next = transform(it[Keys.smsPatterns])
+        if (next == null) it.remove(Keys.smsPatterns) else it[Keys.smsPatterns] = next
+    }
 
     /** Replaces the install's local user id (after signing in, the server user id takes over). */
     suspend fun setLocalUserId(id: String) = context.dataStore.edit { it[Keys.localUserId] = id }

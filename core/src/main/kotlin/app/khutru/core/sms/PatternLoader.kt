@@ -25,6 +25,16 @@ object PatternLoader {
         merge(loadBundled(), overrideJson?.let(::parseFile))
 
     /**
+     * The user's own patterns (taught from their messages) first, so they win over bundled ones for the same sender,
+     * then the bundled patterns with the user's switches applied. Disabled user patterns are left out.
+     */
+    fun userFirst(bundled: PatternFile, user: PatternFile?): List<SmsPattern> {
+        if (user == null) return merge(bundled, null)
+        val userIds = user.patterns.mapTo(HashSet()) { it.id }
+        return user.patterns.filter { it.enabled } + merge(bundled, user).filter { it.id !in userIds }
+    }
+
+    /**
      * Override entries replace bundled ones with the same id (keeping the bundled position); unknown ids are
      * appended. `enabled = false` or `disabledIds` switches a pattern off.
      */

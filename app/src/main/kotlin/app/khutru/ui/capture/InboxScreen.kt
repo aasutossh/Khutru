@@ -139,7 +139,8 @@ private val SMS_PERMISSIONS = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (String) -> Unit = {}, vm: InboxViewModel = viewModel(factory = InboxViewModel.Factory)) {
+fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (String) -> Unit = {},
+                onTeach: (sender: String, body: String) -> Unit = { _, _ -> }, vm: InboxViewModel = viewModel(factory = InboxViewModel.Factory)) {
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -245,7 +246,8 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
         }
         items(rows, key = { it.entry.item.id }) { r ->
             Box(Modifier.animateItem()) {
-                InboxCard(r, onReview = { onReview(r.entry.item.id) }, onDismiss = { vm.dismiss(r.entry.item.id) })
+                InboxCard(r, onReview = { onReview(r.entry.item.id) }, onDismiss = { vm.dismiss(r.entry.item.id) },
+                    onTeach = { onTeach(r.entry.item.sender, r.entry.item.raw) })
             }
         }
     }
@@ -289,7 +291,7 @@ private fun PermissionCard(blocked: Boolean, onAllow: () -> Unit, onOpenSettings
 }
 
 @Composable
-private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit) {
+private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit, onTeach: () -> Unit) {
     val d = LocalDisplay.current
     val p = r.entry.parsed
     val ccy = r.account?.currency?.let { Currencies.find(it) } ?: Currencies.NPR
@@ -324,6 +326,11 @@ private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit) 
         Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
             Text(r.entry.item.raw, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        // Read by the general guess or an unconfirmed format: offer to teach it (bank SMS only; ordinary numbers cannot be taught).
+        if ((p.patternId == null || p.confidence < 0.9) && r.entry.item.source == app.khutru.data.db.TxnSource.SMS &&
+            !app.khutru.core.sms.SmsParser.isPhoneNumber(r.entry.item.sender)) {
+            TextButton(onClick = onTeach, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("Read wrong? Teach this SMS")) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.existing != null) {

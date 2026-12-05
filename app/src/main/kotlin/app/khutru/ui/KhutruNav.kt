@@ -92,6 +92,12 @@ object Routes {
     const val MORE = "more"
     const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}&inboxId={inboxId}&payTo={payTo}&amount={amount}&loanId={loanId}&recurringId={recurringId}&occurrence={occurrence}"
     const val INBOX = "inbox"
+    /** More → Bank SMS: taught and built-in message formats. */
+    const val BANK_SMS = "sms/formats"
+    const val TEACH_SMS = "sms/teach?sender={sender}&body={body}"
+    /** Teach a pasted message: asks for the text and the sender first. */
+    const val TEACH_SMS_PASTE = "sms/teach"
+    fun teachSms(sender: String, body: String) = "sms/teach?sender=" + android.net.Uri.encode(sender) + "&body=" + android.net.Uri.encode(body)
     const val RECURRING = "recurring"
     const val BUDGETS = "budgets"
     const val LOANS = "loans"
@@ -280,7 +286,18 @@ fun KhutruNav(
             }
             composable(Routes.INBOX) {
                 InboxScreen(onBack = { nav.popBackStack() }, onReview = { nav.navigate(Routes.editTxn(inboxId = it)) },
-                    onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) })
+                    onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, onTeach = { s, b -> nav.navigate(Routes.teachSms(s, b)) })
+            }
+            composable(Routes.BANK_SMS) {
+                app.khutru.ui.capture.BankSmsScreen(onBack = { nav.popBackStack() }, onTeach = { s, b -> nav.navigate(Routes.teachSms(s, b)) },
+                    onPaste = { nav.navigate(Routes.TEACH_SMS_PASTE) })
+            }
+            composable(Routes.TEACH_SMS, arguments = listOf(
+                navArgument("sender") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("body") { type = NavType.StringType; nullable = true; defaultValue = null },
+            )) {
+                app.khutru.ui.capture.TeachSmsScreen(onBack = { nav.popBackStack() },
+                    onTeachAnother = { s, b -> nav.navigate(Routes.teachSms(s, b)) { popUpTo(Routes.TEACH_SMS) { inclusive = true } } })
             }
             composable(Routes.LOANS) {
                 LoansScreen(onBack = { nav.popBackStack() }, onNew = { nav.navigate(Routes.editLoan(null)) }, onOpen = { nav.navigate(Routes.loan(it)) })

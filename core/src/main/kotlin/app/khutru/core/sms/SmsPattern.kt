@@ -39,6 +39,8 @@ data class SmsPattern(
     val source: String? = null,
     /** A user override entry with enabled=false switches the bundled pattern with the same id off. */
     val enabled: Boolean = true,
+    /** Date the entry by when the message arrived, even if the message shows a date (set per taught pattern). */
+    val useArrivalTime: Boolean = false,
 )
 
 @Serializable

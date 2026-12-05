@@ -2,6 +2,7 @@ package app.khutru
 
 import android.app.Application
 import app.khutru.capture.CaptureRepository
+import app.khutru.capture.SmsPatternStore
 import app.khutru.data.AccountRepository
 import app.khutru.data.BudgetRepository
 import app.khutru.data.CategoryRepository
@@ -90,11 +91,12 @@ class AppContainer(app: Application) {
     val categories = CategoryRepository(db, session, settings)
     val txns = TxnRepository(db, session)
     val people = PeopleRepository(db, session, txns)
-    val capture = CaptureRepository(db)
+    val smsPatterns = SmsPatternStore(settings)
+    val capture = CaptureRepository(db, settings.smsPatternsJson)
     val recurring = RecurringRepository(db, session, txns)
     val budgets = BudgetRepository(db, session, settings)
     val loans = LoanRepository(db, session, accounts, txns)
-    val backup = BackupManager(db)
+    val backup = BackupManager(db, smsPatterns)
     val salary = SalaryRepository(db, settings, accounts, txns)
     val reconcile = ReconcileRepository(db, session, capture, txns)
     val rules = RuleRepository(db, session)
