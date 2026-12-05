@@ -177,7 +177,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         }.logFirst("home spend", t0).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val born = System.nanoTime()
-    val state: StateFlow<HomeState> = combine(inputs, c.settings.display, c.sync.state) { i, display, sync -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
+    // Hiding amounts is drawing only (Display masks them): it must not rebuild Home's data.
+    val state: StateFlow<HomeState> = combine(inputs, c.settings.display.map { it.copy(privacyMode = false) }.distinctUntilChanged(), c.sync.state) { i, display, sync -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         val accounts = i.accounts; val balances = i.balances; val due = i.due; val cats = i.cats
         val recent = i.recent
         val bal = balances.associate { it.accountId to it.balance }
@@ -251,7 +252,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Next payday with take-home after tax; null until a salary is set up. */
-    val payday: StateFlow<Payday?> = combine(c.salary.profile, c.settings.display, salaryTick) { p, disp, _ -> p to disp }
+    // Only what the date needs (calendar, currency): hiding amounts must not reload the card (it vanished for a moment).
+    val payday: StateFlow<Payday?> = combine(c.salary.profile,
+        c.settings.display.map { it.copy(privacyMode = false) }.distinctUntilChanged(), salaryTick) { p, disp, _ -> p to disp }
         .mapLatest { (p, disp) ->
             if (p.gross <= 0) null else runCatching {
                 val today = LocalDate.now(zone)

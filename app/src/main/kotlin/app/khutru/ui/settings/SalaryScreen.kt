@@ -223,8 +223,8 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
                     subtitle = t("You 11% + employer 20% of basic salary"))
                 if (p.ssf) {
                     MoneyField(t("Basic salary (blank = gross)"), p.basic, ccy) { v -> vm.update { it.copy(basic = v) } }
-                    Text(t("Employer's 20%"), style = MaterialTheme.typography.labelLarge)
-                    KChoiceChips(listOf(EmployerShareMode.ON_TOP.name to t("Paid on top"), EmployerShareMode.INCLUDED_IN_GROSS.name to t("Included in my gross")),
+                    Text(t("Employer's 20%: counted in the salary above?"), style = MaterialTheme.typography.labelLarge)
+                    KChoiceChips(listOf(EmployerShareMode.ON_TOP.name to t("No, it's extra"), EmployerShareMode.INCLUDED_IN_GROSS.name to t("Yes, it's included")),
                         p.employerMode, { m -> vm.update { it.copy(employerMode = m) } })
                     FundPicker(t("SSF account"), p.ssfAccountId, funds, { id -> vm.update { it.copy(ssfAccountId = id) } }) { newFund = true }
                 }
@@ -340,6 +340,10 @@ private fun SalaryPrompt(vm: SalaryViewModel, p: SalaryProfile, step: Int, est: 
                 if (p.ssf) {
                     FundPicker(t("SSF account"), p.ssfAccountId, funds, { id -> update { it.copy(ssfAccountId = id) } }) { creating = "SSF" }
                     MoneyField(t("Basic salary (blank = gross)"), p.basic, ccy, hint = t("SSF is worked out on the basic salary")) { v -> update { it.copy(basic = v) } }
+                    // Payslips differ: some list the employer's 20% inside the gross (cost to company), others pay it on top.
+                    Help(t("Your employer also puts 20% into SSF. Is that already counted in the salary you entered?"))
+                    KChoiceChips(listOf(EmployerShareMode.ON_TOP.name to t("No, it's extra"), EmployerShareMode.INCLUDED_IN_GROSS.name to t("Yes, it's included")),
+                        p.employerMode, { m -> update { it.copy(employerMode = m) } })
                 }
             }
             4 -> {

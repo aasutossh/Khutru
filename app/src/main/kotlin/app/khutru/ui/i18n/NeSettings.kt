@@ -537,6 +537,10 @@ internal val NeSettings: Map<String, String> = mapOf(
         "आधारभूत तलबको ११% तपाईं र २०% रोजगारदाताले बन्द खातामा जम्मा गर्छन्।",
     "Yes, SSF is cut" to "हो, SSF कट्छ",
     "SSF is worked out on the basic salary" to "SSF आधारभूत तलबमा हिसाब हुन्छ",
+    "Your employer also puts 20% into SSF. Is that already counted in the salary you entered?" to "रोजगारदाताले पनि SSF मा २०% हाल्छ। त्यो तपाईंले लेखेको तलबमै गनिएको छ?",
+    "Employer's 20%: counted in the salary above?" to "रोजगारदाताको २०%: माथिको तलबमै गनिएको?",
+    "No, it's extra" to "होइन, त्यो छुट्टै हो",
+    "Yes, it's included" to "हो, त्यसमै छ",
     "Citizen Investment Trust: a fixed monthly saving that also lowers your tax." to
         "नागरिक लगानी कोष: मासिक निश्चित बचत, जसले कर पनि घटाउँछ।",
     "Work it out for me" to "आफैँ हिसाब गर्नुहोस्",
