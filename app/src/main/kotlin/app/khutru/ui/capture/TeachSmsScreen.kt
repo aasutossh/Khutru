@@ -402,7 +402,9 @@ private fun problemText(p: TeachProblem): String = when (p) {
 private fun MessageCard(u: TeachUi, onTap: (SmsToken) -> Unit) {
     val amountC = MaterialTheme.colorScheme.primaryContainer
     val accountC = MaterialTheme.colorScheme.tertiaryContainer
-    val balanceC = MaterialTheme.colorScheme.secondaryContainer
+    // Amber, so the balance never looks like the amount (the theme's secondary container is too close to its primary one).
+    val dark = MaterialTheme.colorScheme.background.let { (0.299 * it.red + 0.587 * it.green + 0.114 * it.blue) < 0.5 }
+    val balanceC = if (dark) androidx.compose.ui.graphics.Color(0xFF5C4A1E) else androidx.compose.ui.graphics.Color(0xFFFFE3A3)
     val dateC = MaterialTheme.colorScheme.surfaceVariant
     val wordC = if (u.direction == Direction.CREDIT) MoneyColors.income().copy(alpha = 0.25f) else MoneyColors.expense().copy(alpha = 0.25f)
     val wantNumber = u.step in setOf(TeachStep.AMOUNT, TeachStep.ACCOUNT, TeachStep.BALANCE)
