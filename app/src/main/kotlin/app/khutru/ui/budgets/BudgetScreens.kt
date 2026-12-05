@@ -315,9 +315,9 @@ fun EditBudgetScreen(onDone: () -> Unit, vm: EditBudgetViewModel = viewModel(fac
                 KChoiceChips(listOf(BudgetPeriod.MONTH to t("Every month"), BudgetPeriod.FISCAL_YEAR to t("Every year"), BudgetPeriod.EVENT to t("Festival / event")),
                     f.period, { p -> vm.update { it.copy(period = p) } })
                 if (event) {
-                    KNavRow(t("From"), value = d.date(f.start)) { pickDate = "start" }
+                    KNavRow(t("Starts"), value = d.date(f.start)) { pickDate = "start" }
                     KDivider()
-                    KNavRow(t("To"), value = d.date(f.end)) { pickDate = "end" }
+                    KNavRow(t("Ends"), value = d.date(f.end)) { pickDate = "end" }
                 } else {
                     Text(t("Months follow"), style = MaterialTheme.typography.labelLarge)
                     KChoiceChips(listOf(CalendarMode.BS to t("Nepali (BS)"), CalendarMode.AD to t("English (AD)")), f.calendar,
