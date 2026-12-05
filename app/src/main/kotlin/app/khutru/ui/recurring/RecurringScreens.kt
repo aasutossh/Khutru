@@ -102,6 +102,8 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 
 // ---------------- list ----------------
 
@@ -132,12 +134,12 @@ data class RuleStatus(val missing: Int, val next: app.khutru.data.ScheduledPayme
 fun describe(rule: RecurringRuleEntity, d: Display): String {
     val n = rule.interval
     val unit = when (rule.freq) {
-        "DAILY", "CUSTOM_DAYS" -> if (n == 1) "Every day" else "Every $n days"
-        "WEEKLY" -> if (n == 1) "Every week" else "Every $n weeks"
-        "YEARLY" -> if (n == 1) "Every year" else "Every $n years"
-        else -> if (n == 1) "Every month" else "Every $n months"
+        "DAILY", "CUSTOM_DAYS" -> if (n == 1) t("Every day") else t("Every {0} days", n)
+        "WEEKLY" -> if (n == 1) t("Every week") else t("Every {0} weeks", n)
+        "YEARLY" -> if (n == 1) t("Every year") else t("Every {0} years", n)
+        else -> if (n == 1) t("Every month") else t("Every {0} months", n)
     }
-    val cal = if ((rule.freq == "MONTHLY" || rule.freq == "YEARLY") && rule.calendar == "BS") " (BS)" else ""
+    val cal = if ((rule.freq == "MONTHLY" || rule.freq == "YEARLY") && rule.calendar == "BS") " " + t("(BS)") else ""
     return unit + cal
 }
 
@@ -160,18 +162,18 @@ fun RecurringListScreen(
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { remindersOn = allowed(); onPauseOrDispose { } }
     val (subs, others) = rules.partition { it.first.template.subscription }
     KPage(
-        title = "Bills & subscriptions",
+        title = t("Bills & subscriptions"),
         onBack = onBack,
         floatingActionButton = {
             if (rules.isNotEmpty()) ExtendedFloatingActionButton(onClick = { onEdit(null) }, icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text("New bill") })
+                text = { Text(t("New bill")) })
         },
     ) {
         if (rules.isEmpty()) item(key = "empty") {
             KCard {
-                EmptyState(Icons.Filled.EventRepeat, "No bills yet",
-                    "Rent, EMI, school fees, Netflix… Each shows on Home when due. Nothing is paid until you tap Pay.") {
-                    Button(onClick = { onEdit(null) }) { Text("Add a bill") }
+                EmptyState(Icons.Filled.EventRepeat, t("No bills yet"),
+                    t("Rent, EMI, school fees, Netflix… Each shows on Home when due. Nothing is paid until you tap Pay.")) {
+                    Button(onClick = { onEdit(null) }) { Text(t("Add a bill")) }
                 }
             }
         }
@@ -180,14 +182,14 @@ fun RecurringListScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
-                    Text("Reminders are off", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(t("Reminders are off"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     FilledTonalButton(onClick = {
                         val activity = context as? android.app.Activity
                         val canAsk = activity == null || !askedOnce || androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
                         if (canAsk) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                             .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
-                    }) { Text("Turn on") }
+                    }) { Text(t("Turn on")) }
                 }
             }
         }
@@ -195,16 +197,16 @@ fun RecurringListScreen(
             val home = d.settings.homeCurrency
             val active = subs.filter { it.first.rule.active && it.second == home }
             val perMonth = active.sumOf { app.khutru.data.monthlyCost(it.first.template.amount, it.first.rule.freq, it.first.rule.interval) }
-            item(key = "subs-h") { KSectionLabel("Subscriptions") }
+            item(key = "subs-h") { KSectionLabel(t("Subscriptions")) }
             item(key = "subs") {
                 KCard {
-                    KCardTitle(d.money(perMonth) + " a month", "${active.size} active · ${d.money(perMonth * 12)} a year")
+                    KCardTitle(t("{0} a month", d.money(perMonth)), t("{0} active · {1} a year", active.size, d.money(perMonth * 12)))
                     subs.forEach { (v, ccyCode) -> KDivider(); RuleRow(v, ccyCode, status[v.rule.id], onEdit, onPay, onOpenEntry) }
                 }
             }
         }
         if (others.isNotEmpty()) {
-            if (subs.isNotEmpty()) item(key = "others-h") { KSectionLabel("Bills & payments") }
+            if (subs.isNotEmpty()) item(key = "others-h") { KSectionLabel(t("Bills & payments")) }
             item(key = "others") {
                 KCard {
                     others.forEachIndexed { i, (v, ccyCode) ->
@@ -233,15 +235,15 @@ private fun RuleRow(v: RecurringView, ccyCode: String, st: RuleStatus?, onEdit: 
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(describe(v.rule, d) + (v.next?.let { " · next " + d.shortDate(it) } ?: if (!v.rule.active) " · paused" else " · ended"),
+                    Text(describe(v.rule, d) + " · " + (v.next?.let { t("next {0}", d.shortDate(it)) } ?: if (!v.rule.active) t("paused") else t("ended")),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if ((st?.missing ?: 0) > 0) Text("${st!!.missing} missing payment${if (st.missing == 1) "" else "s"}",
+                    if ((st?.missing ?: 0) > 0) Text(tCount(st!!.missing, "{0} missing payment", "{0} missing payments"),
                         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                 }
                 st?.next?.takeIf { v.rule.active }?.let { n ->
                     TextButton(onClick = { n.entry?.let { onOpenEntry(it.id) } ?: onPay(v.rule.id, n.date) },
                         contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.padding(start = 4.dp)) {
-                        Text(if (n.state == app.khutru.data.PaymentState.DUE) "Pay" else "Pay early")
+                        Text(if (n.state == app.khutru.data.PaymentState.DUE) t("Pay") else t("Pay early"))
                     }
                 }
             }
@@ -254,7 +256,7 @@ private fun RuleRow(v: RecurringView, ccyCode: String, st: RuleStatus?, onEdit: 
 private fun DeleteMenu(label: String, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, t("More actions")) }
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem(text = { Text(label, color = MaterialTheme.colorScheme.error) }, onClick = { open = false; onDelete() })
         }
@@ -411,78 +413,86 @@ fun EditRecurringScreen(
     val transfer = f.type == TxnType.TRANSFER
     val calendarBased = f.freq == Frequency.MONTHLY || f.freq == Frequency.YEARLY
     val n = f.interval.toIntOrNull() ?: 1
-    val unit = when (f.freq) { Frequency.WEEKLY -> "weeks"; Frequency.YEARLY -> "years"; Frequency.MONTHLY -> "months"; else -> "days" }
+    val unit = when (f.freq) { Frequency.WEEKLY -> t("weeks"); Frequency.YEARLY -> t("years"); Frequency.MONTHLY -> t("months"); else -> t("days") }
+    val everyN = when (f.freq) {
+        Frequency.WEEKLY -> t("Every {0} weeks", n); Frequency.YEARLY -> t("Every {0} years", n)
+        Frequency.MONTHLY -> t("Every {0} months", n); else -> t("Every {0} days", n)
+    }
+    val intervalHint = when (f.freq) {
+        Frequency.WEEKLY -> t("1 = every week; 3 = every 3 weeks"); Frequency.YEARLY -> t("1 = every year; 3 = every 3 years")
+        Frequency.MONTHLY -> t("1 = every month; 3 = every 3 months"); else -> t("1 = every day; 3 = every 3 days")
+    }
     val category = f.categoryId?.let { catById[it] }
     val optionsSet = listOfNotNull(
-        when (f.type) { TxnType.INCOME -> "Income"; TxnType.TRANSFER -> "Transfer"; else -> null },
+        when (f.type) { TxnType.INCOME -> t("Income"); TxnType.TRANSFER -> t("Transfer"); else -> null },
         category?.name?.takeIf { !transfer },
-        "Subscription".takeIf { f.subscription && f.type == TxnType.EXPENSE },
-        "Every $n $unit".takeIf { n > 1 },
-        (if (f.calendar == CalendarMode.BS) "Nepali months" else "English months").takeIf { calendarBased && f.calendar != d.settings.calendar },
-        f.end?.let { "Ends " + d.shortDate(it) },
-        when (f.remindDays) { 0 -> null; 1 -> "Due 1 day before"; 7 -> "Due 1 week before"; else -> "Due ${f.remindDays} days before" },
-        "Paused".takeIf { !f.active },
+        t("Subscription").takeIf { f.subscription && f.type == TxnType.EXPENSE },
+        everyN.takeIf { n > 1 },
+        (if (f.calendar == CalendarMode.BS) t("Nepali months") else t("English months")).takeIf { calendarBased && f.calendar != d.settings.calendar },
+        f.end?.let { t("Ends {0}", d.shortDate(it)) },
+        when (f.remindDays) { 0 -> null; 1 -> t("Due 1 day before"); 7 -> t("Due 1 week before"); else -> t("Due {0} days before", f.remindDays) },
+        t("Paused").takeIf { !f.active },
     )
 
     KPage(
-        title = if (f.isNew) "New bill" else "Edit bill",
-        subtitle = if (f.isNew) "Khutru reminds you when it's due; nothing is paid automatically" else null,
+        title = if (f.isNew) t("New bill") else t("Edit bill"),
+        subtitle = if (f.isNew) t("Khutru reminds you when it's due; nothing is paid automatically") else null,
         onBack = onDone,
-        actions = { if (!f.isNew) DeleteMenu("Delete bill", vm::delete) },
-        bottomBar = { KBottomAction("Save bill", vm::save) },
+        actions = { if (!f.isNew) DeleteMenu(t("Delete bill"), vm::delete) },
+        bottomBar = { KBottomAction(t("Save bill"), vm::save) },
     ) {
         item(key = "main") {
             KCard {
-                KField(f.name, { v -> vm.update { it.copy(name = v) } }, "Name", placeholder = "e.g. Rent, Internet, Netflix")
-                KField(f.amount, { v -> vm.update { it.copy(amount = v) } }, "Amount", number = true)
-                Text(if (transfer) "From" else "Paid from", style = MaterialTheme.typography.labelLarge)
+                KField(f.name, { v -> vm.update { it.copy(name = v) } }, t("Name"), placeholder = t("e.g. Rent, Internet, Netflix"))
+                KField(f.amount, { v -> vm.update { it.copy(amount = v) } }, t("Amount"), number = true)
+                Text(if (transfer) t("From") else t("Paid from"), style = MaterialTheme.typography.labelLarge)
                 // Bills are paid from everyday accounts: loan and locked accounts (SSF, FD) only clutter the choice, unless
                 // this bill already uses one, or it is a transfer (e.g. a monthly saving into an FD).
                 val everyday = if (transfer) accounts else accounts.filter {
                     (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == f.accountId }
                 AccountChips(everyday, f.accountId) { id -> vm.update { it.copy(accountId = id) } }
                 if (transfer) {
-                    Text("To", style = MaterialTheme.typography.labelLarge)
+                    Text(t("To"), style = MaterialTheme.typography.labelLarge)
                     AccountChips(accounts.filter { it.id != f.accountId }, f.toAccountId) { id -> vm.update { it.copy(toAccountId = id) } }
                 }
-                f.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                f.error?.let { Text(t(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
         }
         item(key = "when") {
             KCard {
-                Text("How often", style = MaterialTheme.typography.labelLarge)
-                KChoiceChips(listOf(Frequency.MONTHLY to "Monthly", Frequency.WEEKLY to "Weekly", Frequency.YEARLY to "Yearly", Frequency.DAILY to "Every few days"),
+                Text(t("How often"), style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(Frequency.MONTHLY to t("Monthly"), Frequency.WEEKLY to t("Weekly"), Frequency.YEARLY to t("Yearly"), Frequency.DAILY to t("Every few days")),
                     f.freq, { fr -> vm.update { it.copy(freq = fr) } })
                 // One short line: the repeat day. (Past payments can be linked after saving, from the bill's page.)
-                KNavRow("First payment", subtitle = if (calendarBased) repeatHint(f).substringBefore(':') else null,
+                KNavRow(t("First payment"), subtitle = if (calendarBased) repeatHint(f) else null,
                     value = dateIn(f.start, f.calendar)) { pickDate = "start" }
             }
         }
         item(key = "more") {
             KMoreOptions(summary = optionsSet.joinToString(" · "), initiallyOpen = !f.isNew && optionsSet.isNotEmpty()) {
-                Text("Kind", style = MaterialTheme.typography.labelLarge)
-                KChoiceChips(listOf(TxnType.EXPENSE to "Expense", TxnType.INCOME to "Income", TxnType.TRANSFER to "Transfer"),
-                    f.type, { t -> vm.update { it.copy(type = t, categoryId = null) } })
+                Text(t("Kind"), style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(TxnType.EXPENSE to t("Expense"), TxnType.INCOME to t("Income"), TxnType.TRANSFER to t("Transfer")),
+                    f.type, { ty -> vm.update { it.copy(type = ty, categoryId = null) } })
                 if (!transfer) {
-                    Text("Category", style = MaterialTheme.typography.labelLarge)
+                    Text(t("Category"), style = MaterialTheme.typography.labelLarge)
                     CategoryField(category, catById) { pickCategory = true }
                 }
-                if (f.type == TxnType.EXPENSE) KToggleRow("Subscription", f.subscription, { v -> vm.update { it.copy(subscription = v) } },
-                    subtitle = "Netflix, Spotify, iCloud…")
-                KField(f.interval, { v -> vm.update { it.copy(interval = v.filter(Char::isDigit).take(3)) } }, "Repeat every ($unit)",
-                    hint = "1 = every ${unit.removeSuffix("s")}; 3 = every 3 $unit", number = true)
+                if (f.type == TxnType.EXPENSE) KToggleRow(t("Subscription"), f.subscription, { v -> vm.update { it.copy(subscription = v) } },
+                    subtitle = t("Netflix, Spotify, iCloud…"))
+                KField(f.interval, { v -> vm.update { it.copy(interval = v.filter(Char::isDigit).take(3)) } }, t("Repeat every ({0})", unit),
+                    hint = intervalHint, number = true)
                 if (calendarBased) {
-                    Text("Months follow", style = MaterialTheme.typography.labelLarge)
-                    KChoiceChips(listOf(CalendarMode.BS to "Nepali (BS)", CalendarMode.AD to "English (AD)"), f.calendar,
+                    Text(t("Months follow"), style = MaterialTheme.typography.labelLarge)
+                    KChoiceChips(listOf(CalendarMode.BS to t("Nepali (BS)"), CalendarMode.AD to t("English (AD)")), f.calendar,
                         { m -> vm.update { it.copy(calendar = m) } })
                 }
-                Text("Show as due", style = MaterialTheme.typography.labelLarge)
-                KChoiceChips(listOf(0 to "On the day", 1 to "1 day before", 3 to "3 days before", 7 to "1 week before"), f.remindDays,
+                Text(t("Show as due"), style = MaterialTheme.typography.labelLarge)
+                KChoiceChips(listOf(0 to t("On the day"), 1 to t("1 day before"), 3 to t("3 days before"), 7 to t("1 week before")), f.remindDays,
                     { v -> vm.update { it.copy(remindDays = v) } })
-                KNavRow("Ends", value = f.end?.let { d.date(it) } ?: "Never") { pickDate = "end" }
-                if (f.end != null) TextButton(onClick = { vm.update { it.copy(end = null) } }) { Text("Remove end date") }
-                if (!f.isNew) KToggleRow("Active", f.active, { v -> vm.update { it.copy(active = v) } },
-                    subtitle = "Turn off to pause it without deleting")
+                KNavRow(t("Ends"), value = f.end?.let { d.date(it) } ?: t("Never")) { pickDate = "end" }
+                if (f.end != null) TextButton(onClick = { vm.update { it.copy(end = null) } }) { Text(t("Remove end date")) }
+                if (!f.isNew) KToggleRow(t("Active"), f.active, { v -> vm.update { it.copy(active = v) } },
+                    subtitle = t("Turn off to pause it without deleting"))
             }
         }
         if (!f.isNew && payments.isNotEmpty()) item(key = "payments") {
@@ -509,21 +519,14 @@ private fun dateIn(d: LocalDate, cal: CalendarMode): String =
     if (cal == CalendarMode.BS) d.toBsDate().let { b -> "${b.day} ${app.khutru.core.calendar.BsNames.monthName(b.month)} ${b.year}" }
     else d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
 
-/** "Repeats on day 15 of each Nepali month: 15 Poush, 15 Magh, 15 Falgun…" for the chosen start date. */
+/** "Day 15 of each Nepali month" for the chosen start date. */
 private fun repeatHint(f: RecurringForm): String {
-    val next = (0 until 3).map { i ->
-        if (f.calendar == CalendarMode.BS) {
-            val b = f.start.toBsDate()
-            val m = (b.month - 1 + i * (if (f.freq == Frequency.YEARLY) 12 else 1)) % 12 + 1
-            "${b.day} ${app.khutru.core.calendar.BsNames.monthName(m)}"
-        } else {
-            val d = if (f.freq == Frequency.YEARLY) f.start.plusYears(i.toLong()) else f.start.plusMonths(i.toLong())
-            d.format(java.time.format.DateTimeFormatter.ofPattern(if (f.freq == Frequency.YEARLY) "d MMM yyyy" else "d MMM", java.util.Locale.ENGLISH))
-        }
-    }
     val day = if (f.calendar == CalendarMode.BS) f.start.toBsDate().day else f.start.dayOfMonth
-    val unit = if (f.freq == Frequency.YEARLY) "year" else (if (f.calendar == CalendarMode.BS) "Nepali month" else "English month")
-    return "Day $day of each $unit: ${next.joinToString(", ")}…"
+    return when {
+        f.freq == Frequency.YEARLY -> t("Day {0} of each year", day)
+        f.calendar == CalendarMode.BS -> t("Day {0} of each Nepali month", day)
+        else -> t("Day {0} of each English month", day)
+    }
 }
 
 /** The rule's payments, newest first: paid, due, skipped, missing (with a suggested entry) and the next one. */
@@ -536,23 +539,23 @@ private fun PaymentsSection(
     val d = LocalDisplay.current
     val ccy = d.currency(vm.accounts.value.firstOrNull { it.id == f.accountId }?.currency)
     val count = payments.groupingBy { it.state }.eachCount()
-    KCardTitle("Payments", listOfNotNull(
-        count[app.khutru.data.PaymentState.PAID]?.let { "$it paid" },
-        count[app.khutru.data.PaymentState.DUE]?.let { "$it due" },
-        count[app.khutru.data.PaymentState.SKIPPED]?.let { "$it skipped" },
-        count[app.khutru.data.PaymentState.MISSING]?.let { "$it missing" },
+    KCardTitle(t("Payments"), listOfNotNull(
+        count[app.khutru.data.PaymentState.PAID]?.let { t("{0} paid", it) },
+        count[app.khutru.data.PaymentState.DUE]?.let { t("{0} due", it) },
+        count[app.khutru.data.PaymentState.SKIPPED]?.let { t("{0} skipped", it) },
+        count[app.khutru.data.PaymentState.MISSING]?.let { t("{0} missing", it) },
     ).joinToString(" · "))
     if (matches.isNotEmpty()) androidx.compose.material3.OutlinedButton(onClick = vm::linkAll) {
-        Text("Link ${matches.size} matching ${if (matches.size == 1) "entry" else "entries"}")
+        Text(tCount(matches.size, "Link {0} matching entry", "Link {0} matching entries"))
     }
     val shown = payments.reversed().let { if (showAll) it else it.take(8) }
     shown.forEach { p ->
         val (label, color) = when (p.state) {
-            app.khutru.data.PaymentState.PAID -> "Paid" to MaterialTheme.colorScheme.primary
-            app.khutru.data.PaymentState.DUE -> "Due" to MaterialTheme.colorScheme.tertiary
-            app.khutru.data.PaymentState.SKIPPED -> "Skipped" to MaterialTheme.colorScheme.onSurfaceVariant
-            app.khutru.data.PaymentState.MISSING -> "Missing" to MaterialTheme.colorScheme.error
-            app.khutru.data.PaymentState.UPCOMING -> "Next" to MaterialTheme.colorScheme.secondary
+            app.khutru.data.PaymentState.PAID -> t("Paid") to MaterialTheme.colorScheme.primary
+            app.khutru.data.PaymentState.DUE -> t("Due") to MaterialTheme.colorScheme.tertiary
+            app.khutru.data.PaymentState.SKIPPED -> t("Skipped") to MaterialTheme.colorScheme.onSurfaceVariant
+            app.khutru.data.PaymentState.MISSING -> t("Missing") to MaterialTheme.colorScheme.error
+            app.khutru.data.PaymentState.UPCOMING -> t("Next") to MaterialTheme.colorScheme.secondary
         }
         androidx.compose.material3.Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
             onClick = { p.entry?.let { onOpenEntry(it.id) } }, enabled = p.entry != null, modifier = Modifier.fillMaxWidth()) {
@@ -563,28 +566,28 @@ private fun PaymentsSection(
                 }
                 p.entry?.takeIf { p.state == app.khutru.data.PaymentState.PAID }?.let { e ->
                     val paidOn = Instant.ofEpochMilli(e.date).atZone(ZoneId.systemDefault()).toLocalDate()
-                    Text(d.money(e.amount, ccy) + (if (paidOn != p.date) " · paid " + d.shortDate(paidOn) else ""),
+                    Text(d.money(e.amount, ccy) + (if (paidOn != p.date) " · " + t("paid {0}", d.shortDate(paidOn)) else ""),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 when (p.state) {
                     app.khutru.data.PaymentState.MISSING -> {
                         matches[p.date]?.let { m ->
-                            Text("Looks like: " + m.entry.txn.title.ifBlank { "entry" } + " · " + d.money(m.entry.txn.amount, ccy) + " on " +
-                                d.shortDate(Instant.ofEpochMilli(m.entry.txn.date).atZone(ZoneId.systemDefault()).toLocalDate()),
+                            Text(t("Looks like: {0} · {1} on {2}", m.entry.txn.title.ifBlank { t("entry") }, d.money(m.entry.txn.amount, ccy),
+                                d.shortDate(Instant.ofEpochMilli(m.entry.txn.date).atZone(ZoneId.systemDefault()).toLocalDate())),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            matches[p.date]?.let { m -> TextButton(onClick = { vm.link(m) }) { Text("Link") } }
-                            TextButton(onClick = { onPay(f.id, p.date) }) { Text("Add payment") }
-                            TextButton(onClick = { vm.skip(p.date) }) { Text("Not needed") }
+                            matches[p.date]?.let { m -> TextButton(onClick = { vm.link(m) }) { Text(t("Link")) } }
+                            TextButton(onClick = { onPay(f.id, p.date) }) { Text(t("Add payment")) }
+                            TextButton(onClick = { vm.skip(p.date) }) { Text(t("Not needed")) }
                         }
                     }
-                    app.khutru.data.PaymentState.DUE -> TextButton(onClick = { p.entry?.let { onOpenEntry(it.id) } }) { Text("Pay") }
-                    app.khutru.data.PaymentState.UPCOMING -> TextButton(onClick = { onPay(f.id, p.date) }) { Text("Pay early") }
+                    app.khutru.data.PaymentState.DUE -> TextButton(onClick = { p.entry?.let { onOpenEntry(it.id) } }) { Text(t("Pay")) }
+                    app.khutru.data.PaymentState.UPCOMING -> TextButton(onClick = { onPay(f.id, p.date) }) { Text(t("Pay early")) }
                     else -> {}
                 }
             }
         }
     }
-    if (payments.size > 8) TextButton(onClick = { setShowAll(!showAll) }) { Text(if (showAll) "Show fewer" else "Show all ${payments.size}") }
+    if (payments.size > 8) TextButton(onClick = { setShowAll(!showAll) }) { Text(if (showAll) t("Show fewer") else t("Show all {0}", payments.size)) }
 }

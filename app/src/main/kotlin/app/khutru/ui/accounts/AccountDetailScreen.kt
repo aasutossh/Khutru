@@ -75,6 +75,8 @@ import java.time.ZoneId
 import java.time.LocalDate
 import java.time.Instant
 import app.khutru.core.loan.CreditCardCycle
+import app.khutru.ui.i18n.t
+import app.khutru.ui.i18n.tCount
 
 /** A transaction with the account's balance right after it (cashbook / daybook view). */
 data class LedgerRow(val txn: TxnWithLines, val balanceAfter: Long)
@@ -237,13 +239,13 @@ fun AccountDetailScreen(
         subtitle = a.institution,
         onBack = onBack,
         actions = {
-            IconButton(onClick = { onEdit(a.id) }) { Icon(Icons.Filled.Edit, "Edit account") }
+            IconButton(onClick = { onEdit(a.id) }) { Icon(Icons.Filled.Edit, t("Edit account")) }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More actions") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, t("More actions")) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("Check against bank") }, leadingIcon = { Icon(Icons.Filled.FactCheck, null) },
+                    DropdownMenuItem(text = { Text(t("Check against bank")) }, leadingIcon = { Icon(Icons.Filled.FactCheck, null) },
                         onClick = { menu = false; onReconcile(a.id) })
-                    DropdownMenuItem(text = { Text("Correct balance") }, leadingIcon = { Icon(Icons.Filled.Tune, null) },
+                    DropdownMenuItem(text = { Text(t("Correct balance")) }, leadingIcon = { Icon(Icons.Filled.Tune, null) },
                         onClick = { menu = false; correcting = true })
                 }
             }
@@ -251,16 +253,16 @@ fun AccountDetailScreen(
     ) {
         item(key = "balance") {
             KCard {
-                Text(if (isCard) "Owed" else "Balance", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (isCard) t("Owed") else t("Balance"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(d.money(if (isCard) -s.balance else s.balance, ccy), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 if (isCard && a.creditLimit != null) {
-                    Text("Available " + d.money(a.creditLimit + s.balance, ccy) + " of " + d.money(a.creditLimit, ccy),
+                    Text(t("Available {0} of {1}", d.money(a.creditLimit + s.balance, ccy), d.money(a.creditLimit, ccy)),
                         style = MaterialTheme.typography.bodyMedium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(a.reconciledAt?.let { "Checked against the bank " + d.date(it) } ?: "Not checked against the bank yet",
+                    Text(a.reconciledAt?.let { t("Checked against the bank {0}", d.date(it)) } ?: t("Not checked against the bank yet"),
                         Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { onReconcile(a.id) }) { Text("Check") }
+                    TextButton(onClick = { onReconcile(a.id) }) { Text(t("Check")) }
                 }
             }
         }
@@ -269,16 +271,17 @@ fun AccountDetailScreen(
                 KCard {
                     val days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), cc.dueDate)
                     if (cc.leftToPay > 0) {
-                        KCardTitle("Bill due " + d.date(cc.dueDate) + (if (days >= 0) " · $days days left" else " · overdue"))
-                        Text("Left to pay " + d.money(cc.leftToPay, ccy), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        KCardTitle(t("Bill due {0}", d.date(cc.dueDate)) + " · " +
+                            (if (days >= 0) tCount(days.toInt(), "{0} day left", "{0} days left") else t("overdue")))
+                        Text(t("Left to pay {0}", d.money(cc.leftToPay, ccy)), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                             color = if (days < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurface)
-                        Text("Statement of ${d.date(cc.lastStatement)}: ${d.money(cc.statementOwed, ccy)}" +
-                            (if (cc.paidSince > 0) " · paid ${d.money(cc.paidSince, ccy)}" else ""), style = MaterialTheme.typography.bodyMedium)
-                    } else KCardTitle("Last statement is paid", "Statement of " + d.date(cc.lastStatement))
-                    Text("This cycle ${d.shortDate(cc.periodStart)} – ${d.shortDate(cc.periodEnd)}: spent ${d.money(cc.spentThisPeriod, ccy)}",
+                        Text(t("Statement of {0}: {1}", d.date(cc.lastStatement), d.money(cc.statementOwed, ccy)) +
+                            (if (cc.paidSince > 0) " · " + t("paid {0}", d.money(cc.paidSince, ccy)) else ""), style = MaterialTheme.typography.bodyMedium)
+                    } else KCardTitle(t("Last statement is paid"), t("Statement of {0}", d.date(cc.lastStatement)))
+                    Text(t("This cycle {0} – {1}: spent {2}", d.shortDate(cc.periodStart), d.shortDate(cc.periodEnd), d.money(cc.spentThisPeriod, ccy)),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { onPayBill(a.id, if (cc.leftToPay > 0) cc.leftToPay else (-s.balance).coerceAtLeast(0)) },
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Pay bill") }
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(t("Pay bill")) }
                 }
             }
         }
@@ -291,12 +294,12 @@ fun AccountDetailScreen(
         val tools = app.khutru.ui.txn.toolCount(s.filter, s.personFilter, s.sort)
         item(key = "entries-h") {
             Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { KSectionLabel("Entries") }
+                Box(Modifier.weight(1f)) { KSectionLabel(t("Entries")) }
                 if (s.rows.isNotEmpty()) app.khutru.ui.txn.FilterButton(tools) { filtering = true }
             }
         }
         if (s.rows.isNotEmpty()) item(key = "entries-search") {
-            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = "Search ${a.name}", autoFocus = false,
+            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = t("Search {0}", a.name), autoFocus = false,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         }
         if (tools > 0) item(key = "entries-tools") {
@@ -305,7 +308,7 @@ fun AccountDetailScreen(
         }
         if (s.shown.isEmpty()) item(key = "entries-empty") {
             KCard {
-                Text(if (s.rows.isEmpty()) "No entries yet" else "No entry matches", style = MaterialTheme.typography.titleMedium)
+                Text(if (s.rows.isEmpty()) t("No entries yet") else t("No entry matches"), style = MaterialTheme.typography.titleMedium)
             }
         }
         val last = s.shown.lastIndex
@@ -319,13 +322,13 @@ fun AccountDetailScreen(
                     TxnRow(r.txn, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(r.txn.txn.id) },
                         perspectiveAccountId = a.id)
                 }
-                Text("Balance " + d.money(r.balanceAfter, ccy), Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 4.dp),
+                Text(t("Balance {0}", d.money(r.balanceAfter, ccy)), Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End,
                     color = if (r.balanceAfter < 0) MoneyColors.expense() else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (s.hasOlder) item(key = "older") {
-            TextButton(onClick = vm::showOlder, modifier = Modifier.fillMaxWidth().padding(8.dp)) { Text("Show older entries") }
+            TextButton(onClick = vm::showOlder, modifier = Modifier.fillMaxWidth().padding(8.dp)) { Text(t("Show older entries")) }
         }
     }
 
@@ -347,12 +350,12 @@ fun AccountDetailScreen(
 private fun CorrectBalanceDialog(currentLabel: String, currencyCode: String, onDismiss: () -> Unit, onConfirm: (String, String?) -> Unit) {
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    app.khutru.ui.components.KSheet("Correct balance", onDismiss = onDismiss, primaryLabel = "Correct",
+    app.khutru.ui.components.KSheet(t("Correct balance"), onDismiss = onDismiss, primaryLabel = t("Correct"),
         primaryEnabled = text.isNotBlank(), onPrimary = { onConfirm(text, note.ifBlank { null }) }) {
-        Text("Khutru shows $currentLabel. Enter the real balance; the difference is recorded as a correction, not as income or expense.",
+        Text(t("Khutru shows {0}. Enter the real balance; the difference is recorded as a correction, not as income or expense.", currentLabel),
             Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Actual balance ($currencyCode)") }, singleLine = true,
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(t("Actual balance ({0})", currencyCode)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Note (optional)") }, singleLine = true)
+        OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text(t("Note (optional)")) }, singleLine = true)
     }
 }
