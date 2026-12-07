@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -78,20 +80,20 @@ fun KSheet(
         focusManager.clearFocus()
         scope.launch { withFrameNanos { }; action() }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
-        // The content scrolls; the button stays in view under it.
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp)) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Only the status bar inset on the sheet: its bottom bar runs under the gesture bar and pads itself (keyboard included).
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null, contentWindowInsets = { WindowInsets.statusBars }) {
+        // The content scrolls; the bar stays in view under it.
+        Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SheetTitle(title)
                 // A page opened from here would sit behind this sheet's window: no "+ Account" in pickers inside it.
                 androidx.compose.runtime.CompositionLocalProvider(app.khutru.ui.txn.LocalAddAccount provides null) { content() }
             }
-            if (primaryLabel != null) Button(onClick = { later(onPrimary) }, enabled = primaryEnabled,
-                modifier = Modifier.padding(top = 16.dp).fillMaxWidth().heightIn(min = 52.dp)) {
-                Text(primaryLabel, style = MaterialTheme.typography.titleMedium)
-            }
             if (secondaryLabel != null) TextButton(onClick = { later(onSecondary) },
-                Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) { Text(secondaryLabel) }
+                Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp).heightIn(min = 48.dp)) { Text(secondaryLabel) }
+            if (primaryLabel != null) KBarButton(primaryLabel, { later(onPrimary) }, enabled = primaryEnabled)
+            else androidx.compose.foundation.layout.Spacer(Modifier.navigationBarsPadding().imePadding())
         }
     }
 }
@@ -185,7 +187,9 @@ fun KOverlaySheet(onDismiss: () -> Unit, animateIn: Boolean = false, content: @C
                 androidx.compose.material3.Surface(Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
-                    Column(Modifier.navigationBarsPadding(), content = content)
+                    // No navigation-bar padding here: the content ends with a KBarButton (which runs under the
+                    // gesture bar) or pads itself.
+                    Column(content = content)
                 }
             }
         }

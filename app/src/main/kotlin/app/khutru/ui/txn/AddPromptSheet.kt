@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.text.KeyboardActions
@@ -107,8 +108,12 @@ internal fun AddPromptSheet(
     val first = cfg.steps.firstOrNull() == step
     val typeColor = when (s.type) { TxnType.INCOME -> MoneyColors.income(); TxnType.EXPENSE -> MoneyColors.expense(); else -> MaterialTheme.colorScheme.primary }
 
-    @Composable fun NextButton() = Button(onClick = ::advance, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-        Text(nextLabel, style = MaterialTheme.typography.titleMedium)
+    // The step's button is the sheet's bottom edge (as on every page and sheet). Steps without one (amount has its
+    // keypad, category is picked by tapping) keep a margin above the gesture bar instead.
+    var bar = false
+    @Composable fun NextButton(onClick: () -> Unit = ::advance) {
+        bar = true
+        app.khutru.ui.components.KBarButton(nextLabel, onClick, bleed = 16.dp)
     }
 
     // One prompt in front of the full form, which stays in view behind it. A tap outside (or Back) closes the prompt
@@ -116,7 +121,7 @@ internal fun AddPromptSheet(
     // Drawn in the page (not a window of its own), so the title field has the keyboard the moment the sheet shows.
     app.khutru.ui.components.KOverlaySheet(onDismiss = onClose) {
         Column(Modifier.fillMaxWidth().animateContentSize(androidx.compose.animation.core.tween(180)).stepEnter(step)
-            .padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            .padding(horizontal = 16.dp).padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(step.prompt, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = onChangeSteps) { Icon(Icons.Filled.Tune, t("Change the questions")) }
@@ -160,9 +165,7 @@ internal fun AddPromptSheet(
                             }
                         }
                     }
-                    Button(onClick = { titleNext(vm); advance() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Text(nextLabel, style = MaterialTheme.typography.titleMedium)
-                    }
+                    NextButton { titleNext(vm); advance() }
                 }
                 AddStep.CATEGORY -> {
                     if (s.type == TxnType.TRANSFER) {
@@ -233,6 +236,7 @@ internal fun AddPromptSheet(
                     NextButton()
                 }
             }
+            if (!bar) androidx.compose.foundation.layout.Spacer(Modifier.navigationBarsPadding())
         }
     }
 }

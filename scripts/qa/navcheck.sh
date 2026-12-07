@@ -12,7 +12,8 @@ check() {
   sleep 2
   # Home keeps its scroll position: scroll to the top before looking for its header.
   # Home's marker is its "Edit home" button (the greeting changes with the time of day and can be hidden).
-  [ "$2" = "$HOME_MARK" ] && { $A shell input swipe 540 700 540 1900 200; $A shell input swipe 540 700 540 1900 200; $A shell input swipe 540 700 540 1900 200; sleep 1; }
+  # Home is long (Recent's "See all" is far down): flick up enough times to reach the top.
+  [ "$2" = "$HOME_MARK" ] && { for i in 1 2 3 4 5 6 7 8; do $A shell input swipe 540 700 540 1900 150; done; sleep 1; }
   if has "$2"; then echo "PASS $1"; else echo "FAIL $1 (expected '$2')"; fi
 }
 home() { $A shell am force-stop app.khutru; $A shell am start -n app.khutru/.MainActivity >/dev/null; sleep 5; }

@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.consumeWindowInsets
 import app.khutru.ui.i18n.t
 
 /*
@@ -94,7 +95,9 @@ fun KPage(
     content: LazyListScope.() -> Unit,
 ) {
     Scaffold(
-        modifier = Modifier.padding(contentPadding),
+        // contentPadding (on tabs: the bottom bar and the gesture bar) already covers the system bar: consume it, or
+        // the gesture bar's height was left again as an empty strip above the bottom bar.
+        modifier = Modifier.padding(contentPadding).consumeWindowInsets(contentPadding),
         containerColor = MaterialTheme.colorScheme.background,
         // System bars plus the keyboard, counted once: content ends where the keyboard (or the bottom bar above it) starts.
         contentWindowInsets = androidx.compose.material3.ScaffoldDefaults.contentWindowInsets.union(WindowInsets.ime),
@@ -274,22 +277,36 @@ fun KMoreOptions(
     }
 }
 
+/**
+ * The main action as the bottom edge itself (Cashew style): full width, rounded top, running under the gesture bar
+ * (and riding up with the keyboard), so the thumb finds it without aiming and no empty strip sits under it. Pages
+ * (KBottomAction), sheets and prompts all end with this one bar. [bleed] stretches it past a parent's side padding.
+ */
+@Composable
+fun KBarButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, bleed: androidx.compose.ui.unit.Dp = 0.dp) {
+    val bg = if (enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    val fg = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Surface(modifier.bleedX(bleed), color = bg, contentColor = fg,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        Box(Modifier.fillMaxWidth().clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .navigationBarsPadding().imePadding().heightIn(min = 64.dp), contentAlignment = Alignment.Center) {
+            Text(text, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** Widens a child by [d] on each side, past its parent's padding (for an edge-to-edge bar in a padded column). */
+fun Modifier.bleedX(d: androidx.compose.ui.unit.Dp): Modifier = if (d == 0.dp) this else layout { m, c ->
+    val px = d.roundToPx()
+    val p = m.measure(c.copy(minWidth = c.minWidth + 2 * px, maxWidth = if (c.hasBoundedWidth) c.maxWidth + 2 * px else c.maxWidth))
+    layout((p.width - 2 * px).coerceAtLeast(0), p.height) { p.place(-px, 0) }
+}
+
 /** The page's main action, pinned to the bottom: one wide button (and an optional quiet second one). */
 @Composable
 fun KBottomAction(text: String, onClick: () -> Unit, enabled: Boolean = true, secondary: Pair<String, () -> Unit>? = null) {
-    // One action: the whole bottom edge is the button (Cashew style): full width, rounded top, running under the
-    // gesture bar, so the thumb finds it without aiming and no empty strip sits under it.
-    if (secondary == null) {
-        val bg = if (enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-        val fg = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        Surface(color = bg, contentColor = fg, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-            Box(Modifier.fillMaxWidth().clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-                .navigationBarsPadding().imePadding().heightIn(min = 64.dp), contentAlignment = Alignment.Center) {
-                Text(text, style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        return
-    }
+    // One action: the whole bottom edge is the button, as in every sheet (see KBarButton).
+    if (secondary == null) { KBarButton(text, onClick, enabled = enabled); return }
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

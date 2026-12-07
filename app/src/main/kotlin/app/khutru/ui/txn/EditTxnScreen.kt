@@ -517,11 +517,11 @@ fun EditTxnScreen(
                 val what = listOfNotNull(now.title.ifBlank { null } ?: catById[now.categoryId]?.name,
                     vm.amountMinor(now)?.let { d.money(it, vm.currencyOf(now.accountId)) }).joinToString(" · ")
                 scope.launch {
-                    vm.save().join()
+                    // One notice: "Added: Momo · Rs. 200" with Undo (the save posts it).
+                    vm.save(if (what.isNotEmpty()) t("Added: {0}", what) else t("Added")).join()
                     promptSaving = false
                     val after = vm.ui.value
-                    if (after.saved) android.widget.Toast.makeText(context, if (what.isNotEmpty()) t("Added: {0}", what) else t("Added"), android.widget.Toast.LENGTH_SHORT).show()
-                    else {
+                    if (!after.saved) {
                         // Not complete (e.g. no account yet): the full form shows what is missing.
                         promptStep = null
                         after.error?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }

@@ -34,6 +34,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,6 +68,7 @@ import app.khutru.ui.txn.TxnRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -152,11 +155,24 @@ data class EntriesState(
     val people: List<PersonEntity> = emptyList(),
 )
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : ViewModel() {
     private val zone = ZoneId.systemDefault()
     val title: String = handle.get<String>("title") ?: t("Entries")
-    val from: Long = handle.get<String>("from")?.toLongOrNull() ?: 0L
-    val to: Long = handle.get<String>("to")?.toLongOrNull() ?: Long.MAX_VALUE
+    private val from0: Long = handle.get<String>("from")?.toLongOrNull() ?: 0L
+    private val to0: Long = handle.get<String>("to")?.toLongOrNull() ?: Long.MAX_VALUE
+    /** A list of one day's entries (a tap on a chart's day) can step to the day before or after. */
+    val oneDay: Boolean = from0 > 0 && to0 < Long.MAX_VALUE &&
+        java.time.Instant.ofEpochMilli(from0).atZone(zone).toLocalDate() == java.time.Instant.ofEpochMilli(to0).atZone(zone).toLocalDate()
+    /** Days moved from the day the list opened on (only for [oneDay]). */
+    val dayShift = MutableStateFlow(0L)
+    private fun bounds(shift: Long): Pair<Long, Long> = if (shift == 0L) from0 to to0 else {
+        val day = java.time.Instant.ofEpochMilli(from0).atZone(zone).toLocalDate().plusDays(shift)
+        day.atStartOfDay(zone).toInstant().toEpochMilli() to day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+    }
+    val from: Long get() = bounds(dayShift.value).first
+    val to: Long get() = bounds(dayShift.value).second
+    fun shiftDay(by: Long) { if (oneDay) dayShift.value += by }
     val query = EntriesQuery(
         type = handle.get<String>("type")?.let { runCatching { TxnType.valueOf(it) }.getOrNull() },
         category = handle.get<String>("cat"), exact = handle.get<String>("exact") == "1",
@@ -175,7 +191,8 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
 
     // The database reads only the date range (and account); the rest is filtered here.
     val state: StateFlow<EntriesState> = combine(
-        combine(c.txns.observeRange(query.account, from, to), c.categories.categories, c.accounts.accounts) { t, cs, a -> Triple(t, cs, a) },
+        combine(dayShift.flatMapLatest { s -> bounds(s).let { (a, b) -> c.txns.observeRange(query.account, a, b) } },
+            c.categories.categories, c.accounts.accounts) { t, cs, a -> Triple(t, cs, a) },
         c.settings.display, c.people.people, tools, c.tags.tags,
     ) { (txns, cats, accs), disp, people, tl, tags ->
         val q = (tl[0] as String).trim()
@@ -240,29 +257,55 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
     var filtering by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { vm.clearSelection() }
-    androidx.activity.compose.BackHandler(enabled = !selecting && s.query.isNotBlank()) { vm.setSearch("") }
+    // The search box shows only once the search icon is tapped.
+    var searchOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(s.query.isNotBlank()) }
+    fun closeSearch() { vm.setSearch(""); searchOpen = false }
+    androidx.activity.compose.BackHandler(enabled = !selecting && (searchOpen || s.query.isNotBlank())) { closeSearch() }
+    val shift by vm.dayShift.collectAsStateWithLifecycle()
+    val day = remember(shift) { java.time.Instant.ofEpochMilli(vm.from).atZone(d.zone).toLocalDate() }
+    // A chart's day opens titled with its date: the title follows the day as it steps.
+    val title = if (vm.oneDay && shift != 0L && vm.title == d.date(day.minusDays(shift))) d.date(day) else vm.title
     val toolCount = app.khutru.ui.txn.toolCount(s.filter, s.personFilter, s.sort)
     val personNames = s.people.associate { it.id to it.name }
     val choices = remember(s.categories, s.accounts, s.people, s.tags) { app.khutru.ui.txn.FilterChoices(s.categories, s.accounts, s.people, s.tags) }
-    val dates = if (vm.from > 0 && vm.to < Long.MAX_VALUE) d.date(vm.from) + " – " + d.date(vm.to) else t("All dates")
+    val dates = if (vm.oneDay) d.date(vm.from) else if (vm.from > 0 && vm.to < Long.MAX_VALUE) d.date(vm.from) + " – " + d.date(vm.to) else t("All dates")
     // Today and Yesterday get the date after them; decided on the day itself, not on the (translated) header text.
     val today = LocalDate.now(d.zone)
     KPage(
-        title = vm.title,
+        title = title,
         onBack = onBack,
-        subtitle = if (!s.ready) dates else dates + "\n" + tCount(s.count, "{0} entry", "{0} entries") + " · " + t("{0} total", d.money(s.total)),
+        // One day: the day row under the title shows the date.
+        subtitle = if (!s.ready) dates else (if (vm.oneDay) "" else dates + "\n") + tCount(s.count, "{0} entry", "{0} entries") + " · " + t("{0} total", d.money(s.total)),
         actions = {
             if (selecting) {
                 Text(t("{0} selected", selected.size), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 4.dp))
                 TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" " + t("Spent by")) }
                 IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, t("Cancel selection")) }
-            } else app.khutru.ui.txn.FilterButton(toolCount) { filtering = true }
+            } else {
+                app.khutru.ui.txn.SearchToggle(searchOpen, onOpen = { searchOpen = true }, onClose = ::closeSearch, label = t("Search these entries"))
+                app.khutru.ui.txn.FilterButton(toolCount) { filtering = true }
+            }
         },
     ) {
         if (!s.ready) return@KPage
-        item(key = "search") {
-            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = t("Search these entries"), autoFocus = false,
+        if (searchOpen) item(key = "search") {
+            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = t("Search these entries"), autoFocus = s.query.isBlank(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        // One day's entries: step to the day before or after.
+        if (vm.oneDay) item(key = "day") {
+            app.khutru.ui.components.KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { vm.shiftDay(-1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, t("Day before")) }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(d.date(day), style = MaterialTheme.typography.titleMedium)
+                        Text(d.altDate(day), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { vm.shiftDay(1) }, enabled = day < today) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, t("Day after"))
+                    }
+                }
+            }
         }
         // What is on, each with ✕ to take it off; tapping one opens the sheet.
         if (toolCount > 0) item(key = "tools") {

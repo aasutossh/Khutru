@@ -482,7 +482,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
 
     fun categoryTypeFor(t: TxnType): CategoryType = if (t == TxnType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
 
-    fun save() = viewModelScope.launch {
+    fun save(label: String? = null) = viewModelScope.launch {
         val s = _ui.value
         if (s.loanMode != null) return@launch saveLoan(s)
         val account = s.accountId ?: return@launch fail("Choose an account")
@@ -516,10 +516,12 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             pendingReceipts.value = emptyList()
             // A new hand-made entry can be taken back at once (not one from a bank SMS: that would leave the message
             // marked as added).
+            // One notice per save: [label] (e.g. "Added: Momo · Rs. 200") when given, else "Saved".
+            val text = label ?: t("Saved")
             if (s.isNew && inboxId == null) {
                 val id = s.id
-                app.khutru.ui.components.Notices.undoable(t("Saved")) { c.txns.saveCharge(id, null, ""); c.txns.delete(id) }
-            }
+                app.khutru.ui.components.Notices.undoable(text) { c.txns.saveCharge(id, null, ""); c.txns.delete(id) }
+            } else if (label != null) app.khutru.ui.components.Notices.post(text)
             _ui.update { it.copy(saved = true) }
         } catch (e: TxnValidationException) {
             fail(e.message ?: "Cannot save")

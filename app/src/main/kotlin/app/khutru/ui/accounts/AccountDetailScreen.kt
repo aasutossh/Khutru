@@ -232,6 +232,10 @@ fun AccountDetailScreen(
     var correcting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var filtering by remember { mutableStateOf(false) }
+    // The search box shows only once the search icon (by Entries) is tapped.
+    var searchOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    fun closeSearch() { vm.setSearch(""); searchOpen = false }
+    androidx.activity.compose.BackHandler(enabled = searchOpen) { closeSearch() }
     val isCard = a.kind == AccountKind.CREDIT_CARD
 
     KPage(
@@ -295,11 +299,14 @@ fun AccountDetailScreen(
         item(key = "entries-h") {
             Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { KSectionLabel(t("Entries")) }
-                if (s.rows.isNotEmpty()) app.khutru.ui.txn.FilterButton(tools) { filtering = true }
+                if (s.rows.isNotEmpty()) {
+                    app.khutru.ui.txn.SearchToggle(searchOpen, onOpen = { searchOpen = true }, onClose = ::closeSearch, label = t("Search {0}", a.name))
+                    app.khutru.ui.txn.FilterButton(tools) { filtering = true }
+                }
             }
         }
-        if (s.rows.isNotEmpty()) item(key = "entries-search") {
-            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = t("Search {0}", a.name), autoFocus = false,
+        if (s.rows.isNotEmpty() && searchOpen) item(key = "entries-search") {
+            app.khutru.ui.txn.CompactSearchField(s.query, vm::setSearch, placeholder = t("Search {0}", a.name), autoFocus = s.query.isBlank(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         }
         if (tools > 0) item(key = "entries-tools") {

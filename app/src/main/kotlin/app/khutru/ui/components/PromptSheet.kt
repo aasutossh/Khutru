@@ -1,6 +1,7 @@
 package app.khutru.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -85,23 +86,24 @@ fun KPromptSheet(
         withFrameNanos { }
         runCatching { fields.requestFocus() }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null) {
-        Column(
-            Modifier.fillMaxWidth().animateContentSize(androidx.compose.animation.core.tween(180)).stepEnter(question)
-                .focusRequester(fields).focusGroup()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(question, Modifier.padding(start = 4.dp).semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            // A page opened from here would sit behind this sheet's window: no "+ Account" in pickers inside it.
-            androidx.compose.runtime.CompositionLocalProvider(app.khutru.ui.txn.LocalAddAccount provides null) { content() }
-            Button(onClick = { later(onPrimary) }, enabled = primaryEnabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text(primaryLabel, style = MaterialTheme.typography.titleMedium)
+    // Only the status bar inset on the sheet: the bottom bar runs under the gesture bar and pads itself (keyboard included).
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null,
+        contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets.statusBars }) {
+        Column(Modifier.fillMaxWidth().animateContentSize(androidx.compose.animation.core.tween(180))) {
+            Column(
+                Modifier.weight(1f, fill = false).stepEnter(question).focusRequester(fields).focusGroup()
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(question, Modifier.padding(start = 4.dp).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                // A page opened from here would sit behind this sheet's window: no "+ Account" in pickers inside it.
+                androidx.compose.runtime.CompositionLocalProvider(app.khutru.ui.txn.LocalAddAccount provides null) { content() }
             }
             onSkip?.let { skip ->
-                TextButton(onClick = { later(skip) }, Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) { Text(t("Skip")) }
+                TextButton(onClick = { later(skip) }, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp).heightIn(min = 48.dp)) { Text(t("Skip")) }
             }
+            KBarButton(primaryLabel, { later(onPrimary) }, enabled = primaryEnabled)
         }
     }
 }

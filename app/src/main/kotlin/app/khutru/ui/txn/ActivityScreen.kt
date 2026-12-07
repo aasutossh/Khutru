@@ -365,8 +365,11 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
     val selecting = selected.isNotEmpty()
     // Typing in the search box searches every entry; the month switcher steps aside meanwhile.
     val searching = s.query.isNotBlank()
+    // The search box shows only once the search icon is tapped (it took a row of space on every visit).
+    var searchOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(searching) }
+    fun closeSearch() { vm.setQuery(""); searchOpen = false }
     androidx.activity.compose.BackHandler(enabled = selecting) { vm.clearSelection() }
-    androidx.activity.compose.BackHandler(enabled = !selecting && searching) { vm.setQuery("") }
+    androidx.activity.compose.BackHandler(enabled = !selecting && (searching || searchOpen)) { closeSearch() }
     val personNames = s.people.associate { it.id to it.name }
     KPage(
         title = t("Activity"),
@@ -377,12 +380,15 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                 TextButton(onClick = vm::selectAllShown) { Text(t("All")) }
                 TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" " + t("Spent by")) }
                 IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, t("Cancel selection")) }
-            } else FilterButton(filterCount) { filtering = true }
+            } else {
+                SearchToggle(searchOpen, onOpen = { searchOpen = true }, onClose = ::closeSearch, label = t("Search all entries"))
+                FilterButton(filterCount) { filtering = true }
+            }
         },
     ) {
-        item(key = "search") {
+        if (searchOpen) item(key = "search") {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                CompactSearchField(s.query, vm::setQuery, placeholder = t("Search all entries"), autoFocus = false, modifier = Modifier.fillMaxWidth())
+                CompactSearchField(s.query, vm::setQuery, placeholder = t("Search all entries"), autoFocus = !searching, modifier = Modifier.fillMaxWidth())
                 if (searching) Text(
                     s.days.sumOf { it.second.size }.let { n -> if (n >= SEARCH_LIMIT) t("Newest {0} matches shown: add a word to narrow it down", n) else t("{0} found in all entries", n) },
                     Modifier.padding(start = 8.dp, top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -562,6 +568,12 @@ private fun periodLabel(s: ActivityState, d: app.khutru.ui.components.Display): 
     val r = s.range ?: return d.month(s.monthAnchor)
     return d.range(r.first, r.second)
 }
+
+/** The top-bar search icon: opens the search box (which then shows under the title); ✕ closes and clears it. */
+@Composable
+internal fun SearchToggle(open: Boolean, onOpen: () -> Unit, onClose: () -> Unit, label: String) =
+    if (open) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, t("Close search")) }
+    else IconButton(onClick = onOpen) { Icon(Icons.Filled.Search, label) }
 
 /** Rounded, borderless search box: a 48dp pill, not a full 56dp text field. */
 @Composable
