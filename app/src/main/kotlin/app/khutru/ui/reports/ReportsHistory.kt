@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.khutru.core.calendar.FiscalYear
 import app.khutru.core.calendar.PeriodType
 import app.khutru.core.report.FlowBucket
@@ -122,9 +123,10 @@ private fun HistoryChart(s: ReportsState, h: List<FlowBucket>, act: ReportAction
             val avgIn = done.sumOf { it.income } / done.size / 100 * 100
             val avgOut = done.sumOf { it.expense } / done.size / 100 * 100
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Average(t("Average spent"), d.money(avgOut, compact = true), MoneyColors.expense(), Modifier.weight(1f))
-                Average(t("Average in"), d.money(avgIn, compact = true), MoneyColors.income(), Modifier.weight(1f))
-                Average(t("Average left"), d.money(avgIn - avgOut, compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                // Full amounts (shrunk to fit), so "Rs. 1L" never sits beside "Rs. 93,750".
+                Average(t("Average spent"), d.money(avgOut), MoneyColors.expense(), Modifier.weight(1f))
+                Average(t("Average in"), d.money(avgIn), MoneyColors.income(), Modifier.weight(1f))
+                Average(t("Average left"), d.money(avgIn - avgOut), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
             }
             ChartCaption(tCount(done.size, "Over the last {0} finished period", "Over the last {0} finished periods"))
         }
@@ -135,7 +137,8 @@ private fun HistoryChart(s: ReportsState, h: List<FlowBucket>, act: ReportAction
 private fun Average(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 16.sp))
     }
 }
 
