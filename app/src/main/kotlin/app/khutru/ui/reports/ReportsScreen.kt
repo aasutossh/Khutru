@@ -480,13 +480,13 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // History picks its own periods, so the period choice hides there.
-                    if (tab != 4) DropPill(choice.label, t("Period"), RangeChoice.entries.map { it.label }) { i -> vm.choice.value = RangeChoice.entries[i] }
+                    if (tab != HISTORY_TAB) DropPill(choice.label, t("Period"), RangeChoice.entries.map { it.label }) { i -> vm.choice.value = RangeChoice.entries[i] }
                     else DropPill(cycle.type.cycleName(), t("Each period is"), HISTORY_TYPES.map { it.cycleName() }) { i -> vm.setHistory(cycle.copy(type = HISTORY_TYPES[i])) }
                     androidx.compose.material3.FilterChip(filterCount > 0, { filtering = true },
                         label = { Text(if (filterCount > 0) t("Filter · {0}", filterCount) else t("Filter")) },
                         leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.FilterList, null, Modifier.size(18.dp)) })
                 }
-                if (tab == 4) Unit
+                if (tab == HISTORY_TAB) Unit
                 else if (choice == RangeChoice.CUSTOM) Row {
                     TextButton(onClick = { pick = "from" }) { Text(t("From {0}", d.date(custom.first))) }
                     TextButton(onClick = { pick = "to" }) { Text(t("To {0}", d.date(custom.second))) }
@@ -503,25 +503,26 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
         val range = s.range
         if (!s.ready || range == null) return@KPage
 
-        // Four tabs instead of one long scroll: the overview, what the money went on, who and which account, and patterns.
+        // Tabs instead of one long scroll: the overview, past periods, what the money went on, who and which account,
+        // and patterns. History sits second and the names stay short, so a phone shows it without scrolling the row.
         stickyHeader(key = "tabs") {
             PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.background,
                 modifier = Modifier.padding(bottom = 6.dp)) {
-                listOf("Overview", "Categories", "People & accounts", "Patterns", "History").forEachIndexed { i, name ->
+                listOf("Overview", "History", "Categories", "People", "Patterns").forEachIndexed { i, name ->
                     Tab(tab == i, { tab = i }, text = { Text(t(name)) })
                 }
             }
         }
         when (tab) {
             0 -> overviewTab(s, act)
-            1 -> categoriesTab(s, act, tags, showCharges)
-            2 -> peopleTab(s, act, showPeople)
-            3 -> patternsTab(s, range, act)
-            else -> historyTab(s, cycle, vm::setHistory, act)
+            HISTORY_TAB -> historyTab(s, cycle, vm::setHistory, act)
+            2 -> categoriesTab(s, act, tags, showCharges)
+            3 -> peopleTab(s, act, showPeople)
+            else -> patternsTab(s, range, act)
         }
     }
     // History reads older entries only while it shows.
-    LaunchedEffect(tab) { vm.setHistory(vm.history.value.copy(on = tab == 4)) }
+    LaunchedEffect(tab) { vm.setHistory(vm.history.value.copy(on = tab == HISTORY_TAB)) }
 
     if (exporting) ExportDialog(exportTables(s, d), onDismiss = { exporting = false })
     if (filtering) app.khutru.ui.txn.EntryFilterSheet(s.filter, s.personFilter, app.khutru.ui.txn.EntrySort.NEWEST, choices,

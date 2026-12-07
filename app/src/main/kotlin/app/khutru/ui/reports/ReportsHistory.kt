@@ -38,6 +38,9 @@ import app.khutru.ui.components.MoneyColors
 import app.khutru.ui.i18n.t
 import app.khutru.ui.i18n.tCount
 
+/** History's place in the Reports tab row. */
+internal const val HISTORY_TAB = 1
+
 /** The cycles History can step through. */
 internal val HISTORY_TYPES = listOf(PeriodType.WEEK, PeriodType.MONTH, PeriodType.FISCAL_YEAR)
 
