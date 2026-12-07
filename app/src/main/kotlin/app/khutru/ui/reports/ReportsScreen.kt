@@ -64,6 +64,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.khutru.AppContainer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Spacer
 import app.khutru.core.calendar.DateRange
 import app.khutru.core.calendar.PeriodCalculator
 import app.khutru.core.calendar.PeriodType
@@ -179,7 +181,23 @@ data class ReportsState(
     /** Reports for one person: null = everyone, [app.khutru.ui.txn.NOT_SET] = expenses without a person. */
     val personFilter: String? = null,
     val filter: app.khutru.ui.txn.ActivityFilter = app.khutru.ui.txn.ActivityFilter(),
+    /** Money lent and borrowed in the range (loan transfers), and bills due in it; null while filters are on. */
+    val owed: Owed? = null,
+    /** Money in minus out, added up day by day through the range (to today while it runs). */
+    val cashFlow: List<Pair<LocalDate, Long>> = emptyList(),
+    /** History tab: the current period and those before it, oldest first; empty while the tab is not showing. */
+    val history: List<FlowBucket> = emptyList(),
 )
+
+/** History tab: [count] periods of [type] (week, month or fiscal year) back from today. */
+data class HistoryCycle(val type: PeriodType = PeriodType.MONTH, val count: Int = 8, val on: Boolean = false) {
+    companion object { const val MIN = 3; const val MAX = 24 }
+}
+
+data class CountedSum(val amount: Long, val count: Int)
+data class Owed(val lent: CountedSum, val borrowed: CountedSum, val upcoming: CountedSum, val overdue: CountedSum) {
+    val any: Boolean get() = lent.count + borrowed.count + upcoming.count + overdue.count > 0
+}
 
 class ReportsViewModel(private val c: AppContainer) : ViewModel() {
     private val born = System.nanoTime()
@@ -192,7 +210,11 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
     private data class Inputs(val choice: RangeChoice, val custom: Pair<LocalDate, LocalDate>, val drill: Pair<String, String>?,
         val people: List<app.khutru.data.db.PersonEntity>, val person: String?,
         val filter: app.khutru.ui.txn.ActivityFilter = app.khutru.ui.txn.ActivityFilter(),
-        val tagged: Set<String> = emptySet(), val withReceipt: Set<String> = emptySet())
+        val tagged: Set<String> = emptySet(), val withReceipt: Set<String> = emptySet(),
+        val history: HistoryCycle = HistoryCycle())
+
+    /** The History tab's cycle; [HistoryCycle.on] while the tab shows, so its older entries are read only then. */
+    val history = MutableStateFlow(HistoryCycle())
 
     /** Filters on every report (Sort and filter, less the sort); spent by is [personFilter]. */
     val filter = MutableStateFlow(app.khutru.ui.txn.ActivityFilter())
@@ -216,8 +238,8 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
 
     private val inputs = combine(
         combine(choice, custom, drill, c.people.people, personFilter) { a, b, d, p, f -> Inputs(a, b, d, p, f) },
-        filter, app.khutru.ui.txn.filterLookups(c, filter),
-    ) { inp, f, look -> inp.copy(filter = f, tagged = look.first, withReceipt = look.second) }
+        filter, app.khutru.ui.txn.filterLookups(c, filter), history,
+    ) { inp, f, look, h -> inp.copy(filter = f, tagged = look.first, withReceipt = look.second, history = h) }
 
     /**
      * Reports read only the entries they can show: the range, the period before it, the same period last year and
@@ -226,20 +248,31 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
      */
     private fun windowStart(inp: Inputs, disp: app.khutru.settings.DisplaySettings): LocalDate {
         val today = LocalDate.now(zone)
-        val range = rangeFor(inp.choice, inp.custom, PeriodCalculator(disp.calendar), today)
-        return listOf(range.start.minusDays(range.days.toLong() + 1), range.start.minusYears(1).minusDays(35),
-            today.withDayOfMonth(1).minusMonths(13)).min()
+        val p = PeriodCalculator(disp.calendar)
+        val range = rangeFor(inp.choice, inp.custom, p, today)
+        return listOfNotNull(range.start.minusDays(range.days.toLong() + 1), range.start.minusYears(1).minusDays(35),
+            today.withDayOfMonth(1).minusMonths(13), inp.history.takeIf { it.on }?.let { historyStart(it, p, today) }).min()
     }
 
-    private class Window(val from: LocalDate, val txns: List<app.khutru.data.db.TxnWithLines>, val before: Map<String, Long>)
+    private fun historyStart(h: HistoryCycle, p: PeriodCalculator, today: LocalDate): LocalDate {
+        var x = p.periodContaining(today, h.type)
+        repeat(h.count - 1) { x = p.previous(x) }
+        return x.start
+    }
+
+    fun setHistory(h: HistoryCycle) { history.value = h.copy(count = h.count.coerceIn(HistoryCycle.MIN, HistoryCycle.MAX)) }
+
+    private class Window(val from: LocalDate, val txns: List<app.khutru.data.db.TxnWithLines>, val before: Map<String, Long>,
+        val loans: List<app.khutru.data.db.LoanEntity>, val due: List<app.khutru.data.db.TxnWithLines>)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val window = combine(inputs, c.settings.display) { inp, disp -> windowStart(inp, disp) }
         .distinctUntilChanged()
         .flatMapLatest { from ->
             val ms = from.atStartOfDay(zone).toInstant().toEpochMilli()
-            combine(c.db.txns().observePostedFrom(ms), c.db.accounts().observeBalancesBefore(ms)) { t, b ->
-                Window(from, t, b.associate { it.accountId to it.balance })
+            combine(c.db.txns().observePostedFrom(ms), c.db.accounts().observeBalancesBefore(ms),
+                c.db.loans().observeAll(), c.db.txns().observeDue()) { t, b, l, due ->
+                Window(from, t, b.associate { it.accountId to it.balance }, l, due)
             }
         }
 
@@ -307,7 +340,28 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         val chargeNames = app.khutru.data.CHARGE_NAMES.values.map { it.lowercase() }.toSet()
         fun chargesIn(rg: DateRange) = feesParent?.let { id -> r.categoryBreakdown(rg, income = false, parentId = id).filter { it.name.lowercase() in chargeNames && it.amount > 0 } }.orEmpty()
         val worthRange = if (range.days < 90) DateRange(periods.resolve(RangePreset.THIS_MONTH, today).start.minusMonths(11), range.endInclusive) else range
+        fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+        fun inRange(ms: Long) = day(ms).let { !it.isBefore(range.start) && !it.isAfter(range.endInclusive) }
+        // Lent and borrowed are loan transfers, so they show for the whole household only (filters would drop them).
+        val owed = if (af.count > 0 || inp.person != null) null else {
+            val loans = win.loans.associateBy { it.id }
+            var lent = CountedSum(0, 0); var borrowed = CountedSum(0, 0)
+            allTxns.forEach { t ->
+                val x = t.txn
+                val loan = x.loanId?.let(loans::get) ?: return@forEach
+                if (x.type != app.khutru.data.db.TxnType.TRANSFER || !inRange(x.date)) return@forEach
+                if (loan.direction == "LENT" && x.toAccountId == loan.accountId) lent = CountedSum(lent.amount + x.amount, lent.count + 1)
+                if (loan.direction != "LENT" && x.accountId == loan.accountId) borrowed = CountedSum(borrowed.amount + x.amount, borrowed.count + 1)
+            }
+            // Bills not paid yet: those dated before today are overdue.
+            val bills = win.due.map { it.txn }.filter { it.type != app.khutru.data.db.TxnType.INCOME && inRange(it.date) }
+            val (late, coming) = bills.partition { day(it.date).isBefore(today) }
+            Owed(lent, borrowed, CountedSum(coming.sumOf { it.amount }, coming.size), CountedSum(late.sumOf { it.amount }, late.size))
+        }
         ReportsState(
+            owed = owed,
+            cashFlow = r.runningNet(range, until = today),
+            history = if (inp.history.on) r.periodHistory(inp.history.type, today, inp.history.count, from = win.from) else emptyList(),
             ready = true, range = range, bucket = bucket,
             totals = r.totals(range), previous = r.totals(prevRange), lastYear = r.totals(toDate(periods.samePeriodLastYear(range))),
             toDateDays = elapsed, movers = movers,
@@ -360,7 +414,7 @@ fun exportTables(s: ReportsState, d: Display): List<ReportTable> {
 }
 
 /** What the report screen can open. */
-private class ReportActions(
+internal class ReportActions(
     val onOpenTxn: (String) -> Unit,
     val onOpenTag: (String) -> Unit,
     val onOpenYear: () -> Unit,
@@ -404,6 +458,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
     var exporting by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val cycle by vm.history.collectAsStateWithLifecycle()
     val choices by vm.choices.collectAsStateWithLifecycle()
     var filtering by remember { mutableStateOf(false) }
     val filterCount = app.khutru.ui.txn.toolCount(s.filter, s.personFilter, app.khutru.ui.txn.EntrySort.NEWEST)
@@ -424,12 +479,15 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
         item(key = "filters") {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DropPill(choice.label, t("Period"), RangeChoice.entries.map { it.label }) { i -> vm.choice.value = RangeChoice.entries[i] }
+                    // History picks its own periods, so the period choice hides there.
+                    if (tab != 4) DropPill(choice.label, t("Period"), RangeChoice.entries.map { it.label }) { i -> vm.choice.value = RangeChoice.entries[i] }
+                    else DropPill(cycle.type.cycleName(), t("Each period is"), HISTORY_TYPES.map { it.cycleName() }) { i -> vm.setHistory(cycle.copy(type = HISTORY_TYPES[i])) }
                     androidx.compose.material3.FilterChip(filterCount > 0, { filtering = true },
                         label = { Text(if (filterCount > 0) t("Filter · {0}", filterCount) else t("Filter")) },
                         leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.FilterList, null, Modifier.size(18.dp)) })
                 }
-                if (choice == RangeChoice.CUSTOM) Row {
+                if (tab == 4) Unit
+                else if (choice == RangeChoice.CUSTOM) Row {
                     TextButton(onClick = { pick = "from" }) { Text(t("From {0}", d.date(custom.first))) }
                     TextButton(onClick = { pick = "to" }) { Text(t("To {0}", d.date(custom.second))) }
                 } else s.range?.let {
@@ -449,7 +507,7 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
         stickyHeader(key = "tabs") {
             PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 16.dp, containerColor = MaterialTheme.colorScheme.background,
                 modifier = Modifier.padding(bottom = 6.dp)) {
-                listOf("Overview", "Categories", "People & accounts", "Patterns").forEachIndexed { i, name ->
+                listOf("Overview", "Categories", "People & accounts", "Patterns", "History").forEachIndexed { i, name ->
                     Tab(tab == i, { tab = i }, text = { Text(t(name)) })
                 }
             }
@@ -458,9 +516,12 @@ fun ReportsScreen(contentPadding: PaddingValues, onOpenTxn: (String) -> Unit = {
             0 -> overviewTab(s, act)
             1 -> categoriesTab(s, act, tags, showCharges)
             2 -> peopleTab(s, act, showPeople)
-            else -> patternsTab(s, range, act)
+            3 -> patternsTab(s, range, act)
+            else -> historyTab(s, cycle, vm::setHistory, act)
         }
     }
+    // History reads older entries only while it shows.
+    LaunchedEffect(tab) { vm.setHistory(vm.history.value.copy(on = tab == 4)) }
 
     if (exporting) ExportDialog(exportTables(s, d), onDismiss = { exporting = false })
     if (filtering) app.khutru.ui.txn.EntryFilterSheet(s.filter, s.personFilter, app.khutru.ui.txn.EntrySort.NEWEST, choices,
@@ -497,6 +558,18 @@ private fun LazyListScope.overviewTab(s: ReportsState, act: ReportActions) {
                         else t("Hardest month: {0} · saved {1}", d.month(it.period.start), d.money(it.net)))
                 }
             }
+        }
+    }
+    // Cash flow: in minus out, added up day by day; a tap lists that day's entries.
+    if (s.cashFlow.size >= 2 && s.cashFlow.any { it.second != 0L }) item(key = "cash-flow") {
+        val d = LocalDisplay.current
+        KCard {
+            KCardTitle(t("Cash flow"), t("Money in minus out, added up day by day"))
+            BalanceLine(s.cashFlow.map { it.first }, s.cashFlow.map { it.second }, d.home, onTap = { i ->
+                val day = s.cashFlow[i].first
+                act.onOpenEntries(entriesRoute(d.date(day), DateRange(day, day), person = s.personFilter))
+            })
+            ChartCaption(t("At the end: {0}", d.money(s.cashFlow.last().second)))
         }
     }
     if (s.largest.isNotEmpty()) item(key = "largest") {
@@ -691,9 +764,27 @@ private fun SummaryCard(s: ReportsState, act: ReportActions) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // Income and Spent open the entries behind them.
             fun open(title: String, type: TxnType) = { s.range?.let { r -> act.onOpenEntries(entriesRoute(title, r, type, person = s.personFilter)) }; Unit }
-            Metric(t("Income"), d.money(s.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f), onClick = open(t("Income"), TxnType.INCOME))
-            Metric(t("Spent"), d.money(s.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f), onClick = open(t("Spent"), TxnType.EXPENSE))
+            Metric(t("Income"), d.money(s.totals.income, compact = true), MoneyColors.income(), Modifier.weight(1f), onClick = open(t("Income"), TxnType.INCOME),
+                note = entriesCount(s.totals.incomeCount))
+            Metric(t("Spent"), d.money(s.totals.expense, compact = true), MoneyColors.expense(), Modifier.weight(1f), onClick = open(t("Spent"), TxnType.EXPENSE),
+                note = entriesCount(s.totals.expenseCount))
             Metric(t("Left"), d.money(s.totals.net, compact = true), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+        }
+        // Lent, borrowed and bills still to pay in the period (Cashew's other totals); only those with any.
+        s.owed?.takeIf { it.any }?.let { o ->
+            val ink = MaterialTheme.colorScheme.onSurface
+            val parts = listOf(t("Lent") to o.lent, t("Borrowed") to o.borrowed, t("Upcoming bills") to o.upcoming, t("Overdue bills") to o.overdue)
+                .filter { it.second.count > 0 }
+            KDivider()
+            parts.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { (label, v) ->
+                        Metric(label, d.money(v.amount, compact = true), if (label == t("Overdue bills")) MoneyColors.expense() else ink, Modifier.weight(1f),
+                            note = entriesCount(v.count))
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
         s.totals.savingsRate?.let { Text(t("You kept {0} of your income", d.percent(it)), style = MaterialTheme.typography.bodyMedium) }
         val vsPrevious = change(d, s.totals.expense, s.previous.expense)
@@ -710,7 +801,10 @@ private fun change(d: Display, now: Long, before: Long): String = when {
 }
 
 @Composable
-private fun Metric(label: String, value: String, color: Color, modifier: Modifier, onClick: (() -> Unit)? = null) {
+private fun entriesCount(n: Int): String = tCount(n, "{0} entry", "{0} entries")
+
+@Composable
+private fun Metric(label: String, value: String, color: Color, modifier: Modifier, onClick: (() -> Unit)? = null, note: String? = null) {
     Column(if (onClick == null) modifier else modifier.heightIn(min = 48.dp).clickable(onClickLabel = t("See the entries"), onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -719,6 +813,7 @@ private fun Metric(label: String, value: String, color: Color, modifier: Modifie
         // Shrinks to fit its third of the card, so three amounts never run into each other.
         Text(value, style = MaterialTheme.typography.titleLarge, color = color, fontWeight = FontWeight.Bold, maxLines = 1,
             autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 22.sp))
+        note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
     }
 }
 

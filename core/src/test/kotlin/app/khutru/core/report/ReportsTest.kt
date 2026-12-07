@@ -57,6 +57,24 @@ class ReportsTest {
         assertEquals(27_500_00, t.expense)
         assertEquals(-200_00, t.adjustments)
         assertEquals(52_500_00, t.net)
+        assertEquals(1, t.incomeCount)
+        assertEquals(4, t.expenseCount)
+    }
+
+    @Test fun runningNetAddsUpInMinusOutByDay() {
+        val run = r.runningNet(DateRange(d(10, 1), d(10, 31)), until = d(10, 5))
+        assertEquals(listOf(80_000_00L, 60_000_00L, 60_000_00L, 60_000_00L, 58_500_00L), run.map { it.second })
+        assertEquals(d(10, 5), run.last().first)
+        assertTrue(r.runningNet(DateRange(d(10, 1), d(10, 31)), until = d(9, 1)).isEmpty())
+    }
+
+    @Test fun periodHistoryListsEarlierPeriodsOldestFirst() {
+        val h = r.periodHistory(PeriodType.MONTH, d(11, 20), 3)
+        assertEquals(listOf(d(9, 1), d(10, 1), d(11, 1)), h.map { it.period.start })
+        assertEquals(listOf(0L, 21_500_00L, 6_000_00L), h.map { it.expense })
+        assertEquals(80_000_00L, h[1].income)
+        // Periods before the entries that were read are left out.
+        assertEquals(2, r.periodHistory(PeriodType.MONTH, d(11, 20), 3, from = d(10, 1)).size)
     }
 
     @Test fun incomeExpenseByMonth() {

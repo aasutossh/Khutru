@@ -18,7 +18,7 @@ data class FlowBucket(val period: Period, val income: Long, val expense: Long) {
     val savingsRate: Double? get() = if (income > 0) net.toDouble() / income else null
 }
 
-data class FlowTotals(val income: Long, val expense: Long, val adjustments: Long) {
+data class FlowTotals(val income: Long, val expense: Long, val adjustments: Long, val incomeCount: Int = 0, val expenseCount: Int = 0) {
     val net: Long get() = income - expense
     val savingsRate: Double? get() = if (income > 0) net.toDouble() / income else null
 }
@@ -104,16 +104,49 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
     }
 
     fun totals(range: DateRange): FlowTotals {
-        var inc = 0L; var exp = 0L; var adj = 0L
+        var inc = 0L; var exp = 0L; var adj = 0L; var ni = 0; var ne = 0
         ledger.entriesIn(range).filter { it.accountId in ledger.accounts }.forEach {
             when (it.type) {
-                EntryType.INCOME -> inc += it.amount
-                EntryType.EXPENSE -> exp += it.amount
+                EntryType.INCOME -> { inc += it.amount; ni++ }
+                EntryType.EXPENSE -> { exp += it.amount; ne++ }
                 EntryType.ADJUSTMENT -> adj += it.amount
                 EntryType.TRANSFER -> Unit
             }
         }
-        return FlowTotals(inc, exp, adj)
+        return FlowTotals(inc, exp, adj, ni, ne)
+    }
+
+    /**
+     * Cash flow: money in minus money out, added up day by day from the first day of [range] to its last (or
+     * [until], when the range runs past it). Transfers and corrections are left out.
+     */
+    fun runningNet(range: DateRange, until: LocalDate = range.endInclusive): List<Pair<LocalDate, Long>> {
+        val end = minOf(range.endInclusive, until)
+        if (end.isBefore(range.start)) return emptyList()
+        val byDay = HashMap<LocalDate, Long>()
+        ledger.flowsIn(DateRange(range.start, end)).forEach { e ->
+            val d = when (e.type) { EntryType.INCOME -> e.amount; EntryType.EXPENSE -> -e.amount; else -> 0L }
+            if (d != 0L) byDay[e.date] = (byDay[e.date] ?: 0L) + d
+        }
+        var run = 0L
+        return generateSequence(range.start) { it.plusDays(1) }.takeWhile { !it.isAfter(end) }.map { day ->
+            run += byDay[day] ?: 0L
+            day to run
+        }.toList()
+    }
+
+    /**
+     * The [type] period holding [today] and the [count] - 1 before it, oldest first, with money in and out for each
+     * (the current one so far). Periods starting before [from] are left out, since their entries were not read.
+     */
+    fun periodHistory(type: PeriodType, today: LocalDate, count: Int, from: LocalDate = LocalDate.MIN): List<FlowBucket> {
+        val out = ArrayList<Period>()
+        var p = periods.periodContaining(today, type)
+        while (out.size < count && !p.start.isBefore(from)) { out.add(p); p = periods.previous(p) }
+        return out.asReversed().map { pr ->
+            val t = totals(pr.range)
+            FlowBucket(pr, t.income, t.expense)
+        }
     }
 
     fun incomeExpense(range: DateRange, bucket: PeriodType): List<FlowBucket> =
