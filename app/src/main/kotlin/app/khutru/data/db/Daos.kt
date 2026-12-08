@@ -236,6 +236,10 @@ interface TxnDao {
     @Query("SELECT MIN(date) FROM txn WHERE deleted = 0 AND status = 'POSTED'")
     fun firstDate(): Flow<Long?>
 
+    /** Entries added (on any day's date) since [since]: the daily reminder stays quiet once something was added today. */
+    @Query("SELECT EXISTS(SELECT 1 FROM txn WHERE deleted = 0 AND createdAt >= :since)")
+    suspend fun addedSince(since: Long): Boolean
+
     @Query("SELECT COUNT(*) FROM txn WHERE deleted = 0 AND status = 'POSTED' AND (accountId = :accountId OR toAccountId = :accountId) AND date < :before")
     fun countBefore(accountId: String, before: Long): Flow<Int>
 

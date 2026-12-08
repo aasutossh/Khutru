@@ -90,7 +90,12 @@ class SettingsRepository(private val context: Context) {
         val salary = stringPreferencesKey("salary_profile")
         val sync = stringPreferencesKey("sync_state")
         val smsPatterns = stringPreferencesKey("sms_user_patterns")
+        val reminder = intPreferencesKey("daily_reminder_minute")
     }
+
+    /** Daily "Did you add today's spending?" reminder: minute of the day (20:00 by default), or [REMINDER_OFF]. */
+    val reminderMinute: Flow<Int> = context.dataStore.data.map { it[Keys.reminder] ?: DEFAULT_REMINDER }.distinctUntilChanged()
+    suspend fun setReminderMinute(minute: Int) = context.dataStore.edit { it[Keys.reminder] = minute }
 
     val appearance: Flow<AppearanceSettings> = context.dataStore.data.map { p ->
         AppearanceSettings(
@@ -265,6 +270,8 @@ private inline fun <reified E : Enum<E>> String?.enumOr(default: E): E =
     this?.let { runCatching { enumValueOf<E>(it) }.getOrNull() } ?: default
 
 private const val PIN_TRIES = 5
+const val REMINDER_OFF = -1
+const val DEFAULT_REMINDER = 20 * 60
 
 /** Salted PBKDF2-HMAC-SHA256 for the Khutru PIN; the PIN itself is never stored. */
 object PinHasher {

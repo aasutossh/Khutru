@@ -121,6 +121,7 @@ object Routes {
     const val CATEGORIES = "settings/categories"
     const val SECURITY = "settings/security"
     const val ADD_STEPS = "settings/add-steps"
+    const val NOTIFICATIONS = "settings/notifications"
     const val FORECAST = "forecast"
     const val SALARY = "salary"
     /** Salary screen; open = "record" or "bonus" opens that dialog straight away (from the entry editor's Income tab). */
@@ -267,6 +268,7 @@ fun KhutruNav(
             ) { EditTxnScreen(onDone = { nav.popBackStack() },
                 onEditSteps = { nav.navigate(Routes.ADD_STEPS) }) }
             composable(Routes.ADD_STEPS) { app.khutru.ui.settings.AddStepsScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.NOTIFICATIONS) { app.khutru.ui.settings.NotificationsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.EDIT_ACCOUNT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                 EditAccountScreen(onDone = { nav.popBackStack() })
             }

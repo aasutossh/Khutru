@@ -67,6 +67,10 @@ class KhutruApp : Application() {
                 .distinctUntilChanged().drop(1).collect { refreshWidget() }
         }
         DueWorker.schedule(this)
+        // Books the daily reminder if none is booked (KEEP); the settings screen moves it when the time changes.
+        container.appScope.launch {
+            app.khutru.work.ReminderWorker.schedule(this@KhutruApp, container.settings.reminderMinute.first(), replace = false)
+        }
         SyncWorker.schedule(this)
         // Local edits schedule a sync shortly after; writes made by sync itself are ignored.
         container.db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(

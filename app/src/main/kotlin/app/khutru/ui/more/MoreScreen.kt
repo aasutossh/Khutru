@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Savings
@@ -104,7 +105,9 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry(SETTINGS, "Features", "Switch off what you don't use", Icons.Filled.ToggleOn, Routes.FEATURES, "disable hide turn off simplify modules"),
     MoreEntry(SETTINGS, "Adding an entry", "One question at a time, or the full form", Icons.Filled.FormatListNumbered, Routes.ADD_STEPS,
         "quick add steps prompt step questions title category amount fast add immediately new entry"),
-    MoreEntry(SETTINGS, "Appearance", "Theme, colours, calendar, digits", Icons.Filled.Palette, Routes.APPEARANCE, "dark light"),
+    MoreEntry(SETTINGS, "Notifications", "Daily reminder to add spending", Icons.Filled.Notifications, Routes.NOTIFICATIONS,
+        "reminder remind alert daily evening forget notify"),
+    MoreEntry(SETTINGS, "Appearance","Theme, colours, calendar, digits", Icons.Filled.Palette, Routes.APPEARANCE, "dark light"),
     MoreEntry(SETTINGS, "Security", "App lock, hide in recent apps", Icons.Filled.Lock, Routes.SECURITY, "fingerprint pin"),
     MoreEntry(DATA, "Backup & restore", "Save everything to one file, or restore it", Icons.Filled.Backup, Routes.BACKUP, "export json file"),
     MoreEntry(DATA, "Sync", "Use Khutru on several phones", Icons.Filled.Sync, Routes.SYNC, "supabase cloud share sign in"),
@@ -123,6 +126,7 @@ val settingHits: List<SettingHit> = listOf(
     SettingHit("Nepali month names", "Appearance", Routes.APPEARANCE, "shrawan saun"),
     SettingHit("Privacy mode: hide amounts", "Appearance", Routes.APPEARANCE, "hide balance blur"),
     SettingHit("Save after the last question", "Adding an entry", Routes.ADD_STEPS, "add immediately save new entry prompt step"),
+    SettingHit("Reminder time", "Notifications", Routes.NOTIFICATIONS, "daily remind evening clock"),
     SettingHit("App lock","Security", Routes.SECURITY, "fingerprint biometric pin password"),
     SettingHit("Hide in recent apps", "Security", Routes.SECURITY, "screenshot recents"),
     SettingHit("SMS scan period", "Bank SMS inbox", Routes.INBOX, "days old messages 30 90"),
