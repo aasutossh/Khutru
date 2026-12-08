@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +79,24 @@ val ChartPalette = listOf(
 
 /** Colour for the [i]th item of a ranked list: the palette in order, then grey ("Other") for the long tail. */
 fun chartColor(i: Int): Color = if (i < ChartPalette.size - 1) ChartPalette[i] else ChartPalette.last()
+
+/**
+ * A chart's grow-in: 0 → 1 over 450 ms the first time it shows, then 1 for good. Remembered across scrolling (a card
+ * scrolled away and back does not grow again). Read it only while drawing: the chart redraws each frame but nothing
+ * recomposes or measures again. Follows the phone's animation setting (off = drawn whole at once).
+ */
+@Composable
+fun rememberChartGrow(): androidx.compose.runtime.State<Float> {
+    var shown by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val a = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (shown) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!shown) {
+            shown = true
+            a.animateTo(1f, androidx.compose.animation.core.tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+    }
+    return a.asState()
+}
 
 private val nepaliLocale: java.util.Locale = java.util.Locale.forLanguageTag("ne-NP")
 
@@ -153,10 +172,11 @@ fun IncomeExpenseBars(buckets: List<FlowBucket>, labels: List<String>, currency:
                 }
             }
         }
+    val grow = rememberChartGrow()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = chartDescription }.then(tapModifier)) {
             val top = 16.dp.toPx()
-            val h = size.height - top
+            val h = (size.height - top) * grow.value
             val n = buckets.size.coerceAtLeast(1)
             val slot = size.width / n
             val barW = (slot * (if (single) 0.5f else 0.34f)).coerceAtMost(28.dp.toPx())
@@ -239,10 +259,11 @@ fun ValueBars(values: List<Long>, labels: List<String>?, color: Color, descripti
                 ChartHit.column(o.x, size.width.toFloat(), n)?.let { tap?.invoke(it) }
             }
         }
+    val grow = rememberChartGrow()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = description }.then(tapModifier)) {
             val top = 16.dp.toPx()
-            val h = size.height - top
+            val h = (size.height - top) * grow.value
             val n = values.size.coerceAtLeast(1)
             val slot = size.width / n
             val barW = (slot * 0.6f).coerceAtMost(36.dp.toPx())
@@ -365,6 +386,7 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) 
         d.money(points.first().main(), compact = true), d.month(points.first().date), d.money(points.last().main(), compact = true), d.month(points.last().date))
     // Looked up once here rather than on every frame while scrubbing.
     val withoutLockedFmt = t("Without locked {0}")
+    val grow = rememberChartGrow()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = described }.then(tapModifier)) {
             fun x(i: Int) = if (points.size == 1) size.width / 2 else size.width * i / (points.size - 1)
@@ -378,12 +400,15 @@ fun WorthLine(points: List<WorthPoint>, loans: Boolean = false, onPoint: ((Int) 
                 else { path.lineTo(x(i), y(p.main())); area.lineTo(x(i), y(p.main())) }
             }
             area.lineTo(x(points.lastIndex), size.height); area.close()
-            drawPath(area, line.copy(alpha = 0.12f))
-            drawPath(path, line, style = Stroke(3.dp.toPx()))
-            val lp = Path()
-            points.forEachIndexed { i, p -> if (i == 0) lp.moveTo(x(i), y(p.second())) else lp.lineTo(x(i), y(p.second())) }
-            drawPath(lp, liquid, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
-            points.forEachIndexed { i, p -> drawCircle(line, if (i == pressed) 6.dp.toPx() else 3.dp.toPx(), Offset(x(i), y(p.main()))) }
+            // Drawn left to right the first time it shows.
+            clipRect(right = size.width * grow.value + 8.dp.toPx()) {
+                drawPath(area, line.copy(alpha = 0.12f))
+                drawPath(path, line, style = Stroke(3.dp.toPx()))
+                val lp = Path()
+                points.forEachIndexed { i, p -> if (i == 0) lp.moveTo(x(i), y(p.second())) else lp.lineTo(x(i), y(p.second())) }
+                drawPath(lp, liquid, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))))
+                points.forEachIndexed { i, p -> drawCircle(line, if (i == pressed) 6.dp.toPx() else 3.dp.toPx(), Offset(x(i), y(p.main()))) }
+            }
             val hover = touch.hover
             if (hover in points.indices) {
                 val p = points[hover]
@@ -555,6 +580,7 @@ fun BalanceLine(
     val tipStyle = TextStyle(fontSize = 11.sp, color = tipInk, fontFamily = font, fontWeight = FontWeight.Medium)
     // Where the plot sits (left edge, width), written while drawing and read by the touch handler.
     val plot = androidx.compose.runtime.remember { FloatArray(2) }
+    val grow = rememberChartGrow()
     val described = t("Balance from {0} on {1} to {2} on {3}", d.money(balances.first(), currency, compact = true), d.date(dates.first()),
         d.money(balances.last(), currency, compact = true), d.date(dates.last()))
     val touchModifier = Modifier.pointerInput(n) {
@@ -602,8 +628,11 @@ fun BalanceLine(
                 }
                 if (lo < 0 && hi > 0) drawLine(ink.copy(alpha = 0.5f), Offset(left, y(0)), Offset(left + w, y(0)), 1.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
-                drawPath(area, fill)
-                drawPath(path, line, style = stroke)
+                // Drawn left to right the first time it shows.
+                clipRect(right = left + w * grow.value + 4.dp.toPx()) {
+                    drawPath(area, fill)
+                    drawPath(path, line, style = stroke)
+                }
                 // Dates along the bottom, skipping one that would run into the one before.
                 var lastRight = -1f
                 xTexts.forEach { (i, tl) ->

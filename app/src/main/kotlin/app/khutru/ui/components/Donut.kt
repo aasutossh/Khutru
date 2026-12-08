@@ -64,6 +64,7 @@ fun LabeledDonut(
     val shown = remember(shownWithIndex) { shownWithIndex.map { it.first } }
     // The touched slice is read only while drawing, so a press or scrub redraws the donut without recomposing it.
     val touch = rememberChartTouch()
+    val grow = app.khutru.ui.reports.rememberChartGrow()
     val tap by rememberUpdatedState(onSlice)
     val tapModifier = if (onSlice == null) Modifier else Modifier
         .semantics {
@@ -143,10 +144,15 @@ fun LabeledDonut(
         val arcTopLeft = Offset(c.x - r, c.y - r); val arcSize = Size(2 * r, 2 * r)
         onDrawBehind {
             val p = touch.index
-            arcs.forEachIndexed { i, it -> drawArc(it.color, it.start, it.sweep, false, arcTopLeft, arcSize, style = if (i == p) pressedStroke else stroke) }
-            placed.forEach { p ->
-                drawLine(line, p.from, p.elbow, lineW); drawLine(line, p.elbow, p.end, lineW)
-                drawText(p.name, topLeft = p.nameAt); drawText(p.pct, topLeft = p.pctAt)
+            // First show: the ring sweeps round from the top, then the labels fade in.
+            val g = grow.value
+            arcs.forEachIndexed { i, it ->
+                drawArc(it.color, -90f + (it.start + 90f) * g, it.sweep * g, false, arcTopLeft, arcSize, style = if (i == p) pressedStroke else stroke)
+            }
+            val a = ((g - 0.6f) / 0.4f).coerceIn(0f, 1f)
+            if (a > 0f) placed.forEach { p ->
+                drawLine(line, p.from, p.elbow, lineW, alpha = a); drawLine(line, p.elbow, p.end, lineW, alpha = a)
+                drawText(p.name, topLeft = p.nameAt, alpha = a); drawText(p.pct, topLeft = p.pctAt, alpha = a)
             }
             // While scrubbing, the hole names the slice under the finger and its amount instead of the total.
             val hover = touch.hover

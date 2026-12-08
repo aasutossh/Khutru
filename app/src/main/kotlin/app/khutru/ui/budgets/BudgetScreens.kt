@@ -123,8 +123,9 @@ internal fun BudgetProgressBody(card: BudgetCard, showName: Boolean = true) {
         Text(t("{0} of {1}", d.money(p.spent), d.money(p.amount, compact = true)), style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    val grow = app.khutru.ui.reports.rememberChartGrow() // fills from empty the first time it shows
     LinearProgressIndicator(
-        progress = { p.usedFraction.toFloat().coerceIn(0f, 1f) },
+        progress = { p.usedFraction.toFloat().coerceIn(0f, 1f) * grow.value },
         color = statusColor(p.status), modifier = Modifier.fillMaxWidth().height(8.dp),
     )
     val used = t("{0} used", d.percent(p.usedFraction))

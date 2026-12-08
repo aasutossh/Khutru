@@ -328,7 +328,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else item(key = "h-$day") {
                 val head = d.dayHeader(day)
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 2.dp),
+                Row(Modifier.animateItem().fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.Bottom) {
                     Text(if (day == today || day == today.minusDays(1)) "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -345,7 +345,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                 val shape = RoundedCornerShape(
                     topStart = if (i == 0) big else 0.dp, topEnd = if (i == 0) big else 0.dp,
                     bottomStart = if (i == last) big else 0.dp, bottomEnd = if (i == last) big else 0.dp)
-                Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+                Column(Modifier.animateItem().padding(horizontal = 16.dp).fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest, shape)
                     .padding(top = if (i == 0) 4.dp else 0.dp, bottom = if (i == last) 4.dp else 0.dp)) {
                     if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }

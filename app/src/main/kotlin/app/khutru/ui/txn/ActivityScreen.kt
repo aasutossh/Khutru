@@ -452,7 +452,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                 val net = list.sumOf { when (it.txn.type) { TxnType.INCOME -> it.txn.amount; TxnType.EXPENSE -> -it.txn.amount; else -> 0 } }
                 val head = d.dayHeader(day)
                 // Tapping a day's label shows just that day.
-                Row(Modifier.fillMaxWidth().clickable(enabled = s.range?.let { it.first == day && it.second == day } != true, onClickLabel = t("Show only this day")) {
+                Row(Modifier.animateItem().fillMaxWidth().clickable(enabled = s.range?.let { it.first == day && it.second == day } != true, onClickLabel = t("Show only this day")) {
                     vm.setQuery(""); vm.setRange(day, day)
                 }.heightIn(min = 48.dp).padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
                     Text(if (day == today || day == today.minusDays(1)) "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
@@ -469,7 +469,8 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                 val shape = androidx.compose.foundation.shape.RoundedCornerShape(
                     topStart = if (i == 0) big else 0.dp, topEnd = if (i == 0) big else 0.dp,
                     bottomStart = if (i == last) big else 0.dp, bottomEnd = if (i == last) big else 0.dp)
-                Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+                // animateItem: on add, delete or filter, rows glide to their new place and new ones fade in.
+                Column(Modifier.animateItem().padding(horizontal = 16.dp).fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest, shape)
                     .padding(top = if (i == 0) 4.dp else 0.dp, bottom = if (i == last) 4.dp else 0.dp)) {
                     if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }

@@ -592,7 +592,8 @@ private fun BudgetsWidget(vm: HomeViewModel, o: BudgetsOptions, onOpenBudgets: (
                     Text(b.budget.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(t("{0} used", d.percent(used)), fontWeight = FontWeight.SemiBold, color = if (over) color else MaterialTheme.colorScheme.onSurface)
                 }
-                LinearProgressIndicator(progress = { used.toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 6.dp).height(8.dp),
+                val grow = app.khutru.ui.reports.rememberChartGrow() // fills from empty the first time it shows
+                LinearProgressIndicator(progress = { used.toFloat().coerceIn(0f, 1f) * grow.value }, Modifier.fillMaxWidth().padding(vertical = 6.dp).height(8.dp),
                     color = color, drawStopIndicator = {}, gapSize = 0.dp)
                 val left = b.progress.remaining
                 Text(if (left >= 0) t("{0} left of {1}", d.money(left.rupees()), d.money(b.progress.amount.rupees())) else t("{0} over the limit", d.money((-left).rupees())),
