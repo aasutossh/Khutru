@@ -102,8 +102,18 @@ internal fun AddPromptSheet(
             cfg.next(step, applies)?.let(onStep) ?: onFinish()
         }
     }
+    // Jumps to [to] (Change on the title's category), with the same focus-first frame as advance().
+    fun goTo(to: AddStep) {
+        focusManager.clearFocus()
+        scope.launch { androidx.compose.runtime.withFrameNanos { }; onStep(to) }
+    }
     // The button names what comes next ("Select category", "Enter amount"), as Cashew does; the last one adds.
-    val nextStep = cfg.next(step, applies)
+    // From the title, a category the title points to is taken on Next, so the label already skips Category:
+    // it must not say "Select category" and then open the amount.
+    val titleCat = s.suggestedCategoryId?.takeIf { step == AddStep.TITLE && s.categoryId == null &&
+        (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME) }
+    val nextStep = if (titleCat != null) cfg.next(step) { stepApplies(it, s.copy(categoryId = titleCat), features) }
+        else cfg.next(step, applies)
     val nextLabel = nextStep?.prompt ?: t(if (cfg.addImmediately) "Add" else "Done")
     val first = cfg.steps.firstOrNull() == step
     val typeColor = when (s.type) { TxnType.INCOME -> MoneyColors.income(); TxnType.EXPENSE -> MoneyColors.expense(); else -> MaterialTheme.colorScheme.primary }
@@ -119,8 +129,16 @@ internal fun AddPromptSheet(
     // One prompt in front of the full form, which stays in view behind it. A tap outside (or Back) closes the prompt
     // and keeps every answer given so far: the form behind already holds them.
     // Drawn in the page (not a window of its own), so the title field has the keyboard the moment the sheet shows.
-    app.khutru.ui.components.KOverlaySheet(onDismiss = onClose) {
-        Column(Modifier.fillMaxWidth().animateContentSize(androidx.compose.animation.core.tween(180)).stepEnter(step)
+    // Typing steps sit on the keyboard; the others sit on the bottom edge, so going from the title to the amount
+    // keypad does not drop the sheet with the closing keyboard and grow it back up. Between the two kinds the
+    // height swaps at once (the keypad stands about where the keyboard stood); within one kind it eases.
+    val typing = step == AddStep.TITLE || step == AddStep.NOTE
+    val lastTyping = remember { booleanArrayOf(typing) }
+    val sameKind = lastTyping[0] == typing
+    androidx.compose.runtime.SideEffect { lastTyping[0] = typing }
+    app.khutru.ui.components.KOverlaySheet(onDismiss = onClose, followKeyboard = typing) {
+        Column(Modifier.fillMaxWidth()
+            .then(if (sameKind) Modifier.animateContentSize(androidx.compose.animation.core.tween(180)) else Modifier).stepEnter(step)
             .padding(horizontal = 16.dp).padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(step.prompt, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -150,7 +168,10 @@ internal fun AddPromptSheet(
                     )
                     // The category the title points to (a rule or past entries): used when moving on, so Category is skipped.
                     val suggestion = s.suggestedCategoryId?.takeIf { s.categoryId == null }?.let { id -> categories.firstOrNull { it.id == id } }
-                    if (suggestion != null) SuggestedCategoryPill(t("Category: {0}", suggestion.name)) { vm.setCategory(suggestion.id); advance() }
+                    // It shows which category Next will use; tapping it opens the category step to pick another.
+                    if (suggestion != null) SuggestedCategoryPill(t("Category: {0}", suggestion.name), action = t("Change")) {
+                        if (AddStep.CATEGORY in cfg.steps) goTo(AddStep.CATEGORY) else { vm.setCategory(suggestion.id); advance() }
+                    }
                     if (quick.isNotEmpty() && features[Feature.QUICK]) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(quick.size) { i ->
@@ -247,7 +268,7 @@ internal fun AddPromptSheet(
  * ("visitAncestors called on an unattached node", material3 ChildSemanticsNode).
  */
 @Composable
-internal fun SuggestedCategoryPill(text: String, onClick: () -> Unit) {
+internal fun SuggestedCategoryPill(text: String, action: String? = null, onClick: () -> Unit) {
     val fg = MaterialTheme.colorScheme.onSecondaryContainer
     Row(
         Modifier.heightIn(min = 40.dp).clip(MaterialTheme.shapes.small)
@@ -258,6 +279,7 @@ internal fun SuggestedCategoryPill(text: String, onClick: () -> Unit) {
     ) {
         Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp), tint = fg)
         Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = fg)
+        if (action != null) Text("  ·  $action", style = MaterialTheme.typography.labelLarge, color = fg, fontWeight = FontWeight.SemiBold)
     }
 }
 

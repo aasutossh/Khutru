@@ -167,9 +167,12 @@ private fun SheetTitle(title: String) = Text(title, Modifier.padding(start = 4.d
  * keyboard) in the same frame it appears, and the sheet rides up with the keyboard instead of jumping after it. Use
  * it where the sheet opens with typing (the new-entry questions). Put it last in a screen whose parent is a Box (a
  * NavHost destination), so it covers the page. A tap on the dimmed page or Back calls [onDismiss].
+ * [followKeyboard] false: the sheet stays on the bottom edge while a closing keyboard slides away behind it (a step
+ * with its own keypad), instead of dropping with the keyboard and then growing back up.
  */
 @Composable
-fun KOverlaySheet(onDismiss: () -> Unit, animateIn: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun KOverlaySheet(onDismiss: () -> Unit, animateIn: Boolean = false, followKeyboard: Boolean = true,
+                  content: @Composable ColumnScope.() -> Unit) {
     // Not animated by default: it shows with the page (which fades in), so + gives page, questions and keyboard at once.
     val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.MutableTransitionState(!animateIn) }.apply { targetState = true }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
@@ -180,7 +183,7 @@ fun KOverlaySheet(onDismiss: () -> Unit, animateIn: Boolean = false, content: @C
         }
         // imePadding outside the sheet: it moves up with the keyboard frame by frame; inside, the navigation bar
         // padding is what is left once the keyboard has taken its share.
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding()) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(if (followKeyboard) Modifier.imePadding() else Modifier)) {
             androidx.compose.animation.AnimatedVisibility(shown,
                 enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 4 } +
                     androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120))) {

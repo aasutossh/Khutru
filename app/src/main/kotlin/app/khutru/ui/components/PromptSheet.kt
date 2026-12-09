@@ -39,14 +39,17 @@ import app.khutru.ui.i18n.t
  */
 @Composable
 fun Modifier.stepEnter(key: Any): Modifier {
-    val p = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
-    val first = androidx.compose.runtime.remember { booleanArrayOf(true) }
+    // The start (0) is set in the same composition that brings the new content, so its first frame is already the
+    // dimmed, shifted one. Setting it from the effect drew one full frame first: the step flashed, dimmed, then faded up.
+    val p = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    val last = androidx.compose.runtime.remember { arrayOf<Any?>(key) }
+    if (last[0] != key) { last[0] = key; p.floatValue = 0f }
     androidx.compose.runtime.LaunchedEffect(key) {
-        if (first[0]) { first[0] = false; return@LaunchedEffect }
-        p.snapTo(0f)
-        p.animateTo(1f, androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        if (p.floatValue == 1f) return@LaunchedEffect // first show: nothing to animate
+        androidx.compose.animation.core.animate(p.floatValue, 1f,
+            animationSpec = androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { v, _ -> p.floatValue = v }
     }
-    return graphicsLayer { alpha = 0.3f + 0.7f * p.value; translationX = (1f - p.value) * 24.dp.toPx() }
+    return graphicsLayer { alpha = 0.3f + 0.7f * p.floatValue; translationX = (1f - p.floatValue) * 24.dp.toPx() }
 }
 
 /**
