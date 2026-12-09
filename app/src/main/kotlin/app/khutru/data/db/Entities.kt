@@ -295,6 +295,30 @@ data class LoanEntity(
     val deleted: Boolean = false, val dirty: Boolean = true,
 )
 
+/**
+ * A savings goal: a bike, a trip, Dashain. With [accountId] the saved amount is that account's balance (a savings
+ * account kept for it); without, it is [saved], moved by hand with "Add money" and "Take out".
+ */
+@Entity(tableName = "goal")
+data class GoalEntity(
+    @PrimaryKey val id: String,
+    val ownerId: String,
+    val name: String,
+    /** Minor units. */
+    val target: Long,
+    /** Epoch ms of the day to reach it by; null = no date. */
+    val targetDate: Long? = null,
+    val accountId: String? = null,
+    /** Minor units; used only without [accountId]. */
+    val saved: Long = 0,
+    val color: Int? = null,
+    /** Done with: kept, shown under "Finished". */
+    val archived: Boolean = false,
+    val createdAt: Long, val updatedAt: Long,
+    val createdBy: String, val updatedBy: String,
+    val deleted: Boolean = false, val dirty: Boolean = true,
+)
+
 @Entity(tableName = "fx_rate", primaryKeys = ["date", "fromCcy", "toCcy"])
 data class FxRateEntity(
     val date: Long,

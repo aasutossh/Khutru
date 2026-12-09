@@ -168,6 +168,14 @@ create table if not exists public.budget_limit (
   deleted boolean not null default false,
   primary key (budget_id, category_id)
 );
+-- Savings goals (app 0.3.8+). account_id: the account whose balance counts as saved; else "saved" is kept by hand.
+create table if not exists public.goal (
+  id uuid primary key, owner_id uuid not null default auth.uid(),
+  name text not null, target bigint not null, target_date bigint, account_id uuid, saved bigint not null default 0,
+  color int, archived boolean not null default false,
+  created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
+  deleted boolean not null default false
+);
 create table if not exists public.recurring_rule (
   id uuid primary key, owner_id uuid not null default auth.uid(),
   name text not null, template_json jsonb not null, freq text not null, "interval" int not null default 1,
@@ -269,7 +277,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['account','account_share','category','payee','person','tag','budget','budget_limit',
-    'recurring_rule','template','rule','fx_rate','txn','txn_line','txn_tag','attachment','loan']
+    'recurring_rule','template','rule','fx_rate','txn','txn_line','txn_tag','attachment','loan','goal']
   loop
     execute format('drop trigger if exists trg_touch on public.%I', t);
     execute format('create trigger trg_touch before insert or update on public.%I
@@ -298,6 +306,7 @@ alter table public.txn_line enable row level security;
 alter table public.txn_tag enable row level security;
 alter table public.attachment enable row level security;
 alter table public.loan enable row level security;
+alter table public.goal enable row level security;
 alter table public.audit_log enable row level security;
 
 -- profiles: yourself + family peers (needed to pick whom to share with)
@@ -361,7 +370,7 @@ create policy p_share_write on public.account_share for all using (
 do $$
 declare t text;
 begin
-  foreach t in array array['category','payee','tag','budget','budget_limit','recurring_rule','template','rule','fx_rate']
+  foreach t in array array['category','payee','tag','budget','budget_limit','recurring_rule','template','rule','fx_rate','goal']
   loop
     execute format('drop policy if exists p_owner on public.%I', t);
     execute format('create policy p_owner on public.%I for all using (owner_id = auth.uid()) with check (owner_id = auth.uid())', t);
@@ -513,7 +522,7 @@ grant select, insert, update on
   public.profile, public.family, public.account, public.account_share,
   public.category, public.payee, public.person, public.tag, public.budget, public.budget_limit,
   public.recurring_rule, public.template, public.rule, public.fx_rate,
-  public.txn, public.txn_line, public.txn_tag, public.attachment, public.loan
+  public.txn, public.txn_line, public.txn_tag, public.attachment, public.loan, public.goal
   to authenticated;
 grant select, delete on public.family_member to authenticated;
 grant update (role, updated_at) on public.family_member to authenticated;
@@ -522,7 +531,7 @@ revoke delete on
   public.profile, public.family, public.account, public.account_share,
   public.category, public.payee, public.person, public.tag, public.budget, public.budget_limit,
   public.recurring_rule, public.template, public.rule, public.fx_rate,
-  public.txn, public.txn_line, public.txn_tag, public.attachment, public.loan
+  public.txn, public.txn_line, public.txn_tag, public.attachment, public.loan, public.goal
   from authenticated;
 revoke insert, update, delete on public.audit_log from authenticated;
 -- Supabase's default "grant all" also gives TRUNCATE (bypasses RLS), REFERENCES and TRIGGER. Remove them.

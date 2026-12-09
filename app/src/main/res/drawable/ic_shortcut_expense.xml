@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher shortcut "Add expense": a minus on the app's cream circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#FFF3E3" android:pathData="M24,24m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
+    <group android:translateX="12" android:translateY="12">
+        <path android:fillColor="#8D4E2A" android:pathData="M19,13H5v-2h14v2z" />
+    </group>
+</vector>

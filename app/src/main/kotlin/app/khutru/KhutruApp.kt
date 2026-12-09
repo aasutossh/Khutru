@@ -6,6 +6,7 @@ import app.khutru.capture.SmsPatternStore
 import app.khutru.data.AccountRepository
 import app.khutru.data.BudgetRepository
 import app.khutru.data.CategoryRepository
+import app.khutru.data.GoalRepository
 import app.khutru.data.LoanRepository
 import app.khutru.data.SalaryRepository
 import app.khutru.data.ReconcileRepository
@@ -100,6 +101,7 @@ class AppContainer(app: Application) {
     val recurring = RecurringRepository(db, session, txns)
     val budgets = BudgetRepository(db, session, settings)
     val loans = LoanRepository(db, session, accounts, txns)
+    val goals = GoalRepository(db, session)
     val backup = BackupManager(db, smsPatterns)
     val salary = SalaryRepository(db, settings, accounts, txns)
     val reconcile = ReconcileRepository(db, session, capture, txns)

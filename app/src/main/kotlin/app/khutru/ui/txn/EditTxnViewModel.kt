@@ -97,6 +97,10 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private val presetLoan: String? = handle.get<String>("loanId")
     private val presetRecurring: String? = handle.get<String>("recurringId")
     private val presetOccurrence: LocalDate? = handle.get<String>("occurrence")?.toLongOrNull()?.let(LocalDate::ofEpochDay)
+    /** From a launcher shortcut: open a new entry as income or a transfer instead of an expense. */
+    private val presetType: TxnType? = handle.get<String>("type")?.let { n -> TxnType.entries.firstOrNull { it.name == n } }
+    /** From the "Scan receipt" shortcut: the receipt scanner opens with the new entry. */
+    val scanFirst: Boolean = handle.get<String>("scan") == "1" && handle.get<String>("id") == null
     /** What the entry was linked to when opened, to know whether to relink on save. */
     private var linkedAtOpen: Pair<String?, LocalDate?> = null to null
 
@@ -287,7 +291,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 setLoan(presetLoan, c.loans.views.first())
                 _ui.update { it.copy(loaded = true) }
             } else if (existing == null) {
-                _ui.update { it.copy(loaded = true, accountId = presetAccount ?: accs.firstOrNull()?.id) }
+                _ui.update { it.copy(loaded = true, accountId = presetAccount ?: accs.firstOrNull()?.id, type = presetType ?: it.type) }
             } else {
                 val t = existing.txn
                 val ccy = currencyOf(t.accountId)

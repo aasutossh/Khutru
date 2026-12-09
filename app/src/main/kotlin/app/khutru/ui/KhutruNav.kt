@@ -90,7 +90,12 @@ object Routes {
     const val ACTIVITY = "activity"
     const val REPORTS = "reports"
     const val MORE = "more"
-    const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}&inboxId={inboxId}&payTo={payTo}&amount={amount}&loanId={loanId}&recurringId={recurringId}&occurrence={occurrence}"
+    const val EDIT_TXN = "txn/edit?id={id}&accountId={accountId}&inboxId={inboxId}&payTo={payTo}&amount={amount}&loanId={loanId}&recurringId={recurringId}&occurrence={occurrence}&type={type}&scan={scan}"
+    /** Launcher shortcuts and the Quick Settings tile: a new expense, income or transfer, or a receipt scan first. */
+    const val ADD_EXPENSE = "txn/edit?type=EXPENSE"
+    const val ADD_INCOME = "txn/edit?type=INCOME"
+    const val ADD_TRANSFER = "txn/edit?type=TRANSFER"
+    const val SCAN_RECEIPT = "txn/edit?scan=1"
     const val INBOX = "inbox"
     /** More → Bank SMS: taught and built-in message formats. */
     const val BANK_SMS = "sms/formats"
@@ -105,6 +110,11 @@ object Routes {
     const val LOAN = "loan/{id}"
     fun editLoan(id: String?) = "loan/edit" + (id?.let { "?id=$it" } ?: "")
     fun loan(id: String) = "loan/$id"
+    const val GOALS = "goals"
+    const val EDIT_GOAL = "goal/edit?id={id}"
+    const val GOAL = "goal/{id}"
+    fun editGoal(id: String?) = "goal/edit" + (id?.let { "?id=$it" } ?: "")
+    fun goal(id: String) = "goal/$id"
     const val EDIT_BUDGET = "budget/edit?id={id}"
     fun editBudget(id: String?) = "budget/edit" + (id?.let { "?id=$it" } ?: "")
     const val BUDGET = "budget/view/{id}"
@@ -182,7 +192,8 @@ fun KhutruNav(
     androidx.compose.runtime.LaunchedEffect(openRoute) {
         if (openRoute != null) {
             // Debug builds accept any route, so screens can be opened directly when testing; release keeps the short list.
-            if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW) || app.khutru.BuildConfig.TEST_TOOLS)
+            if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW, Routes.ADD_EXPENSE, Routes.ADD_INCOME,
+                    Routes.ADD_TRANSFER, Routes.SCAN_RECEIPT) ||app.khutru.BuildConfig.TEST_TOOLS)
                 runCatching { if (tabs.any { it.route == openRoute }) nav.switchTab(openRoute) else nav.navigate(openRoute) { launchSingleTop = true } }
             else if (openRoute == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
             onRouteOpened()
@@ -242,6 +253,8 @@ fun KhutruNav(
                     onOpenTag = { nav.navigate(Routes.tag(it)) },
                     onOpenBills = { nav.navigate(Routes.RECURRING) },
                     onOpenEntries = { nav.navigate(it) },
+                    onOpenGoals = { nav.navigate(Routes.GOALS) },
+                    onOpenGoal = { nav.navigate(Routes.goal(it)) },
                 )
             }
             composable(Routes.ACTIVITY) { ActivityScreen(onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) }, contentPadding = tabPadding) }
@@ -264,6 +277,8 @@ fun KhutruNav(
                     navArgument("loanId") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("recurringId") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("occurrence") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("type") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("scan") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { EditTxnScreen(onDone = { nav.popBackStack() },
                 onEditSteps = { nav.navigate(Routes.ADD_STEPS) }) }
@@ -309,6 +324,17 @@ fun KhutruNav(
             }
             composable(Routes.LOAN, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 LoanDetailScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editLoan(it)) }, onPay = { nav.navigate(Routes.editTxn(loanId = it)) })
+            }
+            composable(Routes.GOALS) {
+                app.khutru.ui.goals.GoalsScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.goal(it)) },
+                    onNew = { nav.navigate(Routes.editGoal(null)) })
+            }
+            composable(Routes.EDIT_GOAL, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                app.khutru.ui.goals.EditGoalScreen(onDone = { nav.popBackStack() })
+            }
+            composable(Routes.GOAL, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                app.khutru.ui.goals.GoalDetailScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editGoal(it)) },
+                    onOpenAccount = { nav.navigate(Routes.account(it)) })
             }
             composable(Routes.BUDGETS) {
                 BudgetsScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editBudget(it)) }, onOpen = { nav.navigate(Routes.budget(it)) })

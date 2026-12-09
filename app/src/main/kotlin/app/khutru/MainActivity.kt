@@ -70,6 +70,12 @@ class MainActivity : FragmentActivity() {
             // The app's language: set before anything below reads a phrase, and the screen is rebuilt when it changes.
             app.khutru.ui.i18n.Lang.nepali = displaySettings.nepaliLanguage
             app.khutru.ui.i18n.Lang.devanagari = displaySettings.devanagariDigits
+            // Launcher shortcuts in the app's language. Waits out start-up (and the default settings before the real
+            // ones are read), then runs off the main thread.
+            LaunchedEffect(displaySettings.nepaliLanguage) {
+                kotlinx.coroutines.delay(1_500)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppShortcuts.publish(this@MainActivity) }
+            }
             val scope = rememberCoroutineScope()
             LaunchedEffect(security?.hideInRecents) {
                 if (security?.hideInRecents == true) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)

@@ -410,6 +410,15 @@ interface LoanDao {
 }
 
 @Dao
+interface GoalDao {
+    @Query("SELECT * FROM goal WHERE deleted = 0 ORDER BY archived, COALESCE(targetDate, 9223372036854775807), createdAt")
+    fun observeAll(): Flow<List<GoalEntity>>
+    @Query("SELECT * FROM goal WHERE id = :id") suspend fun get(id: String): GoalEntity?
+    @Query("SELECT COUNT(*) FROM goal WHERE deleted = 0 AND archived = 0") fun observeCount(): Flow<Int>
+    @Upsert suspend fun upsert(goal: GoalEntity)
+}
+
+@Dao
 interface FxRateDao {
     @Query("SELECT * FROM fx_rate WHERE deleted = 0 AND fromCcy = :from AND toCcy = :to AND date <= :at ORDER BY date DESC LIMIT 1")
     suspend fun latestOnOrBefore(from: String, to: String, at: Long): FxRateEntity?

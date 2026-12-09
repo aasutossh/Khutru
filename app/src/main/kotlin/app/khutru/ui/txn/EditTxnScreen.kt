@@ -174,7 +174,8 @@ fun EditTxnScreen(
     LaunchedEffect(s.saved) { if (s.saved) onDone() }
     if (!s.loaded) return
     if (!promptInit) {
-        if (vm.plainNew && s.isNew) {
+        // Scanning a receipt first: no step sheet over the scanner; the form is filled after.
+        if (vm.plainNew && s.isNew && !vm.scanFirst) {
             val cfg = stepsCfg ?: return // read from memory: there in the same moment
             if (cfg.enabled) promptStep = cfg.next(null) { stepApplies(it, s, features) }?.name
         }
@@ -338,7 +339,7 @@ fun EditTxnScreen(
         val extras = loanMode == null && s.type != TxnType.ADJUSTMENT
         val receiptCount = vm.receipts.collectAsStateWithLifecycle().value.size + vm.pendingReceipts.collectAsStateWithLifecycle().value.size
         var showTags by rememberSaveable { mutableStateOf(false) }
-        var showReceipt by rememberSaveable { mutableStateOf(false) }
+        var showReceipt by rememberSaveable { mutableStateOf(vm.scanFirst) }
         val tagsAllowed = extras && (features[app.khutru.settings.Feature.TAGS] || s.tagIds.isNotEmpty())
         val tagsOn = tagsAllowed && (showTags || s.tagIds.isNotEmpty())
         val receiptAllowed = extras && features[app.khutru.settings.Feature.RECEIPTS]
@@ -488,7 +489,7 @@ fun EditTxnScreen(
                 // Tags and receipts describe the entry, like the title and note.
                 // Tapping "Tag" opens the tag picker straight away; the row stays once the entry has a tag.
                 if (tagsOn) TagsRow(s, vm, openPicker = showTags && s.tagIds.isEmpty(), onFocus = { keypadFor = null })
-                if (receiptOn) ReceiptsRow(vm, onClose = { keypadFor = null })
+                if (receiptOn) ReceiptsRow(vm, onClose = { keypadFor = null }, autoStart = vm.scanFirst)
                 if ((tagsAllowed && !tagsOn) || (receiptAllowed && !receiptOn)) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (tagsAllowed && !tagsOn) DetailChip(Icons.Filled.Tag, t("Tag")) { showTags = true; keypadFor = null }
                     if (receiptAllowed && !receiptOn) DetailChip(Icons.AutoMirrored.Filled.ReceiptLong, t("Receipt")) { showReceipt = true; keypadFor = null }
@@ -865,8 +866,9 @@ private fun RecurringPicker(vm: EditTxnViewModel, rules: List<app.khutru.data.db
  * the crop (no camera permission needed). Without Google Play services it falls back to picking a photo.
  */
 @Composable
-private fun ReceiptsRow(vm: EditTxnViewModel, onClose: () -> Unit) {
+private fun ReceiptsRow(vm: EditTxnViewModel, onClose: () -> Unit, autoStart: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var autoStarted by rememberSaveable { mutableStateOf(false) }
     val saved by vm.receipts.collectAsStateWithLifecycle()
     val pending by vm.pendingReceipts.collectAsStateWithLifecycle()
     val busy by vm.receiptBusy.collectAsStateWithLifecycle()
@@ -901,6 +903,7 @@ private fun ReceiptsRow(vm: EditTxnViewModel, onClose: () -> Unit) {
             }
         }.addOnFailureListener { pickPhoto() }
     }
+    LaunchedEffect(Unit) { if (autoStart && !autoStarted) { autoStarted = true; start() } }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(t("Receipt"), style = MaterialTheme.typography.labelLarge)
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

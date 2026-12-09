@@ -12,6 +12,7 @@ enum class Feature(val titleEn: String, val descriptionEn: String) {
     SALARY("Salary, SSF & CIT", "Payday with fund contributions and income tax; SSF and CIT accounts"),
     LOANS("Loans", "Bank loans and EMIs, money lent to or borrowed from people"),
     BUDGETS("Budgets", "Monthly, yearly and festival spending limits"),
+    GOALS("Savings goals", "Save toward a bike, a trip or Dashain"),
     RECURRING("Bills & subscriptions", "Rent, bills and subscriptions shown when due"),
     FORECAST("Forecast", "Money left after upcoming bills, EMIs and salary"),
     SPENT_BY("Spent by", "Mark which family member spent each expense"),

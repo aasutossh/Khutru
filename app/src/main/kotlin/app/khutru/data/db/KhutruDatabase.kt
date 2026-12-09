@@ -12,10 +12,11 @@ import androidx.room.RoomDatabase
         TxnEntity::class, TxnLineEntity::class, TagEntity::class, TxnTagEntity::class,
         AttachmentEntity::class, BudgetEntity::class, BudgetLimitEntity::class,
         RecurringRuleEntity::class, TemplateEntity::class, RuleEntity::class, LoanEntity::class,
-        FxRateEntity::class, InboxItemEntity::class, AuditLogEntity::class, PersonEntity::class,
+        FxRateEntity::class, InboxItemEntity::class, AuditLogEntity::class, PersonEntity::class, GoalEntity::class,
     ],
-    version = 5,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
+    version = 6,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6)],
     exportSchema = true,
 )
 abstract class KhutruDatabase : RoomDatabase() {
@@ -31,6 +32,7 @@ abstract class KhutruDatabase : RoomDatabase() {
     abstract fun templates(): TemplateDao
     abstract fun rules(): RuleDao
     abstract fun loans(): LoanDao
+    abstract fun goals(): GoalDao
     abstract fun fxRates(): FxRateDao
     abstract fun inbox(): InboxDao
     abstract fun audit(): AuditDao

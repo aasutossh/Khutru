@@ -18,6 +18,7 @@ enum class HomeWidget(val title: String, val description: String, val feature: F
     ACCOUNTS("Accounts", "Balances", null, true, configurable = true),
     BALANCE_LINE("Balance over time", "Your balance day by day, as a line", null, true, configurable = true),
     BUDGETS("Budgets", "Each limit and what's left", Feature.BUDGETS, true, configurable = true),
+    GOALS("Savings goals", "How far each goal has come", Feature.GOALS, true),
     UPCOMING("Coming up", "Bills, EMIs and subscriptions due", Feature.RECURRING, true),
     PEOPLE("Who spent", "Spending by person", Feature.SPENT_BY, true),
     RECENT("Recent entries", "Latest entries", null, true, configurable = true),

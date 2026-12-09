@@ -155,6 +155,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     val budgets: StateFlow<List<app.khutru.data.BudgetCard>> = c.budgets.cards(c.categories.categories).logFirst("home budgets", t0)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Running savings goals, soonest first. */
+    val goals: StateFlow<List<app.khutru.data.GoalView>> = c.goals.views.map { l -> l.filter { !it.goal.archived } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val inboxCount: StateFlow<Int> = c.capture.inbox.map { it.size }.logFirst("home inbox", t0)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 

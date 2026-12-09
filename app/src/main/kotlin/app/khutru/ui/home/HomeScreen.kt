@@ -124,6 +124,8 @@ fun HomeScreen(
     onOpenInbox: () -> Unit = {},
     onOpenBudgets: () -> Unit = {},
     onOpenBudget: (String) -> Unit = {},
+    onOpenGoals: () -> Unit = {},
+    onOpenGoal: (String) -> Unit = {},
     onOpenSalary: () -> Unit = {},
     onOpenFocus: (kind: String, id: String) -> Unit = { _, _ -> },
     onOpenReports: () -> Unit = {},
@@ -190,6 +192,7 @@ fun HomeScreen(
                         HomeWidget.ACCOUNTS -> AccountsWidget(state, layout.accountsOptions(), onOpenAccount, onAddAccount, edit)
                         HomeWidget.BALANCE_LINE -> BalanceLineWidget(vm, layout, state.accountNames, onOpenAccount, onOpenEntries)
                         HomeWidget.BUDGETS -> BudgetsWidget(vm, layout.budgetsOptions(), onOpenBudgets, onOpenBudget, edit)
+                        HomeWidget.GOALS -> GoalsWidget(vm, onOpenGoals, onOpenGoal, edit)
                         HomeWidget.UPCOMING -> UpcomingWidget(vm, state, onOpenTxn, onOpenBills, edit)
                         HomeWidget.PEOPLE -> PeopleWidget(vm, onOpenFocus, onOpenEntries, edit)
                         HomeWidget.RECENT -> RecentWidget(vm, state, onOpenTxn, onSeeAllActivity, edit)
@@ -598,6 +601,23 @@ private fun BudgetsWidget(vm: HomeViewModel, o: BudgetsOptions, onOpenBudgets: (
                 val left = b.progress.remaining
                 Text(if (left >= 0) t("{0} left of {1}", d.money(left.rupees()), d.money(b.progress.amount.rupees())) else t("{0} over the limit", d.money((-left).rupees())),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalsWidget(vm: HomeViewModel, onOpenGoals: () -> Unit, onOpenGoal: (String) -> Unit, edit: (() -> Unit)?) {
+    val goals by vm.goals.collectAsStateWithLifecycle()
+    // Nothing until a goal exists (More → Savings goals makes one).
+    if (goals.isEmpty()) return
+    val d = LocalDisplay.current
+    KCard(onLongClick = edit) {
+        KCardTitle(t("Savings goals"), action = { TextButton(onClick = onOpenGoals) { Text(t("See all")) } })
+        goals.take(3).forEach { g ->
+            Column(Modifier.fillMaxWidth().cardRow().clickable { onOpenGoal(g.goal.id) }.padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                app.khutru.ui.goals.GoalProgressBody(g, d)
             }
         }
     }
