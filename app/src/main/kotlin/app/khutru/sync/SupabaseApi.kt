@@ -35,6 +35,10 @@ data class SyncState(
     val lastPull: Map<String, Long> = emptyMap(),
     val lastSyncAt: Long = 0,
     val lastError: String? = null,
+    /** Signed in without an email: this phone is the only way back into the account until an email is added. */
+    val anonymous: Boolean = false,
+    /** An email being added to an anonymous account, waiting for its code. */
+    val pendingEmail: String? = null,
 ) {
     val configured: Boolean get() = url.isNotBlank() && anonKey.isNotBlank()
     val signedIn: Boolean get() = refreshToken != null && userId != null
@@ -42,7 +46,8 @@ data class SyncState(
 
 class SyncException(message: String, val status: Int = 0) : Exception(message)
 
-data class AuthSession(val accessToken: String, val refreshToken: String, val expiresAt: Long, val userId: String, val email: String?)
+data class AuthSession(val accessToken: String, val refreshToken: String, val expiresAt: Long, val userId: String, val email: String?,
+    val anonymous: Boolean = false)
 
 /** Column name → OpenAPI format ("uuid", "bigint", "boolean", "jsonb", "text", ...) for one table. */
 typealias TableColumns = Map<String, String>
@@ -72,7 +77,8 @@ class SupabaseApi(
 
     private fun request(path: String, token: String?): Request.Builder = Request.Builder().url(base + path)
         .header("apikey", anonKey)
-        .header("Authorization", "Bearer " + (token ?: anonKey))
+        // A legacy anon key is a JWT and may stand in for a user token; a newer sb_publishable_ key may not.
+        .apply { (token ?: anonKey.takeIf { it.startsWith("eyJ") })?.let { header("Authorization", "Bearer $it") } }
 
     private fun call(r: Request): String = http.newCall(r).execute().use { resp ->
         val body = resp.body.string()
@@ -105,6 +111,21 @@ class SupabaseApi(
         return session(call(request("/auth/v1/verify", null).post(body.toRequestBody(jsonType)).build()))
     }
 
+    /** A new account with no email (Supabase anonymous sign-in), for a family member joining with an invite. */
+    fun signInAnonymously(): AuthSession =
+        session(call(request("/auth/v1/signup", null).post("{}".toRequestBody(jsonType)).build()))
+
+    /** Emails a code that adds [email] to the signed-in account (keeps the same user, so nothing moves). */
+    fun requestEmail(accessToken: String, email: String) {
+        val body = buildJsonObject { put("email", email) }.toString()
+        call(request("/auth/v1/user", accessToken).put(body.toRequestBody(jsonType)).build())
+    }
+
+    fun verifyEmail(email: String, code: String): AuthSession {
+        val body = buildJsonObject { put("type", "email_change"); put("email", email); put("token", code.trim()) }.toString()
+        return session(call(request("/auth/v1/verify", null).post(body.toRequestBody(jsonType)).build()))
+    }
+
     fun refresh(refreshToken: String): AuthSession {
         val body = buildJsonObject { put("refresh_token", refreshToken) }.toString()
         return session(call(request("/auth/v1/token?grant_type=refresh_token", null).post(body.toRequestBody(jsonType)).build()))
@@ -123,19 +144,27 @@ class SupabaseApi(
             refreshToken = o["refresh_token"]!!.jsonPrimitive.content,
             expiresAt = System.currentTimeMillis() + expiresIn * 1000,
             userId = user["id"]!!.jsonPrimitive.content,
-            email = user["email"]?.jsonPrimitive?.content,
+            email = user["email"]?.jsonPrimitive?.content?.ifBlank { null },
+            anonymous = user["is_anonymous"]?.jsonPrimitive?.content == "true",
         )
     }
 
     // ---------- PostgREST ----------
 
-    /** Column names and formats per table, from the API's OpenAPI description. */
-    fun schema(token: String): Map<String, TableColumns> {
-        val o = json.parseToJsonElement(call(request("/rest/v1/", token).header("Accept", "application/openapi+json").get().build())).jsonObject
-        val defs = (o["definitions"] ?: o["components"]?.jsonObject?.get("schemas"))?.jsonObject ?: throw SyncException(t("This is not a Supabase project URL"))
-        return defs.mapValues { (_, d) ->
-            d.jsonObject["properties"]?.jsonObject?.mapValues { (_, p) -> p.jsonObject["format"]?.jsonPrimitive?.content ?: "" } ?: emptyMap()
+    /**
+     * Column names and types per table, from the project's khutru_columns() function (Supabase serves the API's
+     * OpenAPI description only to secret keys, which never go in the app).
+     */
+    fun schema(token: String?): Map<String, TableColumns> {
+        val rows = try {
+            json.parseToJsonElement(call(request("/rest/v1/rpc/khutru_columns", token).post("{}".toRequestBody(jsonType)).build())) as JsonArray
+        } catch (e: SyncException) {
+            if (e.status == 404) throw SyncException(t("This project needs the latest Khutru setup: run supabase/schema.sql again in its SQL editor."), 404)
+            throw e
         }
+        return rows.map { it.jsonObject }.groupBy({ it["table_name"]!!.jsonPrimitive.content }) {
+            it["column_name"]!!.jsonPrimitive.content to it["data_type"]!!.jsonPrimitive.content
+        }.mapValues { (_, cols) -> cols.toMap() }
     }
 
     /** Upserts rows (all with the same keys). [conflict] lists the primary-key columns. */

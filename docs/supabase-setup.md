@@ -14,7 +14,7 @@ It uses Supabase's **free plan**. No credit card is needed.
 
 ## 2. Create the tables and security rules
 1. In the left sidebar, open **SQL Editor** → **New query**.
-2. Open `supabase/schema.sql` from this repository, copy the whole file, and paste it in.
+2. Open `supabase/schema.sql` from this repository, copy the whole file, and paste it in. Run it again after every app update that says so: the app reads table shapes through a function it creates.
 3. Click **Run**. You should see "Success. No rows returned". Notices about objects that already exist are normal.
    - Running it again later (after app updates) is safe.
 
@@ -26,8 +26,11 @@ This creates:
 
 ## 3. Turn on email login
 1. Go to **Authentication** → **Sign In / Providers** → **Email**: make sure it is enabled.
-2. Under **Authentication → Email Templates → Magic Link**, make sure the template includes `{{ .Token }}`, so the email contains a 6-digit code the app can use.
-3. Optional: **Google sign-in** needs a Google Cloud OAuth client. You can skip it, because email codes are enough.
+2. Under **Authentication → Email Templates**, make sure these two templates include `{{ .Token }}`, so the email contains a 6-digit code the app can use:
+   - **Magic Link**: signing in with an email.
+   - **Change Email Address**: a family member who joined without an email adds one later.
+3. Under **Authentication → Sign In / Providers**, turn on **Allow anonymous sign-ins**. This lets family members join with your invite and no email. The security rules from step 2 keep such accounts from writing anything until they have joined your family with an invite code, and they can never start a family themselves.
+4. Optional: **Google sign-in** needs a Google Cloud OAuth client. You can skip it, because email codes are enough.
 
 The built-in email sender on the free plan sends only a few emails per hour. That is fine for a family. If it ever limits you, add a free SMTP service under **Authentication → SMTP Settings**.
 
@@ -39,16 +42,20 @@ The built-in email sender on the free plan sends only a few emails per hour. Tha
 These two are safe to share with your family. They are designed to be public. Your data is protected by login plus the security rules.
 **Never** put the `service_role` / secret key into the app or share it.
 
-## 5. Connect the app
-1. Khutru → **Settings → Server → Connect**.
-2. Paste the URL and the key, or scan the QR code from a phone that is already connected.
-3. Sign in with your email and type the 6-digit code.
-4. Choose whether to **upload this phone's data** to the server or **start fresh**.
+## 5. Connect the app (you, the family's owner)
+1. Khutru → **More → Sync**.
+2. Paste the URL and the key, then tap **Connect**.
+3. Sign in with your email and type the 6-digit code. Your phone's data uploads.
 
 ## 6. Invite family
-1. **Settings → Family → Create family**. You get an invite QR code or code.
-2. A family member installs the app, scans your **setup QR** (step 5), signs in, and enters the **invite code**.
-3. Joining shows them **nothing of yours**. Share each account explicitly via **Account → Share** (Viewer or Editor).
+1. **More → Family**: type a family name and tap **Create and invite**. Later, tap **Invite** next to the family.
+2. The invite shows a **QR code** and a **Send the invite** button.
+   - **In person:** they install Khutru, tap **Join my family → Scan their QR code** and point it at your screen.
+   - **Far away:** send the message on Viber or WhatsApp. They long-press it, tap **Share → Khutru**. Or they copy it and open **Khutru → Join my family → Paste the invite message**.
+3. They type their name and tap **Join**. No email is needed: the app connects, signs them in, joins the family and syncs.
+4. Until they add an email (**More → Sync**), the app keeps reminding them. Without one, losing the phone means losing entries in their own accounts.
+5. Joining shows them **nothing of yours**. Share each account in **More → Family → Share your accounts** (View or Edit). In a shared account, their entries use your categories: the app swaps theirs for your category with the same name.
+6. Removing someone also makes a new invite code, so the old invite stops working.
 
 ## 7. Keep the free project awake (optional)
 A free project pauses after **about 7 days without any activity**. Opening the app regularly keeps it awake.

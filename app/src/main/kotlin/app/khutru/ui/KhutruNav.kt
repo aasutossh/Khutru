@@ -150,6 +150,7 @@ object Routes {
     const val TAGS = "tags"
     const val YEAR = "year-review"
     const val FAMILY = "family"
+    const val JOIN = "family/join"
     const val FEATURES = "features"
     const val SETTINGS = "settings"
     const val FOCUS = "report/{kind}/{id}"
@@ -196,7 +197,7 @@ fun KhutruNav(
         if (openRoute != null) {
             // Debug builds accept any route, so screens can be opened directly when testing; release keeps the short list.
             if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW, Routes.ADD_EXPENSE, Routes.ADD_INCOME,
-                    Routes.ADD_TRANSFER, Routes.SCAN_RECEIPT) ||app.khutru.BuildConfig.TEST_TOOLS)
+                    Routes.ADD_TRANSFER, Routes.SCAN_RECEIPT, Routes.JOIN) ||app.khutru.BuildConfig.TEST_TOOLS)
                 runCatching { if (tabs.any { it.route == openRoute }) nav.switchTab(openRoute) else nav.navigate(openRoute) { launchSingleTop = true } }
             else if (openRoute == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
             onRouteOpened()
@@ -255,6 +256,7 @@ fun KhutruNav(
                     onAddEntry = { nav.navigate(Routes.editTxn()) },
                     onOpenTag = { nav.navigate(Routes.tag(it)) },
                     onOpenBills = { nav.navigate(Routes.RECURRING) },
+                    onOpenSync = { nav.navigate(Routes.SYNC) },
                     onOpenEntries = { nav.navigate(it) },
                     onOpenGoals = { nav.navigate(Routes.GOALS) },
                     onOpenGoal = { nav.navigate(Routes.goal(it)) },
@@ -381,14 +383,19 @@ fun KhutruNav(
             )) { app.khutru.ui.rules.EditRuleScreen(onDone = { nav.popBackStack() }) }
             composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.PEOPLE) { PeopleScreen(onBack = { nav.popBackStack() }) }
-            composable(Routes.SYNC) { SyncScreen(onBack = { nav.popBackStack() }, onFamily = { nav.navigate(Routes.FAMILY) }) }
+            composable(Routes.SYNC) { SyncScreen(onBack = { nav.popBackStack() }, onFamily = { nav.navigate(Routes.FAMILY) }, onJoin = { nav.navigate(Routes.JOIN) }) }
             composable(Routes.FOCUS) {
                 app.khutru.ui.reports.FocusReportScreen(onBack = { nav.popBackStack() }, onOpenCategory = { nav.navigate(Routes.focus("category", it)) },
                     onOpenEntries = { nav.navigate(it) })
             }
             composable(Routes.SETTINGS) { app.khutru.ui.more.SettingsScreen(onBack = { nav.popBackStack() }, onNavigate = { nav.navigate(it) }) }
             composable(Routes.FEATURES) { app.khutru.ui.settings.FeaturesScreen(onBack = { nav.popBackStack() }) }
-            composable(Routes.FAMILY) { app.khutru.ui.settings.FamilyScreen(onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }) }
+            composable(Routes.FAMILY) { app.khutru.ui.settings.FamilyScreen(onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }, onJoin = { nav.navigate(Routes.JOIN) }) }
+            composable(Routes.JOIN) {
+                app.khutru.ui.settings.JoinFamilyScreen(onBack = { nav.popBackStack() }, onJoined = {
+                    nav.navigate(Routes.FAMILY) { popUpTo(Routes.JOIN) { inclusive = true }; launchSingleTop = true }
+                })
+            }
             composable(Routes.SALARY_PATTERN, arguments = listOf(navArgument("open") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                 SalaryScreen(onBack = { nav.popBackStack() }, open = e.arguments?.getString("open"))
             }

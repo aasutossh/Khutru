@@ -18,17 +18,18 @@ data class Family(val id: String, val name: String, val inviteCode: String, val 
 data class Member(val userId: String, val name: String, val role: String)
 
 /** Project URL, anon key and invite code, as carried in an invite message. */
-data class Invite(val url: String, val anonKey: String, val code: String) {
+data class Invite(val url: String, val anonKey: String, val code: String, val familyName: String = "") {
+    /** The one line the app reads back, also what the invite QR code holds. */
+    val line: String get() = "$PREFIX;url=$url;key=$anonKey;code=$code" +
+        (clean(familyName).takeIf { it.isNotEmpty() }?.let { ";name=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
+
     /** A message to send on Viber/WhatsApp: instructions plus one line the app can read back. */
-    fun message(familyName: String): String {
-        // The name is free text: keep it to one plain line so it can never look like (or break) the invite line.
-        val name = familyName.replace(Regex("""[\r\n"]"""), " ").replace(PREFIX, "").replace(Regex("""\s+"""), " ").trim().take(60)
-        return t("Join \"{0}\" on Khutru, our family cashbook.", name) + "\n" +
-            t("1. Install Khutru, open More → Sync and tap \"Paste an invite\".") + "\n" +
-            t("2. Sign in with your email, then More → Family → Join.") + "\n" +
+    fun message(): String =
+        t("Join \"{0}\" on Khutru, our family cashbook.", clean(familyName)) + "\n" +
+            t("1. Install Khutru.") + "\n" +
+            t("2. Long-press this message, tap Share and pick Khutru. Or copy it and open Khutru → Join my family.") + "\n" +
             t("Family members see none of your accounts until you share one. The project's owner runs the server your data syncs to.") + "\n\n" +
-            "$PREFIX;url=$url;key=$anonKey;code=$code"
-    }
+            line
 
     /** The project's host name, shown before connecting. */
     val host: String get() = url.removePrefix("https://").substringBefore('/')
@@ -36,12 +37,19 @@ data class Invite(val url: String, val anonKey: String, val code: String) {
     companion object {
         private const val PREFIX = "khutru-invite:v1"
         // Only hosted Supabase projects, on a line of their own; the last such line wins.
-        private val RE = Regex("""^khutru-invite:v1;url=(https://[a-z0-9-]+\.supabase\.co);key=([A-Za-z0-9._-]+);code=([0-9a-fA-F]{6,32})\s*$""",
+        private val RE = Regex("""^khutru-invite:v1;url=(https://[a-z0-9-]+\.supabase\.co);key=([A-Za-z0-9._-]+);code=([0-9a-fA-F]{6,32})(?:;name=([A-Za-z0-9%._+*-]{0,400}))?\s*$""",
             RegexOption.MULTILINE)
         private val CODE = Regex("""^\s*([0-9a-fA-F]{6,32})\s*$""")
 
+        /** Free text kept to one plain line, so it can never look like (or break) the invite line. */
+        private fun clean(name: String) =
+            name.replace(Regex("""[\r\n"]"""), " ").replace(PREFIX, "").replace(Regex("""\s+"""), " ").trim().take(60)
+
         /** Reads a pasted invite message; null when it holds none. */
-        fun parse(text: String): Invite? = RE.findAll(text).lastOrNull()?.let { Invite(it.groupValues[1], it.groupValues[2], it.groupValues[3].lowercase()) }
+        fun parse(text: String): Invite? = RE.findAll(text).lastOrNull()?.let { m ->
+            val name = m.groupValues[4].takeIf { it.isNotEmpty() }?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+            Invite(m.groupValues[1], m.groupValues[2], m.groupValues[3].lowercase(), clean(name.orEmpty()))
+        }
 
         /** The invite code from a pasted message or a bare code. */
         fun codeOf(text: String): String? = parse(text)?.code ?: CODE.find(text)?.groupValues?.get(1)?.lowercase()
@@ -76,8 +84,8 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
     suspend fun members(familyId: String): List<Member> = remote { api, tok, me ->
         val rows = api.select(tok, "family_member", "select=user_id,role&family_id=eq.$familyId")
         val ids = rows.mapNotNull { it.str("user_id") }
-        val names = if (ids.isEmpty()) emptyMap() else api.select(tok, "profile", "select=id,display_name,email&id=in.(${ids.joinToString(",")})")
-            .associate { (it.str("id") ?: "") to (it.str("display_name")?.ifBlank { null } ?: it.str("email") ?: t("Family member")) }
+        val names = if (ids.isEmpty()) emptyMap() else api.select(tok, "profile", "select=id,display_name&id=in.(${ids.joinToString(",")})")
+            .associate { (it.str("id") ?: "") to (it.str("display_name")?.ifBlank { null } ?: t("Family member")) }
         rows.map { r ->
             val id = r.str("user_id")!!
             // "You" stays English: FamilyScreen compares the name to it.
@@ -91,11 +99,25 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
     }
 
     suspend fun setMyName(name: String) = remote { api, tok, me ->
-        val email = sync.state.first().email
         api.upsert(tok, "profile", listOf(buildJsonObject {
-            put("id", me); put("display_name", name.trim()); email?.let { put("email", it) }
+            put("id", me); put("display_name", name.trim())
             put("updated_at", System.currentTimeMillis())
         }), listOf("id"))
+    }
+
+    /**
+     * Everything an invited person needs, in one go: onto the invite's project (signed in without an email when not
+     * signed in yet), into the family, named, and a first sync. Returns the family's name.
+     */
+    suspend fun joinWithInvite(invite: Invite, name: String): String {
+        try { sync.signInForInvite(invite.url, invite.anonKey) } catch (e: app.khutru.sync.SyncException) {
+            throw FamilyException(e.message ?: t("Could not reach the server"))
+        }
+        join(invite.code)
+        if (name.isNotBlank()) setMyName(name)
+        val fams = runCatching { families() }.getOrDefault(emptyList())
+        runCatching { sync.syncNow() }
+        return fams.firstOrNull { it.inviteCode == invite.code }?.name ?: invite.familyName
     }
 
     suspend fun create(name: String): Family = remote { api, tok, _ ->
@@ -112,6 +134,9 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
         api.delete(tok, "family_member", "family_id=eq.$familyId&user_id=eq.$userId")
         // Stop sharing your accounts with someone you removed (the server also ends access once you share no family).
         if (userId != me) {
+            // The removed person knows the invite code: a new one keeps them from joining again.
+            val code = ByteArray(6).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            runCatching { api.patch(tok, "family", "id=eq.$familyId", buildJsonObject { put("invite_code", code) }) }
             val mine = db.accounts().observeAll().first().filter { it.ownerId == me }.map { it.id }.toSet()
             db.shares().observeAll().first().filter { it.userId == userId && it.accountId in mine }.forEach { share(it.accountId, userId, null) }
         }
@@ -129,7 +154,7 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
 
     suspend fun invite(family: Family): Invite {
         val st = sync.state.first()
-        return Invite(st.url, st.anonKey, family.inviteCode)
+        return Invite(st.url, st.anonKey, family.inviteCode, family.name)
     }
 
     // ---- account sharing (local rows, pushed by sync) ----

@@ -5,10 +5,10 @@ set role authenticated;
 set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
 insert into account(id,name,created_at,updated_at) values ('11111111-0000-0000-0000-000000000001','A cash',1,1);
 insert into txn(id,type,account_id,amount,date,created_at,updated_at) values ('21111111-0000-0000-0000-000000000001','EXPENSE','11111111-0000-0000-0000-000000000001',500,1,1,1);
-insert into family(id,name,invite_code) values ('f0000000-0000-0000-0000-000000000001','Jha family','CODE1');
+insert into family(id,name,invite_code) values ('f0000000-0000-0000-0000-000000000001','Jha family','c0de1c0de1c0');
 -- user B joins family
 set request.jwt.claim.sub = 'bbbbbbbb-0000-0000-0000-000000000002';
-select 'T1 B joins family' as t, public.join_family('CODE1') is not null as ok;
+select 'T1 B joins family' as t, public.join_family('c0de1c0de1c0') is not null as ok;
 select 'T2 B sees A account before share (expect 0)' as t, count(*) from account;
 select 'T3 B sees A txn before share (expect 0)' as t, count(*) from txn;
 insert into account(id,name,created_at,updated_at) values ('22222222-0000-0000-0000-000000000002','B wallet',1,1);
@@ -86,10 +86,43 @@ reset role;
 insert into auth.users values ('dddddddd-0000-0000-0000-000000000004');
 set role authenticated;
 set request.jwt.claim.sub = 'dddddddd-0000-0000-0000-000000000004';
-select 'R16 D joins family' as t, public.join_family('CODE1') is not null as ok;
+select 'R16 D joins family' as t, public.join_family('c0de1c0de1c0') is not null as ok;
 set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
 insert into account_share(account_id,user_id,role,created_at,updated_at) values ('11111111-0000-0000-0000-000000000001','dddddddd-0000-0000-0000-000000000004','VIEWER',1,1);
 select 'R17 owner A sees all share audit (expect >=2)' as t, count(*) from audit_log where entity = 'account_share';
 set request.jwt.claim.sub = 'dddddddd-0000-0000-0000-000000000004';
 select 'R18 D sees only own share audit (expect 1)' as t, count(*) from audit_log where entity = 'account_share';
 select 'R19 D sees txn audit of shared account (expect >=1)' as t, count(*) from audit_log where entity = 'txn';
+-- members without an email (anonymous sign-in): no writes before joining a family, never start a family,
+-- only their own "spent by" people, no email addresses
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+insert into person(id,name,created_at,updated_at) values ('66666666-0000-0000-0000-000000000001','Aama',1,1);
+reset role;
+insert into auth.users values ('eeeeeeee-0000-0000-0000-000000000005');
+set role authenticated;
+set request.jwt.claim.sub = 'eeeeeeee-0000-0000-0000-000000000005';
+set request.jwt.claims = '{"is_anonymous": true}';
+\echo N1 anon E outside any family inserts an account should FAIL:
+insert into account(id,name,created_at,updated_at) values ('55555555-0000-0000-0000-000000000005','E cash',1,1);
+\echo N2 anon E outside any family sets a profile should FAIL:
+insert into profile(id,display_name) values ('eeeeeeee-0000-0000-0000-000000000005','Spam');
+select 'N3 anon E sees accounts (expect 0)' as t, count(*) from account;
+select 'N4 anon E joins family' as t, public.join_family('c0de1c0de1c0') is not null as ok;
+insert into account(id,name,created_at,updated_at) values ('55555555-0000-0000-0000-000000000005','E cash',1,1);
+select 'N5 anon member E adds own account (expect 1)' as t, count(*) from account where id = '55555555-0000-0000-0000-000000000005';
+insert into profile(id,display_name) values ('eeeeeeee-0000-0000-0000-000000000005','Ram');
+select 'N6 anon member E sets own name (expect 1)' as t, count(*) from profile where id = 'eeeeeeee-0000-0000-0000-000000000005';
+\echo N7 anon member E starts a family should FAIL:
+insert into family(name,invite_code) values ('Spam family','0123456789ab');
+with u as (update person set name = 'x' where id = '66666666-0000-0000-0000-000000000001' returning 1)
+  select 'N8 anon member E renames A person (expect 0)' as t, count(*) from u;
+\echo N9 anon member E adds a person owned by A should FAIL:
+insert into person(id,owner_id,name,created_at,updated_at) values (gen_random_uuid(),'aaaaaaaa-0000-0000-0000-000000000001','x',1,1);
+\echo N10 E reads profile emails should FAIL:
+select email from profile;
+set request.jwt.claims = '';
+set request.jwt.claim.sub = 'bbbbbbbb-0000-0000-0000-000000000002';
+select 'N11 email member B sees family names (expect 1)' as t, count(display_name) from profile;
+\echo N12 short invite code should FAIL:
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+update family set invite_code = 'abc' where id = 'f0000000-0000-0000-0000-000000000001';

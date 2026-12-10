@@ -77,7 +77,7 @@ private class Suggested(val label: String, val kind: AccountKind, val subtype: A
 }
 
 /** Where setup sends the user once done: Home, or the Cashew import. */
-enum class SetupEnd { HOME, CASHEW }
+enum class SetupEnd { HOME, CASHEW, JOIN }
 
 /**
  * First run, four short steps: what Khutru is (or jump to a Cashew import / sample data), the accounts to start with,
@@ -146,6 +146,8 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         KCard {
+                            KNavRow(t("Join my family"), t("Someone in your family invited you")) { finish(SetupEnd.JOIN) }
+                            KDivider()
                             KNavRow(t("I use Cashew"), t("Import my data")) { finish(SetupEnd.CASHEW) }
                             KDivider()
                             KNavRow(if (busy) t("Adding sample data…") else t("Just look around"), t("Try it with a made-up household")) {

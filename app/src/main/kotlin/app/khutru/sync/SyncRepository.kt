@@ -43,7 +43,7 @@ class SyncRepository(
     suspend fun connect(url: String, anonKey: String) = withContext(Dispatchers.IO) {
         val u = url.trim().trimEnd('/'); val k = anonKey.trim()
         val api = apiFactory(u, k)
-        val tables = api.schema(k)
+        val tables = api.schema(null)
         if ("txn" !in tables || "account" !in tables) throw SyncException(t("Connected, but the Khutru tables are missing. Run supabase/schema.sql in the SQL editor first."))
         save(current().copy(url = u, anonKey = k, lastError = null))
     }
@@ -66,14 +66,50 @@ class SyncRepository(
             session.adopt(auth.userId)
         }
         save(s.copy(userId = auth.userId, email = auth.email ?: email, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
-            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null))
+            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = false, pendingEmail = null))
         syncNow()
+    }
+
+    /**
+     * Gets this phone onto the invite's project, signed in: connects if needed and, when not signed in yet, signs in
+     * without an email. Refuses when already signed in to a different project.
+     */
+    suspend fun signInForInvite(url: String, anonKey: String) = withContext(Dispatchers.IO) {
+        var s = current()
+        if (s.signedIn && s.url != url) throw SyncException(t("This phone already syncs with another project. Sign out in More → Sync first."))
+        if (s.signedIn) return@withContext
+        if (!s.configured || s.url != url || s.anonKey != anonKey) { connect(url, anonKey); s = current() }
+        val auth = apiFactory(s.url, s.anonKey).signInAnonymously()
+        val old = session.userId()
+        if (old != auth.userId) {
+            engine.adoptUser(old, auth.userId)
+            session.adopt(auth.userId)
+        }
+        save(s.copy(userId = auth.userId, email = null, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
+            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = true, pendingEmail = null))
+    }
+
+    /** Emails a code that adds [email] to this no-email account. */
+    suspend fun addEmail(email: String) = withContext(Dispatchers.IO) {
+        val (api, tok) = token()
+        api.requestEmail(tok, email.trim())
+        save(current().copy(pendingEmail = email.trim(), lastError = null))
+    }
+
+    /** Confirms the emailed code: the same account now signs in with that email, on any phone. */
+    suspend fun confirmEmail(code: String) = withContext(Dispatchers.IO) {
+        val s = current()
+        val email = s.pendingEmail ?: throw SyncException(t("Send a code first"))
+        val auth = apiFactory(s.url, s.anonKey).verifyEmail(email, code)
+        if (auth.userId != s.userId) throw SyncException(t("Sign-in failed"))
+        save(s.copy(email = auth.email ?: email, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
+            expiresAt = auth.expiresAt, anonymous = false, pendingEmail = null, lastError = null))
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
         val s = current()
         if (s.configured && s.accessToken != null) apiFactory(s.url, s.anonKey).signOut(s.accessToken)
-        save(s.copy(accessToken = null, refreshToken = null, expiresAt = 0, lastPull = emptyMap()))
+        save(s.copy(accessToken = null, refreshToken = null, expiresAt = 0, lastPull = emptyMap(), anonymous = false, pendingEmail = null))
     }
 
     /** Forgets the project entirely (local data stays). */
@@ -143,9 +179,9 @@ class SyncRepository(
         val ids = api.select(tok, "family_member", "select=user_id")
             .mapNotNull { (it["user_id"] as? kotlinx.serialization.json.JsonPrimitive)?.content }.filter { it != me }.distinct()
         if (ids.isEmpty()) return@withContext emptyList()
-        api.select(tok, "profile", "select=id,display_name,email&id=in.(${ids.joinToString(",")})").map { p ->
+        api.select(tok, "profile", "select=id,display_name&id=in.(${ids.joinToString(",")})").map { p ->
             fun f(k: String) = (p[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
-            FamilyMember(f("id") ?: "", f("display_name")?.ifBlank { null } ?: f("email") ?: t("Family member"))
+            FamilyMember(f("id") ?: "", f("display_name")?.ifBlank { null } ?: t("Family member"))
         }.filter { it.userId.isNotEmpty() }
     }
 
@@ -166,6 +202,10 @@ class SyncRepository(
                     val (n, c) = engine.pull(api, tok, schema, cursors)
                     pulled += n; cursors = c
                     if ((c["category"] ?: 0L) > 0L) engine.dropUnsentUnusedCategories()
+                } else {
+                    // Owners' newest categories first: entries in a shared account are sent with the owner's matching one.
+                    val (n, c) = engine.pull(api, tok, schema, cursors, only = setOf("category"))
+                    pulled += n; cursors = c
                 }
                 var pushed = engine.push(api, tok, schema, userId)
                 // Receipt images go up after their entries exist on the server (Storage checks account access), then

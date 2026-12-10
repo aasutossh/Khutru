@@ -78,29 +78,29 @@ class SyncViewModel(private val c: AppContainer) : ViewModel() {
     fun syncNow() = run { val r = c.sync.syncNow(); t("Sent {0}, received {1}.", r.pushed, r.pulled) }
     fun signOut() = run { c.sync.signOut(); t("Signed out. Your data stays on this phone.") }
     fun disconnect() = run { c.sync.disconnect(); t("Disconnected.") }
-    /** Fills the project from a pasted family invite and remembers its code for after sign-in. */
-    fun pasteInvite(text: String?, fill: (String, String) -> Unit) = run {
-        val inv = text?.let(app.khutru.data.Invite::parse) ?: return@run t("No Khutru invite found. Copy the whole invite message first.")
-        fill(inv.url, inv.anonKey)
-        c.settings.setPendingInvite(inv.code)
-        t("This invite connects to {0}. Whoever runs that project can read everything you sync there, so only tap Connect if you trust them. Then sign in; you can join the family after that.", inv.host)
-    }
+    fun addEmail(email: String) = run { c.sync.addEmail(email); t("Code sent. Check your email.") }
+    fun confirmEmail(code: String) = run { c.sync.confirmEmail(code); t("Email added. You can now sign in on any phone with it.") }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { SyncViewModel(container()) } } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel = viewModel(factory = SyncViewModel.Factory)) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit = {}, vm: SyncViewModel = viewModel(factory = SyncViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val msg by vm.message.collectAsStateWithLifecycle()
     val codeSent by vm.codeSent.collectAsStateWithLifecycle()
     var url by remember(s.url) { mutableStateOf(s.url) }
     var key by remember(s.anonKey) { mutableStateOf(s.anonKey) }
-    var email by remember(s.email) { mutableStateOf(s.email.orEmpty()) }
+    var email by remember(s.email, s.pendingEmail) { mutableStateOf(s.pendingEmail ?: s.email.orEmpty()) }
     var code by remember { mutableStateOf("") }
+    var confirmSignOut by remember { mutableStateOf(false) }
+    if (confirmSignOut) app.khutru.ui.components.KConfirmSheet(
+        title = t("Sign out without an email?"), confirmLabel = t("Sign out"),
+        onConfirm = { confirmSignOut = false; vm.signOut() }, onDismiss = { confirmSignOut = false },
+        body = t("This account has no email, so you can't sign back in to it. Entries stay on this phone, but they stop syncing. Add an email first to keep them."),
+    )
 
     KPage(
         title = t("Sync"), onBack = onBack,
@@ -127,9 +127,7 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
                     Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 KCard {
-                    KNavRow(t("Paste an invite"), t("Copy the whole message first")) {
-                        vm.pasteInvite(clipboard.getText()?.text) { u, k -> url = u; key = k }
-                    }
+                    KNavRow(t("Join my family"), t("With their invite: no email needed"), onClick = onJoin)
                 }
                 KSectionLabel(t("Or your own project"))
                 KCard { ProjectFields(url, { url = it }, key, { key = it }) }
@@ -142,15 +140,29 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, vm: SyncViewModel 
                 KCard { KNavRow(t("Use a different project"), onClick = vm::disconnect) }
             }
             else -> {
+                if (s.anonymous) KCard {
+                    KCardTitle(t("Add your email to keep your data"),
+                        t("You joined without an email. Add one, and you can sign in again on a new phone and keep everything."))
+                    SignInFields(email, { email = it }, s.pendingEmail != null, code, { code = it.filter(Char::isDigit).take(10) })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (s.pendingEmail == null) Button(enabled = !busy && email.contains('@'), onClick = { vm.addEmail(email) }) { Text(t("Email me a code")) }
+                        else {
+                            Button(enabled = !busy && code.length >= 6, onClick = { vm.confirmEmail(code) }) { Text(t("Add email")) }
+                            TextButton(enabled = !busy && email.contains('@'), onClick = { vm.addEmail(email) }) { Text(t("Send again")) }
+                        }
+                    }
+                }
                 KCard {
-                    KCardTitle(t("Signed in as {0}", s.email),
+                    KCardTitle(if (s.anonymous) t("Signed in without an email") else t("Signed in as {0}", s.email),
                         if (s.lastSyncAt > 0) t("Last sync {0}", DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt))) else t("Not synced yet"))
                     s.lastError?.let { Text(t("Last error: {0}", it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
                 KCard {
                     KNavRow(t("Family"), onClick = onFamily)
                     KDivider()
-                    KNavRow(t("Sign out"), t("Your data stays on this phone")) { if (!busy) vm.signOut() }
+                    KNavRow(t("Sign out"), if (s.anonymous) t("Without an email you can't sign back in to this account") else t("Your data stays on this phone")) {
+                        if (!busy) { if (s.anonymous) confirmSignOut = true else vm.signOut() }
+                    }
                 }
             }
         }

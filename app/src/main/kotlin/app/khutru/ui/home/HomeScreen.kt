@@ -132,6 +132,8 @@ fun HomeScreen(
     onAddEntry: () -> Unit = {},
     onOpenTag: (String) -> Unit = {},
     onOpenBills: () -> Unit = {},
+    /** Sync settings, where an email is added to an account made without one. */
+    onOpenSync: () -> Unit = {},
     /** Opens the Entries list for a ready route (Routes.entries). */
     onOpenEntries: (String) -> Unit = {},
     vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
@@ -175,6 +177,7 @@ fun HomeScreen(
                 RoundIcon(Icons.Filled.Tune, t("Edit home"), edit)
             }
         }
+        item(key = "no-email") { app.khutru.ui.settings.NoEmailWarning(onAddEmail = onOpenSync) }
         item(key = "start") { GettingStarted(vm, state, onAddAccount, onOpenInbox, onAddEntry, onOpenBudgets, onOpenSalary) }
         shown.forEach { w ->
             item(key = w.name) {

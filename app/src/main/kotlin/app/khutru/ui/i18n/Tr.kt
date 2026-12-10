@@ -19,7 +19,7 @@ private fun slot(a: Any?): String = when (a) {
 
 /** Every area's list in one map, built once on first use in Nepali. */
 private val ne: Map<String, String> by lazy {
-    NeCommon + NeHome + NeTxn + NeReports + NeSettings + NeMoney + NeOther + NeAgreed
+    NeCommon + NeHome + NeTxn + NeReports + NeSettings + NeFamily + NeMoney + NeOther + NeAgreed
 }
 
 /**

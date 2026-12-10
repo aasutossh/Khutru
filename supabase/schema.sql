@@ -511,6 +511,53 @@ begin
   end loop;
 end $$;
 
+-- ---------- table shapes for the app's sync ----------
+-- Supabase no longer serves the API's OpenAPI description to public keys, so the app reads column names and
+-- types from here instead. Shapes only: no rows.
+create or replace function public.khutru_columns() returns table(table_name text, column_name text, data_type text)
+language sql stable security definer set search_path = public as $$
+  select c.table_name::text, c.column_name::text, c.data_type::text
+  from information_schema.columns c
+  join pg_tables p on p.schemaname = 'public' and p.tablename = c.table_name
+  where c.table_schema = 'public'
+  order by c.table_name, c.ordinal_position;
+$$;
+
+-- ---------- members without an email (anonymous sign-in) ----------
+-- An invited family member may sign in without an email (Supabase "anonymous sign-ins"). Anyone holding the
+-- public key can mint such a session, so: an anonymous user writes nothing until they have joined a family with
+-- an invite code, never starts a family, and changes only their own "spent by" people.
+create or replace function public.is_anon_user() returns boolean language sql stable as $$
+  select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false);
+$$;
+create or replace function public.anon_may_write() returns boolean
+language sql stable security definer set search_path = public as $$
+  select not public.is_anon_user() or exists (select 1 from family_member where user_id = auth.uid());
+$$;
+do $$
+declare t text;
+begin
+  foreach t in array array['profile','account','account_share','category','payee','person','tag','budget','budget_limit',
+                           'recurring_rule','template','rule','fx_rate','txn','txn_line','txn_tag','attachment','loan','goal']
+  loop
+    execute format('drop policy if exists p_anon_insert on public.%I', t);
+    execute format('create policy p_anon_insert on public.%I as restrictive for insert to authenticated with check (public.anon_may_write())', t);
+    execute format('drop policy if exists p_anon_update on public.%I', t);
+    execute format('create policy p_anon_update on public.%I as restrictive for update to authenticated using (public.anon_may_write())', t);
+  end loop;
+end $$;
+drop policy if exists p_family_no_anon on public.family;
+create policy p_family_no_anon on public.family as restrictive for insert to authenticated with check (not public.is_anon_user());
+drop policy if exists p_person_anon_insert on public.person;
+create policy p_person_anon_insert on public.person as restrictive for insert to authenticated
+  with check (not public.is_anon_user() or owner_id = auth.uid());
+drop policy if exists p_person_anon_update on public.person;
+create policy p_person_anon_update on public.person as restrictive for update to authenticated
+  using (not public.is_anon_user() or owner_id = auth.uid());
+-- Invite codes stay long enough that guessing one is hopeless (12 hex characters = 48 bits).
+alter table public.family drop constraint if exists family_invite_len;
+alter table public.family add constraint family_invite_len check (invite_code is null or length(invite_code) >= 12);
+
 -- ---------- explicit API grants ----------
 -- Works whether or not "Grant API access to new tables automatically" is enabled in the project:
 -- signed-in users get exactly these privileges (RLS still decides which rows); anonymous gets nothing.
@@ -539,13 +586,20 @@ revoke truncate, references, trigger on all tables in schema public from authent
 revoke insert, update on public.family_member from authenticated;
 grant update (role, updated_at) on public.family_member to authenticated;
 
+-- Family members see each other's names, never their email addresses.
+revoke select on public.profile from authenticated;
+grant select (id, display_name, updated_at) on public.profile to authenticated;
+
 -- Functions callable by signed-in users (RLS helpers are also used inside policies).
 grant execute on function
   public.join_family(text), public.can_read_account(uuid), public.can_write_account(uuid),
   public.is_family_peer(uuid), public.is_family_member(uuid), public.is_family_owner(uuid),
   public.can_read_category(uuid), public.category_fits_txn(uuid, uuid),
-  public.can_read_txn(uuid), public.can_write_txn(uuid)
+  public.can_read_txn(uuid), public.can_write_txn(uuid),
+  public.is_anon_user(), public.anon_may_write(), public.khutru_columns()
   to authenticated;
+-- Lets the app check a project before anyone signs in.
+grant execute on function public.khutru_columns() to anon;
 
 -- No DELETE policies anywhere: rows are soft-deleted (deleted = true) so sync can propagate removals.
 
@@ -562,6 +616,10 @@ drop policy if exists p_receipts_write on storage.objects;
 create policy p_receipts_write on storage.objects for insert with check (
   bucket_id = 'receipts' and public.can_write_account(((storage.foldername(name))[1])::uuid));
 -- Uploads use x-upsert, so a retried upload replaces the object: only by the user who uploaded it.
+-- Anonymous users upload receipts only once they are in a family (see "members without an email").
+drop policy if exists p_receipts_anon on storage.objects;
+create policy p_receipts_anon on storage.objects as restrictive for insert to authenticated with check (
+  bucket_id <> 'receipts' or public.anon_may_write());
 drop policy if exists p_receipts_update on storage.objects;
 create policy p_receipts_update on storage.objects for update using (
   bucket_id = 'receipts' and owner_id = (select auth.uid())::text

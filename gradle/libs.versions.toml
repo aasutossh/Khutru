@@ -21,6 +21,8 @@ okhttp = "5.5.1"
 junit = "4.13.2"
 materialKolor = "5.0.1"
 docScanner = "16.0.0"
+codeScanner = "16.1.0"
+zxing = "3.5.3"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -57,6 +59,9 @@ ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "kto
 material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 # Receipt capture: edge detection, perspective fix and crop UI on device (Google Play services, ~0.3 MB in the APK).
 mlkit-docscanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "docScanner" }
+# Family invites: scan a QR code with Play services' own scanner (no camera permission) and draw one with ZXing.
+code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "codeScanner" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

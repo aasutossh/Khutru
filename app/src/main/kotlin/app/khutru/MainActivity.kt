@@ -45,14 +45,31 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        openRoute = intent.getStringExtra(CaptureNotifier.EXTRA_OPEN)
+        openRoute = sharedInvite(intent) ?: intent.getStringExtra(CaptureNotifier.EXTRA_OPEN)
+    }
+
+    /**
+     * A family invite shared to Khutru from a chat app: kept for the join page, which opens even on first run.
+     * Other shared text is ignored.
+     */
+    private fun sharedInvite(intent: android.content.Intent?): String? {
+        if (intent?.action != android.content.Intent.ACTION_SEND) return null
+        val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT) ?: return null
+        val invite = app.khutru.data.Invite.parse(text)
+        if (invite == null) {
+            android.widget.Toast.makeText(this, app.khutru.ui.i18n.t("No Khutru invite found in that message."), android.widget.Toast.LENGTH_LONG).show()
+            return null
+        }
+        val c = (application as KhutruApp).container
+        kotlinx.coroutines.runBlocking { c.settings.setPendingInvite(invite.line); c.settings.setOnboarded() }
+        return app.khutru.ui.Routes.JOIN
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         startupMark("activity onCreate")
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) openRoute = intent?.getStringExtra(CaptureNotifier.EXTRA_OPEN)
+        if (savedInstanceState == null) openRoute = sharedInvite(intent) ?: intent?.getStringExtra(CaptureNotifier.EXTRA_OPEN)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStop(owner: LifecycleOwner) { if (!isChangingConfigurations) lock.backgroundedAt = SystemClock.elapsedRealtime() }
             override fun onStart(owner: LifecycleOwner) {
@@ -111,6 +128,7 @@ class MainActivity : FragmentActivity() {
                         app.khutru.ui.OnboardingScreen { end ->
                             needsSetup = false
                             if (end == app.khutru.ui.SetupEnd.CASHEW) openRoute = app.khutru.ui.Routes.CASHEW
+                            if (end == app.khutru.ui.SetupEnd.JOIN) openRoute = app.khutru.ui.Routes.JOIN
                         }
                     }
                     return@KhutruTheme

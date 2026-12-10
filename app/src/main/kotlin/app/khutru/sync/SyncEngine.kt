@@ -44,6 +44,7 @@ class SyncEngine(private val db: KhutruDatabase) {
     // ---------- push ----------
 
     suspend fun push(api: SupabaseApi, token: String, schema: Map<String, TableColumns>, userId: String): Int {
+        alignSharedCategories(sql())
         var total = 0
         for (t in TABLES) {
             val server = schema[t.name] ?: continue
@@ -72,6 +73,29 @@ class SyncEngine(private val db: KhutruDatabase) {
         return total
     }
 
+    /**
+     * An entry in someone else's (shared) account must use that owner's categories: the server refuses any other,
+     * and one refused row would stop every sync. Before sending, swap a category this phone picked for the
+     * owner's category of the same name and kind (under a parent of the same name), or none when they have no match.
+     */
+    internal fun alignSharedCategories(s: SupportSQLiteDatabase) = s.execSQL(
+        """
+        UPDATE txn_line SET categoryId = (
+            SELECT oc.id FROM category mc
+              JOIN txn t ON t.id = txn_line.txnId
+              JOIN account a ON a.id = t.accountId
+              JOIN category oc ON oc.ownerId = a.ownerId AND oc.deleted = 0 AND oc.type = mc.type AND lower(oc.name) = lower(mc.name)
+              LEFT JOIN category mp ON mp.id = mc.parentId
+              LEFT JOIN category op ON op.id = oc.parentId
+            WHERE mc.id = txn_line.categoryId
+              AND ((mp.id IS NULL AND op.id IS NULL) OR lower(mp.name) = lower(op.name))
+            LIMIT 1)
+        WHERE dirty = 1 AND categoryId IS NOT NULL
+          AND (SELECT c.ownerId FROM category c WHERE c.id = txn_line.categoryId) IS NOT
+              (SELECT a.ownerId FROM txn t JOIN account a ON a.id = t.accountId WHERE t.id = txn_line.txnId)
+        """.trimIndent()
+    )
+
     private fun toServer(c: Cursor, col: String, format: String, userId: String): JsonElement {
         val i = c.getColumnIndexOrThrow(col)
         if (c.isNull(i)) return if (col in OWNER_COLUMNS) JsonPrimitive(userId) else JsonNull
@@ -91,11 +115,12 @@ class SyncEngine(private val db: KhutruDatabase) {
     // ---------- pull ----------
 
     /** Pulls every table; returns rows written and the new cursors. */
-    suspend fun pull(api: SupabaseApi, token: String, schema: Map<String, TableColumns>, cursors: Map<String, Long>): Pair<Int, Map<String, Long>> {
+    suspend fun pull(api: SupabaseApi, token: String, schema: Map<String, TableColumns>, cursors: Map<String, Long>,
+                     only: Set<String>? = null): Pair<Int, Map<String, Long>> {
         val next = cursors.toMutableMap()
         var total = 0
         for (t in TABLES) {
-            if (schema[t.name] == null) continue
+            if (schema[t.name] == null || (only != null && t.name !in only)) continue
             val s = sql()
             val local = localColumns(s, t.name)
             while (true) {
@@ -127,7 +152,14 @@ class SyncEngine(private val db: KhutruDatabase) {
                 if (existing == null && col.notNull) put(cv, col.name, if (col.type.contains("INT") || col.type.contains("REAL")) 0L else "")
                 continue
             }
-            put(cv, col.name, sqlValue(row[key], col))
+            // A null the server allows but this phone does not (e.g. created_by on a row written outside the app):
+            // keep the local value on update, a neutral one on insert, rather than failing the whole sync.
+            val v = sqlValue(row[key], col)
+            if (v == null && col.notNull) {
+                if (existing == null) put(cv, col.name, if (col.type.contains("INT") || col.type.contains("REAL")) 0L else "")
+                continue
+            }
+            put(cv, col.name, v)
         }
         if (existing == null) s.insert("`$table`", SQLiteDatabase.CONFLICT_REPLACE, cv)
         else s.update("`$table`", SQLiteDatabase.CONFLICT_REPLACE, cv, where, keyArgs.toTypedArray())

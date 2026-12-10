@@ -14,4 +14,4 @@ docker cp "$here/rls_test.sql" "$name:/rls_test.sql"
 docker exec "$name" psql -U postgres -v ON_ERROR_STOP=1 -q -f /stubs.sql
 docker exec "$name" psql -U postgres -v ON_ERROR_STOP=1 -q -f /schema.sql 2>/dev/null
 docker exec "$name" psql -U postgres -v ON_ERROR_STOP=1 -q -f /schema.sql 2>/dev/null
-docker exec "$name" psql -U postgres -q -f /rls_test.sql 2>&1 | grep -E '^ [TR][0-9]|^[TR][0-9]|ERROR'
+docker exec "$name" psql -U postgres -q -f /rls_test.sql 2>&1 | grep -E '^ [TRN][0-9]|^[TRN][0-9]|ERROR'

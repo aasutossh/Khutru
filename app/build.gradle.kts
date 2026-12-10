@@ -17,8 +17,8 @@ android {
         applicationId = "app.khutru"
         minSdk = 26
         targetSdk = 37
-        versionCode = 16
-        versionName = "0.3.10"
+        versionCode = 17
+        versionName = "0.3.11"
     }
 
     // Release signing reads the git-ignored private/release.properties; without it the release build is unsigned.
@@ -98,6 +98,8 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.material.kolor)
     implementation(libs.mlkit.docscanner)
+    implementation(libs.code.scanner)
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.mockwebserver)
