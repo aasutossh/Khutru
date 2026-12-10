@@ -32,8 +32,9 @@ interface AccountDao {
     fun observeAll(): Flow<List<AccountEntity>>
 
     /** The hidden account that holds what people owe me in [currency], if made yet. */
-    @Query("SELECT * FROM account WHERE deleted = 0 AND institution = '$OWED_INSTITUTION' AND currency = :currency LIMIT 1")
-    suspend fun owedAccount(currency: String): AccountEntity?
+    // Owner too: only my own account marked as owed counts, never one another user synced (sign-in moves my rows to my id).
+    @Query("SELECT * FROM account WHERE deleted = 0 AND institution = '$OWED_INSTITUTION' AND ownerId = :ownerId AND currency = :currency LIMIT 1")
+    suspend fun owedAccount(currency: String, ownerId: String): AccountEntity?
 
     @Query("SELECT * FROM account WHERE id = :id")
     suspend fun get(id: String): AccountEntity?
@@ -299,16 +300,20 @@ interface TxnDao {
     @Query("""SELECT t.spentBy AS personId, t.payeeId AS payeeId, a.currency AS currency,
         SUM(CASE WHEN t.toAccountId = a.id THEN t.amount ELSE -t.amount END) AS balance, MAX(t.date) AS lastDate, COUNT(*) AS n
         FROM account a JOIN txn t ON t.toAccountId = a.id OR t.accountId = a.id
-        WHERE a.institution = '$OWED_INSTITUTION' AND a.deleted = 0 AND t.deleted = 0 AND t.status = 'POSTED' AND t.type = 'TRANSFER'
+        WHERE a.institution = '$OWED_INSTITUTION' AND a.ownerId = :ownerId AND a.deleted = 0 AND t.deleted = 0 AND t.status = 'POSTED' AND t.type = 'TRANSFER'
         GROUP BY t.spentBy, t.payeeId, a.currency""")
-    fun observeOwed(): Flow<List<OwedRow>>
+    fun observeOwed(ownerId: String): Flow<List<OwedRow>>
 
     /** One person's shares and paybacks, newest first. */
     @Query("""SELECT t.* FROM account a JOIN txn t ON t.toAccountId = a.id OR t.accountId = a.id
-        WHERE a.institution = '$OWED_INSTITUTION' AND a.deleted = 0 AND a.currency = :currency AND t.deleted = 0 AND t.type = 'TRANSFER'
+        WHERE a.institution = '$OWED_INSTITUTION' AND a.ownerId = :ownerId AND a.deleted = 0 AND a.currency = :currency AND t.deleted = 0 AND t.type = 'TRANSFER'
           AND ((:personId IS NOT NULL AND t.spentBy = :personId) OR (:payeeId IS NOT NULL AND t.payeeId = :payeeId))
         ORDER BY t.date DESC""")
-    fun observeOwedEntries(personId: String?, payeeId: String?, currency: String): Flow<List<TxnEntity>>
+    fun observeOwedEntries(personId: String?, payeeId: String?, currency: String, ownerId: String): Flow<List<TxnEntity>>
+
+    /** Ids of my own owed accounts (Home adds their balances to net worth). */
+    @Query("SELECT id FROM account WHERE deleted = 0 AND institution = '$OWED_INSTITUTION' AND ownerId = :ownerId")
+    fun observeOwedAccountIds(ownerId: String): Flow<List<String>>
 
     @Upsert suspend fun upsertTxn(txn: TxnEntity)
 

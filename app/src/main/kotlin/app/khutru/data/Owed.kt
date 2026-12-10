@@ -11,6 +11,8 @@ import app.khutru.data.db.TxnType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 
 /** Who a share is for: a person (as in "Spent by") or anyone else, by name (kept as a payee: no account needed). */
 data class OwedParty(val personId: String?, val payeeId: String?, val name: String) {
@@ -34,7 +36,15 @@ data class ShareDraft(val personId: String?, val payeeId: String?, val name: Str
 class OwedRepository(private val db: KhutruDatabase, private val session: Session, private val txns: TxnRepository) {
 
     /** Everyone with shares or paybacks, the biggest debt first; settled people stay listed (balance 0) for reuse. */
-    val views: Flow<List<OwedView>> = combine(db.txns().observeOwed(), db.people().observeAll(), db.payees().observeAll()) { rows, people, payees ->
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val me: Flow<String> = kotlinx.coroutines.flow.flow { emit(session.userId()) }
+
+    /** My own owed accounts' ids (an owed account synced from anyone else never counts). */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val accountIds: Flow<Set<String>> = me.flatMapLatest { db.txns().observeOwedAccountIds(it) }.map { it.toSet() }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val views: Flow<List<OwedView>> = combine(me.flatMapLatest { db.txns().observeOwed(it) }, db.people().observeAll(), db.payees().observeAll()) { rows, people, payees ->
         val pName = people.associate { it.id to it.name }; val yName = payees.associate { it.id to it.name }
         rows.mapNotNull { r ->
             val name = r.personId?.let { pName[it] } ?: r.payeeId?.let { yName[it] } ?: return@mapNotNull null
@@ -42,13 +52,14 @@ class OwedRepository(private val db: KhutruDatabase, private val session: Sessio
         }.sortedWith(compareByDescending<OwedView> { it.balance }.thenByDescending { it.lastDate })
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun entries(party: OwedParty, currency: String): Flow<List<TxnEntity>> =
-        db.txns().observeOwedEntries(party.personId, party.payeeId, currency)
+        me.flatMapLatest { db.txns().observeOwedEntries(party.personId, party.payeeId, currency, it) }
 
-    /** The hidden account for [currency], made on first use. Its id says what it is, so lists can name it. */
+    /** My hidden account for [currency], made on first use. Its id says what it is, so lists can name it. */
     suspend fun account(currency: String): String {
-        db.accounts().owedAccount(currency)?.let { return it.id }
         val user = session.userId(); val t = now()
+        db.accounts().owedAccount(currency, user)?.let { return it.id }
         val a = AccountEntity(id = "$OWED_PREFIX$currency-${newId()}", ownerId = user, name = "Owed to me", subtype = AccountSubtype.OTHER,
             currency = currency, institution = OWED_INSTITUTION, excludeFromReports = true,
             createdAt = t, updatedAt = t, createdBy = user, updatedBy = user)

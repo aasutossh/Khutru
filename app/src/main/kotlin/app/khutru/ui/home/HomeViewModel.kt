@@ -135,6 +135,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         val due: List<TxnWithLines>, val cats: List<CategoryEntity>,
         /** Entry headers (no lines) for the 6-month trend and this month's totals: cheap even with years of history. */
         val headers: List<app.khutru.data.db.TxnEntity>,
+        /** My own "Owed to me" accounts: their balances are money people owe me. */
+        val owedIds: Set<String> = emptySet(),
     )
 
     // Recent entries have their own flow (recentEntries), sized by the card's options.
@@ -143,7 +145,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             c.txns.due.logFirst("home due", t0)) { a, b, d -> Triple(a, b, d) },
         c.categories.categories.logFirst("home cats", t0),
         c.db.txns().observePostedSince(trendFrom).logFirst("home 200 days", t0),
-    ) { (a, b, d), cats, h -> Inputs(a, b, d, cats, h) }
+        c.owed.accountIds,
+    ) { (a, b, d), cats, h, owed -> Inputs(a, b, d, cats, h, owed) }
 
     /** Rows per top-level category (sub-categories added into their top one), largest first. */
     private fun topLevelRows(amounts: List<app.khutru.data.db.KeyAmount>, allCats: List<CategoryEntity>): List<SpendRow> {
@@ -199,7 +202,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         val homeRows = rows.filter { it.account.currency == home }
         val available = homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL }.sumOf { it.balance }
         // Money people owe me sits in the hidden owed account (no row of its own): it is still mine.
-        val owedToMe = balances.filter { app.khutru.data.OwedRepository.isOwed(it.accountId) && app.khutru.data.OwedRepository.currencyOf(it.accountId) == home }
+        val owedToMe = balances.filter { it.accountId in i.owedIds && app.khutru.data.OwedRepository.currencyOf(it.accountId) == home }
             .sumOf { it.balance }
         val netWorth = homeRows.sumOf { it.balance } + owedToMe
         val today = LocalDate.now(zone)
