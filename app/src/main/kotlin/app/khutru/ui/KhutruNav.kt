@@ -115,6 +115,9 @@ object Routes {
     const val GOAL = "goal/{id}"
     fun editGoal(id: String?) = "goal/edit" + (id?.let { "?id=$it" } ?: "")
     fun goal(id: String) = "goal/$id"
+    const val OWED = "owed"
+    const val OWED_PERSON = "owed/{key}?ccy={ccy}"
+    fun owedPerson(key: String, currency: String) = "owed/${android.net.Uri.encode(key)}?ccy=$currency"
     const val EDIT_BUDGET = "budget/edit?id={id}"
     fun editBudget(id: String?) = "budget/edit" + (id?.let { "?id=$it" } ?: "")
     const val BUDGET = "budget/view/{id}"
@@ -335,6 +338,13 @@ fun KhutruNav(
             composable(Routes.GOAL, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 app.khutru.ui.goals.GoalDetailScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editGoal(it)) },
                     onOpenAccount = { nav.navigate(Routes.account(it)) })
+            }
+            composable(Routes.OWED) {
+                app.khutru.ui.owed.OwedScreen(onBack = { nav.popBackStack() }, onOpen = { k, ccy -> nav.navigate(Routes.owedPerson(k, ccy)) })
+            }
+            composable(Routes.OWED_PERSON, arguments = listOf(navArgument("key") { type = NavType.StringType },
+                navArgument("ccy") { type = NavType.StringType; defaultValue = "NPR" })) {
+                app.khutru.ui.owed.OwedDetailScreen(onBack = { nav.popBackStack() }, onOpenEntry = { nav.navigate(Routes.editTxn(it)) })
             }
             composable(Routes.BUDGETS) {
                 BudgetsScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.editBudget(it)) }, onOpen = { nav.navigate(Routes.budget(it)) })

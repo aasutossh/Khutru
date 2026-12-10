@@ -19,10 +19,21 @@ private const val SIGNED_AMOUNT = """
 
 data class AccountBalance(val accountId: String, val balance: Long, val clearedBalance: Long)
 
+/** Marks the hidden accounts that hold money owed to me (one per currency). */
+const val OWED_INSTITUTION = "khutru:owed"
+
+/** What one person owes me in one currency: shares paid for them less what they paid back. */
+data class OwedRow(val personId: String?, val payeeId: String?, val currency: String, val balance: Long, val lastDate: Long, val n: Int)
+
 @Dao
 interface AccountDao {
-    @Query("SELECT * FROM account WHERE deleted = 0 ORDER BY archived, sort, name")
+    /** Every account people see: the hidden "Owed to me" accounts (see OwedRepository) are left out. */
+    @Query("SELECT * FROM account WHERE deleted = 0 AND (institution IS NULL OR institution != '$OWED_INSTITUTION') ORDER BY archived, sort, name")
     fun observeAll(): Flow<List<AccountEntity>>
+
+    /** The hidden account that holds what people owe me in [currency], if made yet. */
+    @Query("SELECT * FROM account WHERE deleted = 0 AND institution = '$OWED_INSTITUTION' AND currency = :currency LIMIT 1")
+    suspend fun owedAccount(currency: String): AccountEntity?
 
     @Query("SELECT * FROM account WHERE id = :id")
     suspend fun get(id: String): AccountEntity?
@@ -110,6 +121,7 @@ interface PayeeDao {
     @Query("SELECT * FROM payee WHERE deleted = 0 AND name LIKE :prefix || '%' ORDER BY name LIMIT 20")
     suspend fun search(prefix: String): List<PayeeEntity>
     @Upsert suspend fun upsert(payee: PayeeEntity)
+    @Query("SELECT * FROM payee WHERE deleted = 0 AND name = :name COLLATE NOCASE LIMIT 1") suspend fun byName(name: String): PayeeEntity?
 }
 
 @Dao
@@ -280,6 +292,23 @@ interface TxnDao {
     @Query("SELECT * FROM txn WHERE id = :id") suspend fun get(id: String): TxnWithLines?
     @Transaction
     @Query("SELECT * FROM txn WHERE sourceRef = :ref AND deleted = 0 LIMIT 1") suspend fun bySourceRef(ref: String): TxnWithLines?
+    /** Every live entry saved with [ref] (the shares of one bill paid for others). */
+    @Query("SELECT * FROM txn WHERE sourceRef = :ref AND deleted = 0 ORDER BY createdAt") suspend fun allBySourceRef(ref: String): List<TxnEntity>
+
+    /** Per person and currency: shares paid for them (into the owed account) less paybacks (out of it). */
+    @Query("""SELECT t.spentBy AS personId, t.payeeId AS payeeId, a.currency AS currency,
+        SUM(CASE WHEN t.toAccountId = a.id THEN t.amount ELSE -t.amount END) AS balance, MAX(t.date) AS lastDate, COUNT(*) AS n
+        FROM account a JOIN txn t ON t.toAccountId = a.id OR t.accountId = a.id
+        WHERE a.institution = '$OWED_INSTITUTION' AND a.deleted = 0 AND t.deleted = 0 AND t.status = 'POSTED' AND t.type = 'TRANSFER'
+        GROUP BY t.spentBy, t.payeeId, a.currency""")
+    fun observeOwed(): Flow<List<OwedRow>>
+
+    /** One person's shares and paybacks, newest first. */
+    @Query("""SELECT t.* FROM account a JOIN txn t ON t.toAccountId = a.id OR t.accountId = a.id
+        WHERE a.institution = '$OWED_INSTITUTION' AND a.deleted = 0 AND a.currency = :currency AND t.deleted = 0 AND t.type = 'TRANSFER'
+          AND ((:personId IS NOT NULL AND t.spentBy = :personId) OR (:payeeId IS NOT NULL AND t.payeeId = :payeeId))
+        ORDER BY t.date DESC""")
+    fun observeOwedEntries(personId: String?, payeeId: String?, currency: String): Flow<List<TxnEntity>>
 
     @Upsert suspend fun upsertTxn(txn: TxnEntity)
 

@@ -70,7 +70,11 @@ fun TxnRow(
         }
     }
     val sub = buildList {
-        if (x.type == TxnType.TRANSFER) add("${accountNames[x.accountId] ?: "?"} → ${accountNames[x.toAccountId] ?: "?"}")
+        if (x.type == TxnType.TRANSFER) {
+            // The hidden "Owed to me" account is in no list: name it here.
+            fun name(id: String?) = accountNames[id] ?: if (app.khutru.data.OwedRepository.isOwed(id)) t("Owed to me") else "?"
+            add("${name(x.accountId)} → ${name(x.toAccountId)}")
+        }
         else {
             if (x.title.isNotBlank() && cat != null) add(if (parent != null) "${parent.name} › ${cat.name}" else cat.name)
             add(accountNames[x.accountId] ?: "")

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -93,6 +94,7 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry("Plan ahead", "Bills & subscriptions", "Rent, bills, Netflix: shown when due", Icons.Filled.EventRepeat, Routes.RECURRING, "recurring subscription netflix rent bill repeat"),
     MoreEntry("Plan ahead", "Salary & tax", "Payday, SSF, CIT and income tax", Icons.Filled.Work, Routes.SALARY, "tds income tax pay day payslip bonus ssf cit"),
     MoreEntry("Plan ahead", "Forecast", "Money left after upcoming bills", Icons.AutoMirrored.Filled.TrendingUp, Routes.FORECAST, "cash-flow future projection runs short"),
+    MoreEntry("Money owed", "Owed to me", "Bills you paid for others, until they pay back", Icons.Filled.Groups, Routes.OWED, "split share friend paid for others settle up owe splitwise"),
     MoreEntry("Money owed", "Loans & EMIs", "Bank loans, money lent or borrowed", Icons.Filled.Handshake, Routes.LOANS, "borrow lend emi interest friend"),
     MoreEntry("Save time", "Bank SMS inbox", "Bank SMS waiting to be added", Icons.Filled.Sms, Routes.INBOX, "message bank scan"),
     MoreEntry("Save time", "Bank SMS", "Teach Khutru your bank's messages", Icons.Filled.School, Routes.BANK_SMS,
@@ -145,7 +147,7 @@ val settingHits: List<SettingHit> = listOf(
 /** The feature each screen belongs to; screens of switched-off features are hidden from More and its search. */
 private val routeFeature = mapOf(
     Routes.SALARY to Feature.SALARY, Routes.LOANS to Feature.LOANS,
-    Routes.BUDGETS to Feature.BUDGETS, Routes.GOALS to Feature.GOALS, Routes.RECURRING to Feature.RECURRING,
+    Routes.BUDGETS to Feature.BUDGETS, Routes.GOALS to Feature.GOALS, Routes.OWED to Feature.OWED, Routes.RECURRING to Feature.RECURRING,
     Routes.FORECAST to Feature.FORECAST, Routes.PEOPLE to Feature.SPENT_BY,
     Routes.TAGS to Feature.TAGS, Routes.QUICK to Feature.QUICK,
     Routes.INBOX to Feature.SMS, Routes.BANK_SMS to Feature.SMS,

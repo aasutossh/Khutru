@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Redeem
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
@@ -360,7 +361,7 @@ fun EditTxnScreen(
                                 LoanMode.BORROW -> t("Amount borrowed ({0})", ccy.code)
                                 LoanMode.LEND -> t("Amount lent ({0})", ccy.code)
                                 LoanMode.REPAY -> t(if (lentSide) "Principal received back ({0})" else "Principal ({0})", ccy.code)
-                                null -> if (crossCurrency) t("Sent ({0})", ccy.code) else ccy.code
+                                null -> if (crossCurrency) t("Sent ({0})", ccy.code) else if (s.forOthers && s.type == TxnType.EXPENSE) t("Whole bill ({0})", ccy.code) else ccy.code
                             },
                             expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
                             color = typeColor, focused = keypadFor == MAIN,
@@ -436,12 +437,17 @@ fun EditTxnScreen(
                             leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
                     }
                 }
+                // Paid for others: who else the bill was for, and each share.
+                val owedAllowed = extras && s.type == TxnType.EXPENSE && !s.split && (features[app.khutru.settings.Feature.OWED] || s.forOthers)
+                if (owedAllowed && s.forOthers) ForOthersSection(vm, s, people, ccy, onFocus = { keypadFor = null })
                 if (s.chargeOn && chargeAllowed) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
-                // Split and bank charge belong to the amount.
-                val splitAdd = extras && plain && !s.split
+                // Split, paying for others and bank charge belong to the amount.
+                val splitAdd = extras && plain && !s.split && !s.forOthers
+                val owedAdd = owedAllowed && !s.forOthers
                 val chargeAdd = chargeAllowed && !s.chargeOn
-                if (splitAdd || chargeAdd) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (splitAdd || owedAdd || chargeAdd) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (splitAdd) DetailChip(Icons.AutoMirrored.Filled.CallSplit, t("Split")) { vm.toggleSplit() }
+                    if (owedAdd) DetailChip(Icons.Filled.Groups, t("For others")) { vm.setForOthers(true); keypadFor = null }
                     if (chargeAdd) DetailChip(Icons.Filled.AccountBalance, t("Bank charge")) { vm.setChargeOn(true); keypadFor = null }
                 }
             }
@@ -593,6 +599,83 @@ private fun IconLabel(icon: androidx.compose.ui.graphics.vector.ImageVector, tex
         Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Label(text)
     }
+
+/**
+ * Paid for others: chips for who the bill was for (Me, the family's people, anyone owed before, any typed name) and
+ * each share. Shares are equal (whole rupees, the odd amount on me) until one is typed; "Split equally" goes back.
+ * Only my share is spending; the rest shows on More → Owed to me until paid back.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ForOthersSection(vm: EditTxnViewModel, s: EditTxnUi, people: List<app.khutru.data.db.PersonEntity>,
+                             ccy: app.khutru.core.money.Currency, onFocus: () -> Unit) {
+    val d = LocalDisplay.current
+    val known by vm.owedParties.collectAsStateWithLifecycle()
+    val split = vm.shareSplit(s)
+    var adding by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { IconLabel(Icons.Filled.Groups, t("Paid for")) }
+        IconButton(onClick = { vm.setForOthers(false) }) { Icon(Icons.Filled.Close, t("Not paid for others")) }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = s.includeMe, onClick = vm::toggleIncludeMe, label = { Text(t("Me")) })
+        people.filter { !vm.isMe(it.id) }.forEach { p ->
+            FilterChip(selected = s.shares.any { it.personId == p.id }, onClick = { vm.toggleShare("p:${p.id}", p.id, null, p.name) }, label = { Text(p.name) })
+        }
+        // Names typed before (not family people), most recent first; then names typed in this bill.
+        known.filter { it.party.payeeId != null }.sortedByDescending { it.lastDate }.distinctBy { it.party.key }.take(8).forEach { o ->
+            FilterChip(selected = s.shares.any { it.key == o.party.key }, onClick = { vm.toggleShare(o.party.key, null, o.party.payeeId, o.party.name) },
+                label = { Text(o.party.name) })
+        }
+        s.shares.filter { it.key.startsWith("n:") }.forEach { sh ->
+            FilterChip(selected = true, onClick = { vm.toggleShare(sh.key, null, null, sh.name) }, label = { Text(sh.name) })
+        }
+        AssistChip(onClick = { adding = true; onFocus() }, label = { Text(t("Name")) },
+            leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
+    }
+    if (s.shares.isEmpty()) {
+        Text(t("Pick who else this was for, or type any name."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else if (split != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (s.includeMe) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t("Me (spending)"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(d.money(split.mine, ccy), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                    color = if (split.mine <= 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            }
+            s.shares.forEachIndexed { i, sh ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(sh.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                    OutlinedTextField(
+                        value = if (s.customShares) sh.expr else vm.majorText(split.others.getOrElse(i) { 0 }, ccy),
+                        onValueChange = { vm.setShareExpr(sh.key, it) }, singleLine = true, shape = MaterialTheme.shapes.small,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End),
+                        modifier = Modifier.width(140.dp).onFocusChanged { if (it.isFocused) onFocus() }
+                            .semantics { contentDescription = t("{0}'s share", sh.name) },
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("Owed to you: {0}", d.money(split.others.sum(), ccy)), Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (s.customShares) TextButton(onClick = vm::equalShares) { Text(t("Split equally")) }
+            }
+            if (split.mine < 0 || (!s.includeMe && split.mine != 0L))
+                Text(t("Shares add up to {0}; the bill is {1}", d.money(split.others.sum(), ccy), d.money(split.others.sum() + split.mine, ccy)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (adding) {
+        var name by remember { mutableStateOf("") }
+        KSheet(t("Paid for"), onDismiss = { adding = false }, primaryLabel = t("Add"), primaryEnabled = name.isNotBlank(),
+            onPrimary = { vm.addShareName(name); adding = false }) {
+            Text(t("Anyone: they do not need Khutru or to be in the family."), Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(name, { name = it }, label = { Text(t("Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
+        }
+    }
+}
 
 /** One optional detail not added yet (Split, Bank charge, Tag…): a small button with its icon. */
 @Composable

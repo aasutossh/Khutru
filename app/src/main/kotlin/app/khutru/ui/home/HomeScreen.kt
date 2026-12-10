@@ -839,6 +839,7 @@ private fun NetWorthWidget(state: HomeState, onOpenReports: () -> Unit, edit: ((
         }
         Text(t("You have {0}", d.money(state.have.rupees(), compact = true)) +
             (if (state.locked != 0L) " · " + t("Funds {0}", d.money(state.locked.rupees(), compact = true)) else "") +
+            (if (state.owedToMe > 0) " · " + t("Owed to you {0}", d.money(state.owedToMe.rupees(), compact = true)) else "") +
             (if (state.owe > 0) " · " + t("You owe {0}", d.money(state.owe.rupees(), compact = true)) else ""),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

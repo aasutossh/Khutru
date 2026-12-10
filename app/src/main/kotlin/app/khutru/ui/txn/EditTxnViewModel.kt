@@ -48,6 +48,12 @@ enum class LoanMode { BORROW, LEND, REPAY }
 
 data class SplitLineUi(val id: String = newId(), val categoryId: String? = null, val expr: String = "", val note: String = "")
 
+/** One other person on a bill paid for others: a person, a known name ([payeeId]) or a newly typed [name]. */
+data class ShareUi(val key: String, val personId: String?, val payeeId: String?, val name: String, val expr: String = "")
+
+/** A bill's division: my own share (the expense) and each other person's, in minor units, in [EditTxnUi.shares] order. */
+data class ShareSplit(val mine: Long, val others: List<Long>)
+
 data class EditTxnUi(
     val loaded: Boolean = false,
     val isNew: Boolean = true,
@@ -84,6 +90,12 @@ data class EditTxnUi(
     val chargeKind: app.khutru.core.sms.ChargeKind = app.khutru.core.sms.ChargeKind.TRANSFER,
     /** The SMS total when the charge was split off it automatically, to explain the suggestion. */
     val chargeFromTotal: Long? = null,
+    /** Paid for others (expenses only): the amount is the whole bill; only [includeMe]'s share is spending. */
+    val forOthers: Boolean = false,
+    val includeMe: Boolean = true,
+    val shares: List<ShareUi> = emptyList(),
+    /** Shares typed by hand; otherwise they are equal and follow the amount. */
+    val customShares: Boolean = false,
     val error: String? = null,
     val saved: Boolean = false,
 )
@@ -267,7 +279,12 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         }
         viewModelScope.launch {
             val accs = c.accounts.accounts.first().filter { !it.archived }
-            val existing = editId?.let { c.txns.get(it) }
+            // A share of a bill paid for others opens the bill itself, where the shares are edited together.
+            val existing = editId?.let { c.txns.get(it) }?.let { e ->
+                e.txn.sourceRef?.takeIf { it.startsWith(app.khutru.data.OwedRepository.REF) }
+                    ?.let { c.txns.get(it.removePrefix(app.khutru.data.OwedRepository.REF)) }?.takeIf { !it.txn.deleted } ?: e
+            }
+            if (existing != null && existing.txn.type == TxnType.TRANSFER) keptParty = existing.txn.spentBy to existing.txn.payeeId
             val fromInbox = if (existing == null) inboxId?.let { prefillFromInbox(it, accs) } else null
             if (fromInbox != null) {
                 _ui.value = fromInbox
@@ -313,6 +330,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 )
                 linkedAtOpen = t.recurringId to t.occurrence?.let(LocalDate::ofEpochDay)
                 c.tags.tagIdsFor(t.id).takeIf { it.isNotEmpty() }?.let { ids -> _ui.update { it.copy(tagIds = ids) } }
+                if (t.type == TxnType.EXPENSE) loadShares(t, ::fmt)
                 c.txns.chargeFor(t.id)?.let { fee ->
                     val kinds = c.categories.chargeCategories().entries.associate { (k, v) -> v to k }
                     _ui.update { it.copy(chargeOn = true, chargeExpr = fmt(fee.txn.amount),
@@ -468,6 +486,81 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         _ui.update { it.copy(title = t, suggestedCategoryId = if (it.categoryId == null) s else null) }
     }
 
+    /** A transfer's person or payee (a share or a payback): the form does not show them, so saving keeps them. */
+    private var keptParty: Pair<String?, String?> = null to null
+
+    /** Opens a bill paid for others as one: the amount is the whole bill, with each share. */
+    private suspend fun loadShares(t: app.khutru.data.db.TxnEntity, fmt: (Long) -> String) {
+        val shares = c.owed.sharesFor(t.id).takeIf { it.isNotEmpty() } ?: return
+        hadShares = true
+        val people = c.people.people.first().associate { it.id to it.name }
+        val payees = c.db.payees().observeAll().first().associate { it.id to it.name }
+        val ui = shares.map { x ->
+            val name = x.spentBy?.let { people[it] } ?: x.payeeId?.let { payees[it] } ?: "?"
+            ShareUi(x.spentBy?.let { "p:$it" } ?: "y:${x.payeeId}", x.spentBy, if (x.spentBy == null) x.payeeId else null, name, fmt(x.amount))
+        }
+        val total = t.amount + shares.sumOf { it.amount }
+        val unit = generateSequence(1L) { it * 10 }.elementAt(currencyOf(t.accountId).decimals)
+        val equal = app.khutru.core.money.Shares.equal(total, shares.size + 1, unit) == listOf(t.amount) + shares.map { it.amount }
+        _ui.update { it.copy(forOthers = true, includeMe = true, shares = ui, customShares = !equal, expr = fmt(total)) }
+    }
+
+    /** People owed money before (anyone, settled too): offered as chips when paying for others. */
+    val owedParties: StateFlow<List<app.khutru.data.OwedView>> =
+        c.owed.views.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** The bill had shares when opened, so saving must update or remove them. */
+    private var hadShares = false
+
+    fun setForOthers(on: Boolean) = _ui.update {
+        if (on) it.copy(forOthers = true, split = false, lines = emptyList()) else it.copy(forOthers = false, shares = emptyList(), customShares = false, includeMe = true)
+    }
+    fun toggleIncludeMe() = _ui.update { it.copy(includeMe = !it.includeMe) }
+    /** Adds or removes a share; [key] is "p:<person>", "y:<payee>" or "n:<typed name>". */
+    fun toggleShare(key: String, personId: String?, payeeId: String?, name: String) = _ui.update { s ->
+        if (s.shares.any { it.key == key }) s.copy(shares = s.shares.filterNot { it.key == key })
+        else s.copy(shares = s.shares + ShareUi(key, personId, payeeId, name))
+    }
+    /** A typed name: a person or someone owed before with that name is used; otherwise a new name. */
+    fun addShareName(name: String) {
+        val n = name.trim().ifEmpty { return }
+        people.value.firstOrNull { it.name.equals(n, ignoreCase = true) }?.let { p ->
+            if (_ui.value.shares.none { it.personId == p.id }) toggleShare("p:${p.id}", p.id, null, p.name); return
+        }
+        owedParties.value.firstOrNull { it.party.payeeId != null && it.party.name.equals(n, ignoreCase = true) }?.let { o ->
+            if (_ui.value.shares.none { it.payeeId == o.party.payeeId }) toggleShare(o.party.key, null, o.party.payeeId, o.party.name); return
+        }
+        val key = "n:" + n.lowercase()
+        if (_ui.value.shares.none { it.key == key }) toggleShare(key, null, null, n)
+    }
+    fun setShareExpr(key: String, expr: String) = _ui.update { s ->
+        // Typing one share fixes the others at what they show now, so only that one changes.
+        val fixed = if (s.customShares) s.shares else shareSplit(s)?.others?.let { o ->
+            val ccy = currencyOf(s.accountId)
+            s.shares.mapIndexed { i, sh -> sh.copy(expr = o.getOrNull(i)?.toMajorUnits(ccy)?.stripTrailingZeros()?.toPlainString() ?: "") }
+        } ?: s.shares
+        s.copy(customShares = true, shares = fixed.map { if (it.key == key) it.copy(expr = expr) else it })
+    }
+    fun equalShares() = _ui.update { it.copy(customShares = false) }
+    /** Whether person [id] is me (my share is the "Me" chip, not a share owed to me). */
+    fun isMe(id: String) = id == mePersonId
+    /** "333" or "333.5" for [minor] in [ccy]: an amount as it is typed. */
+    fun majorText(minor: Long, ccy: Currency): String = minor.toMajorUnits(ccy).stripTrailingZeros().toPlainString()
+
+    /** The bill divided as the form stands: equal (whole units, the odd amount on me) or as typed. Null without a valid amount. */
+    fun shareSplit(s: EditTxnUi = _ui.value): ShareSplit? {
+        val total = amountMinor(s) ?: return null
+        val ccy = currencyOf(s.accountId)
+        if (!s.customShares) {
+            val n = s.shares.size + if (s.includeMe) 1 else 0
+            if (n == 0) return ShareSplit(total, emptyList())
+            val unit = generateSequence(1L) { it * 10 }.elementAt(ccy.decimals)
+            val eq = app.khutru.core.money.Shares.equal(total, n, unit)
+            return if (s.includeMe) ShareSplit(eq.first(), eq.drop(1)) else ShareSplit(0, eq)
+        }
+        val others = s.shares.map { evalMinor(it.expr, ccy) ?: 0L }
+        return ShareSplit(app.khutru.core.money.Shares.mine(total, others), others)
+    }
+
     fun toggleSplit() = _ui.update {
         if (it.split) it.copy(split = false, lines = emptyList())
         else it.copy(split = true, lines = listOf(SplitLineUi(categoryId = it.categoryId, expr = it.expr), SplitLineUi()))
@@ -503,15 +596,28 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         }
         val time = s.time
         val charge = if (s.chargeOn && chargeAllowed(s)) evalMinor(s.chargeExpr, fromCcy)?.takeIf { it > 0 } ?: return@launch fail("Enter the bank charge, or remove it") else null
+        // Paid for others: the expense is my share only; each other share is owed to me (see OwedRepository).
+        val sharing = s.forOthers && s.shares.isNotEmpty() && s.type == TxnType.EXPENSE && !s.split && s.loanMode == null
+        val split = if (sharing) shareSplit(s) ?: return@launch fail("Enter a valid amount") else null
+        if (split != null) {
+            if (split.others.any { it <= 0 }) return@launch fail("Each person's share must be more than zero")
+            if (split.mine < 0) return@launch fail("The shares add up to more than the amount")
+            if (!s.includeMe && split.mine != 0L) return@launch fail("The shares must add up to the amount")
+            if (s.includeMe && split.mine == 0L) return@launch fail("Your share is zero: turn off Me, or change the shares")
+        }
+        val when_ = s.date.atTime(time).atZone(zone).toInstant().toEpochMilli()
         try {
-            c.txns.save(TxnDraft(
+            if (split == null || split.mine > 0) c.txns.save(TxnDraft(
                 id = s.id, type = s.type, accountId = account, toAccountId = s.toAccountId.takeIf { s.type == TxnType.TRANSFER },
-                amount = amount, toAmount = toAmount, date = s.date.atTime(time).atZone(zone).toInstant().toEpochMilli(),
-                title = s.title, note = s.note, lines = lines,
-                spentBy = s.spentBy.takeIf { s.type == TxnType.EXPENSE },
+                amount = split?.mine ?: amount, toAmount = toAmount, date = when_,
+                title = s.title, note = s.note, lines = if (split != null) listOf(LineDraft(s.categoryId, split.mine, id = lines.firstOrNull()?.id ?: newId())) else lines,
+                spentBy = s.spentBy.takeIf { s.type == TxnType.EXPENSE } ?: keptParty.first.takeIf { s.type == TxnType.TRANSFER },
+                payeeId = keptParty.second.takeIf { s.type == TxnType.TRANSFER },
                 source = inboxId?.let { c.capture.get(it)?.source } ?: app.khutru.data.db.TxnSource.MANUAL,
                 sourceRef = inboxId, tagIds = s.tagIds,
-            ))
+            )) else if (!s.isNew) c.txns.delete(s.id)
+            if (split != null || hadShares) c.owed.saveShares(s.id, account, fromCcy.code, when_, s.title,
+                if (split == null) emptyList() else s.shares.mapIndexed { i, sh -> app.khutru.data.ShareDraft(sh.personId, sh.payeeId, sh.name, split.others[i]) })
             if (s.recurringId to s.occurrence != linkedAtOpen)
                 c.txns.linkRecurring(s.id, s.recurringId, s.occurrence?.toEpochDay())
             c.txns.saveCharge(s.id, charge?.let { it to c.categories.chargeCategories().getValue(s.chargeKind) }, s.chargeKind.label)
@@ -524,7 +630,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             val text = label ?: t("Saved")
             if (s.isNew && inboxId == null) {
                 val id = s.id
-                app.khutru.ui.components.Notices.undoable(text) { c.txns.saveCharge(id, null, ""); c.txns.delete(id) }
+                app.khutru.ui.components.Notices.undoable(text) { c.txns.saveCharge(id, null, ""); c.owed.deleteShares(id); c.txns.delete(id) }
             } else if (label != null) app.khutru.ui.components.Notices.post(text)
             _ui.update { it.copy(saved = true) }
         } catch (e: TxnValidationException) {
@@ -573,7 +679,8 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             val id = _ui.value.id
             val chargeId = c.txns.chargeFor(id)?.txn?.id
             c.txns.delete(id); c.txns.saveCharge(id, null, "")
-            app.khutru.ui.components.Notices.undoable(t("Deleted")) { c.txns.restore(id); chargeId?.let { c.txns.restore(it) } }
+            val shareIds = c.owed.deleteShares(id)
+            app.khutru.ui.components.Notices.undoable(t("Deleted")) { c.txns.restore(id); chargeId?.let { c.txns.restore(it) }; shareIds.forEach { c.txns.restore(it) } }
         }
         _ui.update { it.copy(saved = true) }
     }

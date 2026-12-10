@@ -4,6 +4,7 @@ import android.app.Application
 import app.khutru.capture.CaptureRepository
 import app.khutru.capture.SmsPatternStore
 import app.khutru.data.AccountRepository
+import app.khutru.data.OwedRepository
 import app.khutru.data.BudgetRepository
 import app.khutru.data.CategoryRepository
 import app.khutru.data.GoalRepository
@@ -102,6 +103,7 @@ class AppContainer(app: Application) {
     val budgets = BudgetRepository(db, session, settings)
     val loans = LoanRepository(db, session, accounts, txns)
     val goals = GoalRepository(db, session)
+    val owed = OwedRepository(db, session, txns)
     val backup = BackupManager(db, smsPatterns)
     val salary = SalaryRepository(db, settings, accounts, txns)
     val reconcile = ReconcileRepository(db, session, capture, txns)

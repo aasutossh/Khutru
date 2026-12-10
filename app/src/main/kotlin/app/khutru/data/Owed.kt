@@ -1,0 +1,123 @@
+package app.khutru.data
+
+import androidx.room.withTransaction
+import app.khutru.data.db.AccountEntity
+import app.khutru.data.db.AccountSubtype
+import app.khutru.data.db.KhutruDatabase
+import app.khutru.data.db.OWED_INSTITUTION
+import app.khutru.data.db.PayeeEntity
+import app.khutru.data.db.TxnEntity
+import app.khutru.data.db.TxnType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+
+/** Who a share is for: a person (as in "Spent by") or anyone else, by name (kept as a payee: no account needed). */
+data class OwedParty(val personId: String?, val payeeId: String?, val name: String) {
+    /** Stable key for routes and lists: "p:<person id>" or "y:<payee id>". */
+    val key: String get() = personId?.let { "p:$it" } ?: "y:$payeeId"
+}
+
+/** What [party] owes me in [currency] (negative: I owe them back), from [n] entries, the last on [lastDate]. */
+data class OwedView(val party: OwedParty, val currency: String, val balance: Long, val lastDate: Long, val n: Int)
+
+/** One share of a bill paid for others: [personId] or a typed [name] (a new or known payee), and its amount. */
+data class ShareDraft(val personId: String?, val payeeId: String?, val name: String, val amount: Long)
+
+/**
+ * Money I paid for other people and what they owe me, like Splitwise but one-sided. Each share is a transfer from the
+ * account that paid into a hidden "Owed to me" account (one per currency), marked with who it is for ([TxnEntity.spentBy]
+ * for a person, [TxnEntity.payeeId] for anyone else); paying back is a transfer out of it. So only my own share is
+ * spending, the paying account's balance stays right, and the owed account's balance is the total owed to me.
+ * A bill's shares carry sourceRef "owed:<bill id>", so they are kept in step with the bill like its bank charge.
+ */
+class OwedRepository(private val db: KhutruDatabase, private val session: Session, private val txns: TxnRepository) {
+
+    /** Everyone with shares or paybacks, the biggest debt first; settled people stay listed (balance 0) for reuse. */
+    val views: Flow<List<OwedView>> = combine(db.txns().observeOwed(), db.people().observeAll(), db.payees().observeAll()) { rows, people, payees ->
+        val pName = people.associate { it.id to it.name }; val yName = payees.associate { it.id to it.name }
+        rows.mapNotNull { r ->
+            val name = r.personId?.let { pName[it] } ?: r.payeeId?.let { yName[it] } ?: return@mapNotNull null
+            OwedView(OwedParty(r.personId, if (r.personId == null) r.payeeId else null, name), r.currency, r.balance, r.lastDate, r.n)
+        }.sortedWith(compareByDescending<OwedView> { it.balance }.thenByDescending { it.lastDate })
+    }
+
+    fun entries(party: OwedParty, currency: String): Flow<List<TxnEntity>> =
+        db.txns().observeOwedEntries(party.personId, party.payeeId, currency)
+
+    /** The hidden account for [currency], made on first use. Its id says what it is, so lists can name it. */
+    suspend fun account(currency: String): String {
+        db.accounts().owedAccount(currency)?.let { return it.id }
+        val user = session.userId(); val t = now()
+        val a = AccountEntity(id = "$OWED_PREFIX$currency-${newId()}", ownerId = user, name = "Owed to me", subtype = AccountSubtype.OTHER,
+            currency = currency, institution = OWED_INSTITUTION, excludeFromReports = true,
+            createdAt = t, updatedAt = t, createdBy = user, updatedBy = user)
+        db.accounts().upsert(a)
+        return a.id
+    }
+
+    /** The bill's shares (none for a plain expense). */
+    suspend fun sharesFor(billId: String): List<TxnEntity> = db.txns().allBySourceRef(REF + billId)
+
+    /** A typed name as a payee: the one with that name, or a new one. */
+    suspend fun payeeFor(name: String): String {
+        val n = name.trim()
+        db.payees().byName(n)?.let { return it.id }
+        val user = session.userId(); val t = now()
+        val p = PayeeEntity(newId(), user, n, null, t, t, user, user)
+        db.payees().upsert(p)
+        return p.id
+    }
+
+    /**
+     * Makes bill [billId]'s shares exactly [shares] (amounts above zero), paid from [fromAccountId] on [date]. Shares
+     * that stay keep their entry (same id), so their history and sync stay one row. Returns the ids now deleted.
+     */
+    suspend fun saveShares(billId: String, fromAccountId: String, currency: String, date: Long, title: String, shares: List<ShareDraft>): List<String> =
+        db.withTransaction {
+            val old = sharesFor(billId).toMutableList()
+            val owed = if (shares.isEmpty()) null else account(currency)
+            shares.filter { it.amount > 0 }.forEach { s ->
+                val payee = if (s.personId == null) s.payeeId ?: payeeFor(s.name) else null
+                val reuse = old.firstOrNull { (s.personId != null && it.spentBy == s.personId) || (payee != null && it.payeeId == payee) }
+                    ?.also { old.remove(it) }
+                txns.save(TxnDraft(
+                    id = reuse?.id ?: newId(), type = TxnType.TRANSFER, accountId = fromAccountId, toAccountId = owed,
+                    // "Momo · Ram": the list shows whose share it is without looking anyone up.
+                    amount = s.amount, date = date, title = listOf(title.trim(), s.name.trim()).filter { it.isNotEmpty() }.joinToString(" · "),
+                    spentBy = s.personId, payeeId = payee, sourceRef = REF + billId,
+                ))
+            }
+            old.forEach { txns.delete(it.id) }
+            old.map { it.id }
+        }
+
+    /** Removes bill [billId]'s shares (the bill was deleted); returns their ids for Undo. */
+    suspend fun deleteShares(billId: String): List<String> {
+        val ids = sharesFor(billId).map { it.id }
+        ids.forEach { txns.delete(it) }
+        return ids
+    }
+
+    /** [party] paid back [amount] into [intoAccountId] on [date] (a transfer out of the owed account). */
+    suspend fun settle(party: OwedParty, currency: String, amount: Long, intoAccountId: String, date: Long, title: String): String {
+        require(amount > 0)
+        return txns.save(TxnDraft(
+            type = TxnType.TRANSFER, accountId = account(currency), toAccountId = intoAccountId, amount = amount, date = date,
+            title = title, spentBy = party.personId, payeeId = party.payeeId, sourceRef = SETTLE_REF,
+        ))
+    }
+
+    /** Total owed to me in [currency] across everyone (what still counts toward net worth). */
+    suspend fun total(currency: String): Long = views.first().filter { it.currency == currency }.sumOf { it.balance }
+
+    companion object {
+        const val REF = "owed:"
+        const val SETTLE_REF = "owed-paid"
+        const val OWED_PREFIX = "owed-"
+        /** Whether [accountId] is a hidden "Owed to me" account. */
+        fun isOwed(accountId: String?): Boolean = accountId?.startsWith(OWED_PREFIX) == true
+        /** "NPR" from an owed account id. */
+        fun currencyOf(accountId: String): String = accountId.removePrefix(OWED_PREFIX).substringBefore('-')
+    }
+}

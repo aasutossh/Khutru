@@ -45,7 +45,9 @@ data class HomeState(
     /** Owed on borrowed loans (positive). Home shows net worth without it first, as a home loan with no house recorded
      *  would otherwise sink the whole figure. */
     val loansOwed: Long = 0,
-    val trend: List<app.khutru.core.report.FlowBucket> = emptyList(),
+    /** Owed to me by people I paid for, in the home currency (part of [netWorth]). */
+    val owedToMe: Long = 0,
+    val trend:List<app.khutru.core.report.FlowBucket> = emptyList(),
     val monthIncome: Long = 0,
     val monthExpense: Long = 0,
     /** Balances in currencies other than the home currency (not summed until FX rates exist). */
@@ -196,7 +198,10 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         val home = display.homeCurrency
         val homeRows = rows.filter { it.account.currency == home }
         val available = homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL }.sumOf { it.balance }
-        val netWorth = homeRows.sumOf { it.balance }
+        // Money people owe me sits in the hidden owed account (no row of its own): it is still mine.
+        val owedToMe = balances.filter { app.khutru.data.OwedRepository.isOwed(it.accountId) && app.khutru.data.OwedRepository.currencyOf(it.accountId) == home }
+            .sumOf { it.balance }
+        val netWorth = homeRows.sumOf { it.balance } + owedToMe
         val today = LocalDate.now(zone)
         val firstOfMonth = if (display.calendar == app.khutru.core.calendar.CalendarMode.BS)
             app.khutru.core.calendar.BsDate.fromLocalDate(today).firstDayOfMonth().toLocalDate() else today.withDayOfMonth(1)
@@ -221,6 +226,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             accounts = rows,
             available = available,
             netWorth = netWorth,
+            owedToMe = owedToMe,
             duplicates = findDuplicates(month, zone),
             loansOwed = -homeRows.filter { it.account.kind == AccountKind.LOAN && it.balance < 0 }.sumOf { it.balance },
             trend = app.khutru.data.CashFlowTrend.monthly(i.headers,
@@ -332,7 +338,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     fun delete(id: String) = viewModelScope.launch {
         val chargeId = c.txns.chargeFor(id)?.txn?.id
         c.txns.delete(id); c.txns.saveCharge(id, null, "")
-        app.khutru.ui.components.Notices.undoable(t("Deleted")) { c.txns.restore(id); chargeId?.let { c.txns.restore(it) } }
+        val shareIds = c.owed.deleteShares(id)
+        app.khutru.ui.components.Notices.undoable(t("Deleted")) { c.txns.restore(id); chargeId?.let { c.txns.restore(it) }; shareIds.forEach { c.txns.restore(it) } }
     }
 
     companion object {
