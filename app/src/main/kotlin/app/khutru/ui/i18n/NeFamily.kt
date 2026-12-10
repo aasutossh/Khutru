@@ -16,6 +16,8 @@ internal val NeFamily: Map<String, String> = mapOf(
         "यो सर्भर चलाउनेले तपाईंले सिङ्क गरेको हेर्न सक्छ। विश्वास लागे मात्र जोडिनुहोस्।",
     "Joining shares nothing of yours. They choose which of their accounts you see." to
         "जोडिँदा तपाईंको केही पनि सेयर हुँदैन। उहाँहरूका कुन खाता तपाईंले हेर्ने, उहाँहरूले नै छान्नुहुन्छ।",
+    "Your {0} accounts on this phone, with all their entries, will be copied to {1}. Only join if that is fine." to
+        "यो फोनका तपाईंका {0} खाता, सबै प्रविष्टिसहित, {1} मा प्रतिलिपि हुनेछन्। ठीक लागे मात्र जोडिनुहोस्।",
     "Your name" to "तपाईंको नाम",
     "You stay signed in as {0}." to "तपाईं {0} बाटै साइन इन रहनुहुन्छ।",
     "Family members see this name. You can add an email later to keep your data if you change phones." to

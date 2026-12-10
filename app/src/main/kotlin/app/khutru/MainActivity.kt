@@ -42,6 +42,8 @@ class MainActivity : FragmentActivity() {
     private val lock: LockState by viewModels()
     /** Route asked for by a notification; consumed by the nav host once shown. */
     private var openRoute by mutableStateOf<String?>(null)
+    /** A family invite was shared to the app: show the join page even before first-run setup. */
+    private var inviteArrived by mutableStateOf(false)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
@@ -60,8 +62,9 @@ class MainActivity : FragmentActivity() {
             android.widget.Toast.makeText(this, app.khutru.ui.i18n.t("No Khutru invite found in that message."), android.widget.Toast.LENGTH_LONG).show()
             return null
         }
-        val c = (application as KhutruApp).container
-        kotlinx.coroutines.runBlocking { c.settings.setPendingInvite(invite.line); c.settings.setOnboarded() }
+        // Kept in memory only: nothing is saved, and setup is marked done, only once the person taps Join.
+        app.khutru.ui.settings.IncomingInvite.line = invite.line
+        inviteArrived = true
         return app.khutru.ui.Routes.JOIN
     }
 
@@ -122,7 +125,7 @@ class MainActivity : FragmentActivity() {
                     return@KhutruTheme
                 }
                 // Setup comes after the lock, so a locked app never shows it.
-                if (needsSetup == true) {
+                if (needsSetup == true && !inviteArrived) {
                     CompositionLocalProvider(LocalDisplay provides display,
                         app.khutru.settings.LocalFeatures provides container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features()).value) {
                         app.khutru.ui.OnboardingScreen { end ->

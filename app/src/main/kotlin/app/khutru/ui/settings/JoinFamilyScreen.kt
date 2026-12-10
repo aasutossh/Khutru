@@ -63,6 +63,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** An invite shared to Khutru from another app, held in memory until the join page takes it. */
+object IncomingInvite { @Volatile var line: String? = null }
+
 class JoinFamilyViewModel(private val c: AppContainer) : ViewModel() {
     val sync = c.sync.state.stateIn(viewModelScope, SharingStarted.Eagerly, SyncState())
     val invite = MutableStateFlow<Invite?>(null)
@@ -71,19 +74,25 @@ class JoinFamilyViewModel(private val c: AppContainer) : ViewModel() {
     /** The family's name once joined. */
     val joined = MutableStateFlow<String?>(null)
 
+    /** Accounts on this phone that joining would upload to the invite's server (none when already signed in there). */
+    val localAccounts = MutableStateFlow(0)
+
     init {
-        // An invite shared to Khutru from a chat app, or scanned, waits here.
-        viewModelScope.launch { c.settings.pendingInvite.first()?.let(Invite::parse)?.let { invite.value = it } }
+        IncomingInvite.line?.let(Invite::parse)?.let { invite.value = it }
+        IncomingInvite.line = null
+        viewModelScope.launch {
+            val s = c.sync.state.first()
+            localAccounts.value = if (s.signedIn) 0 else c.db.accounts().observeAll().first().count { !it.deleted }
+        }
     }
 
     fun read(text: String?) {
         val inv = text?.let(Invite::parse)
         if (inv == null) { message.value = t("No Khutru invite found. Copy the whole invite message first."); return }
         message.value = null; invite.value = inv
-        viewModelScope.launch { c.settings.setPendingInvite(inv.line) }
     }
 
-    fun clear() { invite.value = null; message.value = null; viewModelScope.launch { c.settings.setPendingInvite(null) } }
+    fun clear() { invite.value = null; message.value = null }
 
     fun join(name: String) {
         val inv = invite.value ?: return
@@ -91,7 +100,6 @@ class JoinFamilyViewModel(private val c: AppContainer) : ViewModel() {
             busy.value = true; message.value = null
             try {
                 val family = c.family.joinWithInvite(inv, name)
-                c.settings.setPendingInvite(null)
                 c.settings.setOnboarded()
                 joined.value = family
             } catch (e: Exception) {
@@ -126,6 +134,7 @@ fun JoinFamilyScreen(onBack: () -> Unit, onJoined: () -> Unit, vm: JoinFamilyVie
     val msg by vm.message.collectAsStateWithLifecycle()
     val joined by vm.joined.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
+    val localAccounts by vm.localAccounts.collectAsStateWithLifecycle()
     var name by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(joined) { if (joined != null) onJoined() }
 
@@ -161,6 +170,9 @@ fun JoinFamilyScreen(onBack: () -> Unit, onJoined: () -> Unit, vm: JoinFamilyVie
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(t("Joining shares nothing of yours. They choose which of their accounts you see."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (localAccounts > 0) Text(
+                        t("Your {0} accounts on this phone, with all their entries, will be copied to {1}. Only join if that is fine.", localAccounts, inv.host),
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                 }
                 KCard {
                     OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,

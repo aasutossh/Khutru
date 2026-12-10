@@ -134,9 +134,7 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
         api.delete(tok, "family_member", "family_id=eq.$familyId&user_id=eq.$userId")
         // Stop sharing your accounts with someone you removed (the server also ends access once you share no family).
         if (userId != me) {
-            // The removed person knows the invite code: a new one keeps them from joining again.
-            val code = ByteArray(6).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-            runCatching { api.patch(tok, "family", "id=eq.$familyId", buildJsonObject { put("invite_code", code) }) }
+            // The server gives the family a new invite code in the same delete (trg_rotate_invite).
             val mine = db.accounts().observeAll().first().filter { it.ownerId == me }.map { it.id }.toSet()
             db.shares().observeAll().first().filter { it.userId == userId && it.accountId in mine }.forEach { share(it.accountId, userId, null) }
         }

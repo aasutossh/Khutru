@@ -554,6 +554,18 @@ create policy p_person_anon_insert on public.person as restrictive for insert to
 drop policy if exists p_person_anon_update on public.person;
 create policy p_person_anon_update on public.person as restrictive for update to authenticated
   using (not public.is_anon_user() or owner_id = auth.uid());
+-- Whoever leaves or is removed knows the invite code: the server replaces it in the same statement, so the old
+-- invite stops working even if the app never gets to do it.
+create or replace function public.rotate_invite_on_leave() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  update family set invite_code = encode(gen_random_bytes(6), 'hex')
+  where id = old.family_id and owner_id <> old.user_id;
+  return old;
+end $$;
+drop trigger if exists trg_rotate_invite on public.family_member;
+create trigger trg_rotate_invite after delete on public.family_member
+  for each row execute function public.rotate_invite_on_leave();
 -- Invite codes stay long enough that guessing one is hopeless (12 hex characters = 48 bits).
 alter table public.family drop constraint if exists family_invite_len;
 alter table public.family add constraint family_invite_len check (invite_code is null or length(invite_code) >= 12);

@@ -126,3 +126,12 @@ select 'N11 email member B sees family names (expect 1)' as t, count(display_nam
 \echo N12 short invite code should FAIL:
 set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
 update family set invite_code = 'abc' where id = 'f0000000-0000-0000-0000-000000000001';
+-- removing a member replaces the invite code at once, so they cannot come back with it
+with d as (delete from family_member where user_id = 'eeeeeeee-0000-0000-0000-000000000005' returning 1)
+  select 'N13 owner A removes E (expect 1)' as t, count(*) from d;
+select 'N14 old invite code still works (expect 0)' as t, count(*) from family where invite_code = 'c0de1c0de1c0';
+set request.jwt.claim.sub = 'eeeeeeee-0000-0000-0000-000000000005';
+set request.jwt.claims = '{"is_anonymous": true}';
+\echo N15 removed E rejoins with the old code should FAIL:
+select public.join_family('c0de1c0de1c0');
+set request.jwt.claims = '';
