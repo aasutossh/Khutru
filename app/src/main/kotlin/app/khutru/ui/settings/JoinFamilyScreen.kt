@@ -82,7 +82,7 @@ class JoinFamilyViewModel(private val c: AppContainer) : ViewModel() {
         IncomingInvite.line = null
         viewModelScope.launch {
             val s = c.sync.state.first()
-            localAccounts.value = if (s.signedIn) 0 else c.db.accounts().observeAll().first().count { !it.deleted }
+            localAccounts.value = if (s.signedIn) 0 else c.db.accounts().observeAll().first().count { !it.deleted && app.khutru.sync.SyncEngine.isUuid(it.id) }
         }
     }
 
@@ -171,7 +171,8 @@ fun JoinFamilyScreen(onBack: () -> Unit, onJoined: () -> Unit, vm: JoinFamilyVie
                     Text(t("Joining shares nothing of yours. They choose which of their accounts you see."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (localAccounts > 0) Text(
-                        t("Your {0} accounts on this phone, with all their entries, will be copied to {1}. Only join if that is fine.", localAccounts, inv.host),
+                        if (localAccounts == 1) t("Your account on this phone, with all its entries, will be copied to {0}. Only join if that is fine.", inv.host)
+                        else t("Your {0} accounts on this phone, with all their entries, will be copied to {1}. Only join if that is fine.", localAccounts, inv.host),
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                 }
                 KCard {

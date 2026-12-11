@@ -293,7 +293,17 @@ internal val NeSettings: Map<String, String> = mapOf(
     "Sign out" to "साइन आउट",
     "Your data stays on this phone" to "तपाईंको डाटा यो फोनमै रहन्छ",
     "Project URL" to "प्रोजेक्ट URL",
-    "Use the anon key only. Never paste the service_role key into an app." to "anon key मात्र प्रयोग गर्नुहोस्। service_role key कहिल्यै एपमा नटाँस्नुहोस्।",
+    "Use the publishable key. Never paste a secret or service_role key into an app." to "publishable key प्रयोग गर्नुहोस्। secret वा service_role key कहिल्यै एपमा नटाँस्नुहोस्।",
+    "Publishable key" to "Publishable key",
+    "Key updated." to "Key अपडेट भयो।",
+    "Save key" to "Key सेभ गर्नुहोस्",
+    "Update your project key" to "प्रोजेक्टको key अपडेट गर्नुहोस्",
+    "Supabase turns off the old anon key in early 2027. Paste the publishable key from Project Settings → API Keys. Family members: open a new invite from the owner instead." to
+        "Supabase ले पुरानो anon key २०२७ को सुरुमा बन्द गर्छ। Project Settings → API Keys बाट publishable key टाँस्नुहोस्। परिवारका सदस्य: बरु मालिकबाट नयाँ निमन्त्रणा खोल्नुहोस्।",
+    "That is a secret key. Use the publishable key (sb_publishable_…)." to "यो secret key हो। publishable key (sb_publishable_…) प्रयोग गर्नुहोस्।",
+    "That is the service_role key. Use the publishable key (sb_publishable_…)." to "यो service_role key हो। publishable key (sb_publishable_…) प्रयोग गर्नुहोस्।",
+    "This project's old key was turned off. Paste the publishable key in More → Sync, or open a new invite." to
+        "यो प्रोजेक्टको पुरानो key बन्द भयो। थप → सिङ्कमा publishable key टाँस्नुहोस्, वा नयाँ निमन्त्रणा खोल्नुहोस्।",
     "Setup guide: see the source repository." to "सेटअप गाइड: सोर्स रिपोजिटरी हेर्नुहोस्।",
     "Email" to "इमेल",
     "Code from the email" to "इमेलमा आएको कोड",

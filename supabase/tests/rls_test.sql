@@ -135,3 +135,11 @@ set request.jwt.claims = '{"is_anonymous": true}';
 \echo N15 removed E rejoins with the old code should FAIL:
 select public.join_family('c0de1c0de1c0');
 set request.jwt.claims = '';
+-- the app sends every row as an upsert (insert ... on conflict do update); a brand-new account must pass
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+with u as (insert into account(id,owner_id,name,created_at,updated_at) values ('a0a0a0a0-0000-4000-8000-000000000016','aaaaaaaa-0000-0000-0000-000000000001','Upserted',1,1)
+  on conflict (id) do update set name = excluded.name returning 1)
+  select 'N16 owner A upserts a new account (expect 1)' as t, count(*) from u;
+\echo N17 A upserts a new account owned by B should FAIL:
+insert into account(id,owner_id,name,created_at,updated_at) values (gen_random_uuid(),'bbbbbbbb-0000-0000-0000-000000000002','Not mine',1,1)
+  on conflict (id) do update set name = excluded.name;

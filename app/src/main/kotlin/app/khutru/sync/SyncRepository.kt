@@ -42,10 +42,18 @@ class SyncRepository(
     /** Checks the URL and key reach a Supabase project, then stores them. */
     suspend fun connect(url: String, anonKey: String) = withContext(Dispatchers.IO) {
         val u = url.trim().trimEnd('/'); val k = anonKey.trim()
+        projectKeyProblem(k)?.let { throw SyncException(it) }
         val api = apiFactory(u, k)
         val tables = api.schema(null)
         if ("txn" !in tables || "account" !in tables) throw SyncException(t("Connected, but the Khutru tables are missing. Run supabase/schema.sql in the SQL editor first."))
         save(current().copy(url = u, anonKey = k, lastError = null))
+    }
+
+    /** Swaps the project key (legacy anon → publishable) and keeps the sign-in: sessions don't depend on the key. */
+    suspend fun updateKey(newKey: String) = withContext(Dispatchers.IO) {
+        val s = current()
+        if (!s.configured) throw SyncException(t("Connect to your Supabase project first"))
+        connect(s.url, newKey)
     }
 
     suspend fun sendCode(email: String) = withContext(Dispatchers.IO) {
@@ -77,7 +85,11 @@ class SyncRepository(
     suspend fun signInForInvite(url: String, anonKey: String) = withContext(Dispatchers.IO) {
         var s = current()
         if (s.signedIn && s.url != url) throw SyncException(t("This phone already syncs with another project. Sign out in More → Sync first."))
-        if (s.signedIn) return@withContext
+        if (s.signedIn) {
+            // An invite with a publishable key moves a phone off the legacy anon key; never the other way round.
+            if (s.anonKey != anonKey && s.legacyKey && !anonKey.startsWith("eyJ")) connect(url, anonKey)
+            return@withContext
+        }
         if (!s.configured || s.url != url || s.anonKey != anonKey) { connect(url, anonKey); s = current() }
         val auth = apiFactory(s.url, s.anonKey).signInAnonymously()
         val old = session.userId()

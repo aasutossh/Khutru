@@ -26,21 +26,23 @@ This creates:
 
 ## 3. Turn on email login
 1. Go to **Authentication** → **Sign In / Providers** → **Email**: make sure it is enabled.
-2. Under **Authentication → Email Templates**, make sure these two templates include `{{ .Token }}`, so the email contains a 6-digit code the app can use:
-   - **Magic Link**: signing in with an email.
-   - **Change Email Address**: a family member who joined without an email adds one later.
+2. Set up your own email sender (SMTP, see below the list), then under **Authentication → Emails → Templates**, make sure these two templates include `{{ .Token }}`, so the email contains a 6-digit code the app can use:
+   - **Magic link or OTP**: signing in with an email.
+   - **Change email address**: a family member who joined without an email adds one later.
 3. Under **Authentication → Sign In / Providers**, turn on **Allow anonymous sign-ins**. This lets family members join with your invite and no email. The security rules from step 2 keep such accounts from writing anything until they have joined your family with an invite code, and they can never start a family themselves.
 4. Optional: **Google sign-in** needs a Google Cloud OAuth client. You can skip it, because email codes are enough.
 
-The built-in email sender on the free plan sends only a few emails per hour. That is fine for a family. If it ever limits you, add a free SMTP service under **Authentication → SMTP Settings**.
+The built-in email sender only mails people on your Supabase team, about 2 emails an hour, and the templates stay locked until you set up your own sender. So set up custom SMTP first (**Authentication → Emails → SMTP Settings**). A Gmail account works: turn on 2-Step Verification, create an app password (16 letters, no spaces), and use host `smtp.gmail.com`, port `465`.
 
 ## 4. Get the two values the app needs
-**Project Settings** → **API** (or the **Connect** button):
+**Project Settings** → **API Keys** (or the **Connect** button):
 - **Project URL**, like `https://abcdefgh.supabase.co`
-- **anon / publishable key**, a long string starting with `eyJ...` or `sb_publishable_...`
+- **Publishable key**, starting with `sb_publishable_...`
+
+The legacy `anon` key (starting with `eyJ...`) still works, but Supabase turns legacy keys off in early 2027. If your phone uses it, **More → Sync** shows **Update your project key**: paste the publishable key there. Family members get the new key by opening a fresh invite from you.
 
 These two are safe to share with your family. They are designed to be public. Your data is protected by login plus the security rules.
-**Never** put the `service_role` / secret key into the app or share it.
+**Never** put the `service_role` key or a secret key (`sb_secret_...`) into the app or share it. The app refuses them.
 
 ## 5. Connect the app (you, the family's owner)
 1. Khutru → **More → Sync**.
@@ -56,6 +58,7 @@ These two are safe to share with your family. They are designed to be public. Yo
 4. Until they add an email (**More → Sync**), the app keeps reminding them. Without one, losing the phone means losing entries in their own accounts.
 5. Joining shows them **nothing of yours**. Share each account in **More → Family → Share your accounts** (View or Edit). In a shared account, their entries use your categories: the app swaps theirs for your category with the same name.
 6. Removing someone also makes a new invite code, so the old invite stops working.
+7. Sample data and **Owed to me** stay on the phone that made them: they are never uploaded.
 
 ## 7. Keep the free project awake (optional)
 A free project pauses after **about 7 days without any activity**. Opening the app regularly keeps it awake.

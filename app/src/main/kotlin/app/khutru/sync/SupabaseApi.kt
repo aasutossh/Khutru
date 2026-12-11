@@ -42,6 +42,26 @@ data class SyncState(
 ) {
     val configured: Boolean get() = url.isNotBlank() && anonKey.isNotBlank()
     val signedIn: Boolean get() = refreshToken != null && userId != null
+    /** A legacy anon key (a JWT). Supabase retires these in 2027; the publishable key replaces it. */
+    val legacyKey: Boolean get() = anonKey.startsWith("eyJ")
+}
+
+/**
+ * Why [key] must not go into the app, or null when it may: a secret or service_role key bypasses every security rule,
+ * and anyone holding this phone or an invite would get it.
+ */
+fun projectKeyProblem(key: String): String? {
+    val k = key.trim()
+    if (k.startsWith("sb_secret_")) return t("That is a secret key. Use the publishable key (sb_publishable_…).")
+    if (k.startsWith("eyJ")) {
+        val role = runCatching {
+            val part = k.split('.')[1]
+            val text = String(java.util.Base64.getUrlDecoder().decode(part.trimEnd('=')))
+            Json.parseToJsonElement(text).jsonObject["role"]?.jsonPrimitive?.content
+        }.getOrNull()
+        if (role == "service_role") return t("That is the service_role key. Use the publishable key (sb_publishable_…).")
+    }
+    return null
 }
 
 class SyncException(message: String, val status: Int = 0) : Exception(message)
@@ -54,7 +74,7 @@ typealias TableColumns = Map<String, String>
 
 /**
  * Minimal Supabase client: GoTrue email OTP and PostgREST, over IPv4 only (IPv6 is unreliable on many Nepali networks).
- * The anon key is public by design; row-level security on the server decides what each user can read and write.
+ * The publishable (or legacy anon) key is public by design; row-level security on the server decides what each user can read and write.
  */
 class SupabaseApi(
     baseUrl: String,
@@ -91,6 +111,8 @@ class SupabaseApi(
             val o = json.parseToJsonElement(body).jsonObject
             (o["msg"] ?: o["message"] ?: o["error_description"] ?: o["error"])?.jsonPrimitive?.content
         }.getOrNull()
+        if (msg != null && msg.contains("legacy api key", ignoreCase = true))
+            return t("This project's old key was turned off. Paste the publishable key in More → Sync, or open a new invite.")
         return when (code) {
             401, 403 -> t("Not allowed ({0})", msg ?: code)
             429 -> t("Too many requests, try again in a minute")

@@ -52,21 +52,27 @@ class SyncEngine(private val db: KhutruDatabase) {
             val cols = localColumns(s, t.name).map { it.name }.filter { snake(it) in server && it != "dirty" }
             if (cols.isEmpty() || "dirty" !in localColumns(s, t.name).map { it.name }) continue
             while (true) {
-                data class Row(val rowid: Long, val updatedAt: Long, val obj: JsonObject)
+                data class Row(val rowid: Long, val updatedAt: Long, val obj: JsonObject?)
                 val batch = s.query("SELECT rowid AS _rid, * FROM `${t.name}` WHERE dirty = 1 LIMIT $BATCH").use { c ->
                     buildList {
                         while (c.moveToNext()) {
-                            val obj = JsonObject(cols.associate { col -> snake(col) to toServer(c, col, server.getValue(snake(col)), userId) })
+                            // Sample data ("sample-cash", ...) and anything tied to it stays on this phone: the server takes
+                            // only UUID keys, and one refused row would stop every sync.
+                            val local = cols.any { col -> server.getValue(snake(col)) == "uuid" && col !in OWNER_COLUMNS &&
+                                c.getColumnIndexOrThrow(col).let { i -> !c.isNull(i) && !isUuid(c.getString(i)) } }
+                            val obj = if (local) null
+                                else JsonObject(cols.associate { col -> snake(col) to toServer(c, col, server.getValue(snake(col)), userId) })
                             add(Row(c.getLong(c.getColumnIndexOrThrow("_rid")), c.getLong(c.getColumnIndexOrThrow("updatedAt")), obj))
                         }
                     }
                 }
                 if (batch.isEmpty()) break
-                api.upsert(token, t.name, batch.map { it.obj }, t.key)
+                val send = batch.mapNotNull { it.obj }
+                if (send.isNotEmpty()) api.upsert(token, t.name, send, t.key)
                 db.withTransaction {
                     batch.forEach { r -> s.execSQL("UPDATE `${t.name}` SET dirty = 0 WHERE rowid = ? AND updatedAt = ?", arrayOf<Any>(r.rowid, r.updatedAt)) }
                 }
-                total += batch.size
+                total += send.size
                 if (batch.size < BATCH) break
             }
         }

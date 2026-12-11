@@ -73,6 +73,7 @@ class SyncViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun connect(url: String, key: String) = run { c.sync.connect(url, key); t("Connected. Now sign in with your email.") }
+    fun updateKey(key: String) = run { c.sync.updateKey(key); t("Key updated.") }
     fun sendCode(email: String) = run { c.sync.sendCode(email); codeSent.value = true; t("Code sent. Check your email.") }
     fun verify(code: String) = run { val r = c.sync.verifyCode(code); codeSent.value = false; t("Signed in. Sent {0}, received {1}.", r.pushed, r.pulled) }
     fun syncNow() = run { val r = c.sync.syncNow(); t("Sent {0}, received {1}.", r.pushed, r.pulled) }
@@ -93,6 +94,7 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
     val codeSent by vm.codeSent.collectAsStateWithLifecycle()
     var url by remember(s.url) { mutableStateOf(s.url) }
     var key by remember(s.anonKey) { mutableStateOf(s.anonKey) }
+    var newKey by remember(s.anonKey) { mutableStateOf("") }
     var email by remember(s.email, s.pendingEmail) { mutableStateOf(s.pendingEmail ?: s.email.orEmpty()) }
     var code by remember { mutableStateOf("") }
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -157,6 +159,12 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
                         if (s.lastSyncAt > 0) t("Last sync {0}", DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt))) else t("Not synced yet"))
                     s.lastError?.let { Text(t("Last error: {0}", it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
+                if (s.legacyKey) KCard {
+                    KCardTitle(t("Update your project key"),
+                        t("Supabase turns off the old anon key in early 2027. Paste the publishable key from Project Settings → API Keys. Family members: open a new invite from the owner instead."))
+                    KField(newKey, { newKey = it }, t("Publishable key"), placeholder = "sb_publishable_…")
+                    Button(enabled = !busy && newKey.trim().startsWith("sb_publishable_"), onClick = { vm.updateKey(newKey) }) { Text(t("Save key")) }
+                }
                 KCard {
                     KNavRow(t("Family"), onClick = onFamily)
                     KDivider()
@@ -171,14 +179,14 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
 }
 
 
-/** The project's URL and anon key, with the warning never to use the service_role key. */
+/** The project's URL and publishable key, with the warning never to use the service_role key. */
 @Composable
 private fun ProjectFields(url: String, onUrl: (String) -> Unit, key: String, onKey: (String) -> Unit) {
     OutlinedTextField(url, onUrl, label = { Text(t("Project URL")) }, placeholder = { Text("https://….supabase.co") },
         singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-    KField(key, onKey, "anon public key")
-    Text(t("Use the anon key only. Never paste the service_role key into an app."), style = MaterialTheme.typography.bodySmall,
+    KField(key, onKey, t("Publishable key"), placeholder = "sb_publishable_…")
+    Text(t("Use the publishable key. Never paste a secret or service_role key into an app."), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error)
     Text(t("Setup guide: see the source repository."), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)

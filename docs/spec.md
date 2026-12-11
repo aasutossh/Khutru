@@ -109,7 +109,7 @@ Calculation rules: see the research doc, "Calculation rules".
 ## 6. Sync (when a backend is configured)
 - Supabase tables mirror Room. Schema and RLS live in `supabase/schema.sql`.
 - Push: upload rows with `dirty = 1` (upsert). Pull: download rows with `updated_at > last_pull` for each table. Last write wins per row, using the server's `updated_at`.
-- Setup: paste the project URL + anon key, or scan the owner's QR code.
+- Setup: paste the project URL + publishable key, or scan the owner's QR code.
 - A GitHub Actions keep-alive ping workflow is included as a template.
 
 ## 7. Delivery phases

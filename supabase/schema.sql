@@ -350,7 +350,9 @@ end $$;
 
 -- accounts
 drop policy if exists p_account_read on public.account;
-create policy p_account_read on public.account for select using (public.can_read_account(id));
+-- owner_id first: an upsert (insert ... on conflict) checks this on the new row before it exists, and
+-- can_read_account() looks the row up, so on its own it refused every new account.
+create policy p_account_read on public.account for select using (owner_id = auth.uid() or public.can_read_account(id));
 drop policy if exists p_account_insert on public.account;
 create policy p_account_insert on public.account for insert with check (owner_id = auth.uid());
 drop policy if exists p_account_update on public.account;
