@@ -320,4 +320,9 @@ internal val NeTxn: Map<String, String> = mapOf(
     "{0} paid back" to "{0} ले फिर्ता गर्नुभयो",
     "Owes you {0} in all" to "जम्मा {0} तिर्न बाँकी",
     "Owed to you {0}" to "तिर्न बाँकी {0}",
+    "Fewer options" to "कम विकल्प",
+    "Advanced" to "थप सुविधा",
+    "Previous day" to "अघिल्लो दिन",
+    "Next day" to "अर्को दिन",
+    "Future date: it counts from that day, not today." to "भविष्यको मिति: आजबाट होइन, त्यो दिनबाट गनिन्छ।",
 )

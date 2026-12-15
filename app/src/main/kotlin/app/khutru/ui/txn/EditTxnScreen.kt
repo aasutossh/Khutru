@@ -90,6 +90,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -348,8 +352,29 @@ fun EditTxnScreen(
         val chargeAllowed = extras && vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn)
         val billAllowed = extras && (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)
         val spentByOn = extras && s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]
+        val owedAllowed = extras && s.type == TxnType.EXPENSE && !s.split && (features[app.khutru.settings.Feature.OWED] || s.forOthers)
+        val splitAdd = extras && plain && !s.split && !s.forOthers
+        val owedAdd = owedAllowed && !s.forOthers
+        val chargeAdd = chargeAllowed && !s.chargeOn
+        // More options: rarely used details, closed until asked for. It opens by itself when one of them holds something.
+        val moreHasValue = tagsOn || receiptOn || s.recurringId != null
+        val moreAvailable = tagsAllowed || receiptAllowed || splitAdd || owedAdd || chargeAdd || billAllowed
+        var moreOpen by rememberSaveable { mutableStateOf(false) }
+        val showMore = moreAvailable && (moreOpen || moreHasValue)
 
-        // 2. How much: the category sits on the amount's left (as in Cashew), then the account it left or came into.
+        // 2. When: right under the kind, large (as in Cashew). Swiping the date moves a day back or forward.
+        Column {
+            KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DaySwiper(s.date, Modifier.weight(1f), onPick = { showDate = true; keypadFor = null }) { vm.setDate(s.date.plusDays(it)) }
+                    TimeButton(d.time(s.time)) { showTime = true; keypadFor = null }
+                }
+                if (s.date.isAfter(java.time.LocalDate.now(d.zone))) Text(t("Future date: it counts from that day, not today."),
+                    Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        // 3. How much: the category sits on the amount's left (as in Cashew), then the account it left or came into.
         Column {
             KCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -438,45 +463,8 @@ fun EditTxnScreen(
                     }
                 }
                 // Paid for others: who else the bill was for, and each share.
-                val owedAllowed = extras && s.type == TxnType.EXPENSE && !s.split && (features[app.khutru.settings.Feature.OWED] || s.forOthers)
                 if (owedAllowed && s.forOthers) ForOthersSection(vm, s, people, ccy, onFocus = { keypadFor = null })
                 if (s.chargeOn && chargeAllowed) ChargeRow(s, vm, ccy, onFocus = { keypadFor = null })
-                // Split, paying for others and bank charge belong to the amount.
-                val splitAdd = extras && plain && !s.split && !s.forOthers
-                val owedAdd = owedAllowed && !s.forOthers
-                val chargeAdd = chargeAllowed && !s.chargeOn
-                if (splitAdd || owedAdd || chargeAdd) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (splitAdd) DetailChip(Icons.AutoMirrored.Filled.CallSplit, t("Split")) { vm.toggleSplit() }
-                    if (owedAdd) DetailChip(Icons.Filled.Groups, t("For others")) { vm.setForOthers(true); keypadFor = null }
-                    if (chargeAdd) DetailChip(Icons.Filled.AccountBalance, t("Bank charge")) { vm.setChargeOn(true); keypadFor = null }
-                }
-            }
-        }
-
-        // 4. When.
-        Column {
-            KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = t("Change date")) { showDate = true; keypadFor = null }
-                    .heightIn(min = 56.dp).padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(Icons.Filled.CalendarMonth, MaterialTheme.colorScheme.primary, size = 36.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(d.date(s.date), style = MaterialTheme.typography.titleMedium)
-                        Text(d.altDate(s.date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    AssistChip(onClick = { showTime = true; keypadFor = null }, label = { Text(d.time(s.time)) },
-                        leadingIcon = { Icon(Icons.Filled.Schedule, null, Modifier.size(18.dp)) },
-                        modifier = Modifier.semantics { contentDescription = t("Time, {0}", d.time(s.time)) })
-                }
-                // The bill it pays: with the date, since it names which month's payment.
-                if (billAllowed) {
-                    val rule = s.recurringId?.let { id -> rules.firstOrNull { it.id == id } }
-                    if (s.recurringId != null) AssistChip(onClick = { pickRecurring = true; keypadFor = null }, leadingIcon = { Icon(Icons.Filled.EventRepeat, null, Modifier.size(18.dp)) },
-                        label = { Text(s.occurrence?.let { t("Pays {0} for {1}", rule?.name ?: t("a bill"), d.shortDate(it)) }
-                            ?: t("Pays {0}", rule?.name ?: t("a bill"))) })
-                    else DetailChip(Icons.Filled.EventRepeat, t("Bill it pays")) { pickRecurring = true; keypadFor = null }
-                }
             }
         }
 
@@ -492,13 +480,40 @@ fun EditTxnScreen(
                 if (loanMode == null) OutlinedTextField(value = s.note, onValueChange = vm::setNote, label = { Text(t("Note (optional)")) },
                     modifier = Modifier.fillMaxWidth().then(closesKeypad), shape = MaterialTheme.shapes.small,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-                // Tags and receipts describe the entry, like the title and note.
+            }
+        }
+
+        // 5. More options: tags and receipts, then the advanced ones (split, paid for others, bank charge, bill it pays).
+        if (moreAvailable) Column {
+            if (!moreHasValue) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
+                androidx.compose.material3.FilledTonalButton(onClick = { moreOpen = !moreOpen; keypadFor = null }) {
+                    Text(t(if (showMore) "Fewer options" else "More options"))
+                    Spacer(Modifier.width(4.dp))
+                    Icon(if (showMore) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, Modifier.size(18.dp))
+                }
+            }
+            if (showMore) KCard {
                 // Tapping "Tag" opens the tag picker straight away; the row stays once the entry has a tag.
                 if (tagsOn) TagsRow(s, vm, openPicker = showTags && s.tagIds.isEmpty(), onFocus = { keypadFor = null })
                 if (receiptOn) ReceiptsRow(vm, onClose = { keypadFor = null }, autoStart = vm.scanFirst)
                 if ((tagsAllowed && !tagsOn) || (receiptAllowed && !receiptOn)) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (tagsAllowed && !tagsOn) DetailChip(Icons.Filled.Tag, t("Tag")) { showTags = true; keypadFor = null }
                     if (receiptAllowed && !receiptOn) DetailChip(Icons.AutoMirrored.Filled.ReceiptLong, t("Receipt")) { showReceipt = true; keypadFor = null }
+                }
+                if (splitAdd || owedAdd || chargeAdd || billAllowed) {
+                    Label(t("Advanced"))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (splitAdd) DetailChip(Icons.AutoMirrored.Filled.CallSplit, t("Split")) { vm.toggleSplit() }
+                        if (owedAdd) DetailChip(Icons.Filled.Groups, t("For others")) { vm.setForOthers(true); keypadFor = null }
+                        if (chargeAdd) DetailChip(Icons.Filled.AccountBalance, t("Bank charge")) { vm.setChargeOn(true); keypadFor = null }
+                        if (billAllowed) {
+                            val rule = s.recurringId?.let { id -> rules.firstOrNull { it.id == id } }
+                            if (s.recurringId != null) AssistChip(onClick = { pickRecurring = true; keypadFor = null }, leadingIcon = { Icon(Icons.Filled.EventRepeat, null, Modifier.size(18.dp)) },
+                                label = { Text(s.occurrence?.let { t("Pays {0} for {1}", rule?.name ?: t("a bill"), d.shortDate(it)) }
+                                    ?: t("Pays {0}", rule?.name ?: t("a bill"))) })
+                            else DetailChip(Icons.Filled.EventRepeat, t("Bill it pays")) { pickRecurring = true; keypadFor = null }
+                        }
+                    }
                 }
             }
         }
@@ -1212,5 +1227,63 @@ private fun TagPickerSheet(
                 KToggleRow(t("Add {0} to new entries", "#" + tag.name), active == tag.id, { on -> onSetActive(if (on) tag.id else null) },
                     subtitle = other?.let { t("Instead of {0}", "#" + it.name) } ?: t("Until you switch it off"))
             }
+    }
+}
+
+/**
+ * The entry's day, large: Today, Yesterday, Tomorrow or the date. Swiping it right goes a day back, left a day forward
+ * (as in Cashew); tapping opens the calendar. Screen readers get the same as "Previous day" / "Next day" actions.
+ */
+@Composable
+private fun DaySwiper(date: java.time.LocalDate, modifier: Modifier, onPick: () -> Unit, onShift: (Long) -> Unit) {
+    val d = LocalDisplay.current
+    val shift by androidx.compose.runtime.rememberUpdatedState(onShift)
+    val drag = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
+    val rel = d.relativeDay(date)
+    val prev = t("Previous day"); val next = t("Next day")
+    Row(
+        modifier.clip(MaterialTheme.shapes.medium)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { drag.floatValue = 0f },
+                    onDragCancel = { drag.floatValue = 0f },
+                    onDragEnd = {
+                        val dx = drag.floatValue
+                        drag.floatValue = 0f
+                        if (dx > threshold) shift(-1) else if (dx < -threshold) shift(1)
+                    },
+                ) { change, dx -> change.consume(); drag.floatValue += dx }
+            }
+            .clickable(onClickLabel = t("Change date"), onClick = onPick)
+            .semantics {
+                customActions = listOf(
+                    androidx.compose.ui.semantics.CustomAccessibilityAction(prev) { shift(-1); true },
+                    androidx.compose.ui.semantics.CustomAccessibilityAction(next) { shift(1); true },
+                )
+            }
+            .heightIn(min = 64.dp).padding(horizontal = 6.dp, vertical = 6.dp)
+            // The text follows the finger a little, so the swipe feels attached.
+            .graphicsLayer { translationX = (drag.floatValue / 3f).coerceIn(-24.dp.toPx(), 24.dp.toPx()) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(Icons.Filled.CalendarMonth, MaterialTheme.colorScheme.primary, size = 44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(rel ?: d.shortDate(date), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(if (rel != null) d.date(date) + " · " + d.altShortDate(date) else d.weekday(date) + " · " + d.altShortDate(date),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The entry's time, large, beside the date; tapping opens the clock. */
+@Composable
+private fun TimeButton(text: String, onClick: () -> Unit) {
+    androidx.compose.material3.OutlinedButton(onClick = onClick, shape = MaterialTheme.shapes.medium,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+        modifier = Modifier.heightIn(min = 56.dp).semantics { contentDescription = t("Time, {0}", text) }) {
+        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
     }
 }

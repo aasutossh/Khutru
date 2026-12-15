@@ -36,6 +36,8 @@ class Display(val settings: DisplaySettings) {
     private val adShortF = DateTimeFormatter.ofPattern("d MMM", adLocale)
     private val adMonthF = DateTimeFormatter.ofPattern("MMMM yyyy", adLocale)
     private val adDayF = DateTimeFormatter.ofPattern("EEEE, d MMMM", adLocale)
+    private val bsWeekday = BsDateFormatter.ofPattern("EEEE", lang, digits)
+    private val adWeekdayF = DateTimeFormatter.ofPattern("EEEE", adLocale)
     private fun DateTimeFormatter.ad(d: LocalDate): String = digitsOf(format(d))
     /** ASCII or Devanagari digits as set (a Nepali-locale formatter may already give Devanagari ones). */
     private fun digitsOf(s: String): String =
@@ -112,6 +114,21 @@ class Display(val settings: DisplaySettings) {
             else -> if (settings.calendar == CalendarMode.BS) bsDay.format(d.toBsDate()) else adDayF.ad(d)
         }
     }
+
+    /** Today, Yesterday or Tomorrow for those days, else null. */
+    fun relativeDay(d: LocalDate): String? {
+        val today = LocalDate.now(zone)
+        return when (d) {
+            today -> app.khutru.ui.i18n.t("Today")
+            today.minusDays(1) -> app.khutru.ui.i18n.t("Yesterday")
+            today.plusDays(1) -> app.khutru.ui.i18n.t("Tomorrow")
+            else -> null
+        }
+    }
+    /** The day of the week ("Sunday"), in the display language. */
+    fun weekday(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsWeekday.format(d.toBsDate()) else adWeekdayF.ad(d)
+    /** The other calendar's short date ("15 Dec" beside a BS date, "29 Mangsir" beside an AD one). */
+    fun altShortDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) adShortF.ad(d) else bsShort.format(d.toBsDate())
 
     /** The other calendar, shown as a hint under dates ("2025-07-31 AD"). */
     fun altDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) adLongF.ad(d) + app.khutru.ui.i18n.t(" AD") else bsLong.format(d.toBsDate()) + app.khutru.ui.i18n.t(" BS")
