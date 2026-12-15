@@ -22,6 +22,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -366,7 +368,7 @@ fun EditTxnScreen(
         Column {
             KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DaySwiper(s.date, Modifier.weight(1f), onPick = { showDate = true; keypadFor = null }) { vm.setDate(s.date.plusDays(it)) }
+                    DaySwiper(s.date, Modifier.weight(1f), onPick = { showDate = true; keypadFor = null }) { vm.setDate(it) }
                     TimeButton(d.time(s.time)) { showTime = true; keypadFor = null }
                 }
                 if (s.date.isAfter(java.time.LocalDate.now(d.zone))) Text(t("Future date: it counts from that day, not today."),
@@ -1231,50 +1233,89 @@ private fun TagPickerSheet(
 }
 
 /**
- * The entry's day, large: Today, Yesterday, Tomorrow or the date. Swiping it right goes a day back, left a day forward
- * (as in Cashew); tapping opens the calendar. Screen readers get the same as "Previous day" / "Next day" actions.
+ * The entry's day, large: Today, Yesterday, Tomorrow or the date. Swiping it works like a carousel (as in Cashew): the
+ * day follows the finger with the day before or after sliding in beside it; let go past a third of the width, or fling,
+ * and it springs on to that day, otherwise it springs back. Tapping opens the calendar. Screen readers get the same as
+ * "Previous day" / "Next day" actions. The slide is drawn in the graphics layer only, so a drag never recomposes.
  */
 @Composable
-private fun DaySwiper(date: java.time.LocalDate, modifier: Modifier, onPick: () -> Unit, onShift: (Long) -> Unit) {
-    val d = LocalDisplay.current
-    val shift by androidx.compose.runtime.rememberUpdatedState(onShift)
-    val drag = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
-    val rel = d.relativeDay(date)
+private fun DaySwiper(date: java.time.LocalDate, modifier: Modifier, onPick: () -> Unit, onSet: (java.time.LocalDate) -> Unit) {
+    val set by androidx.compose.runtime.rememberUpdatedState(onSet)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val off = remember { androidx.compose.animation.core.Animatable(0f) }
+    // The day shown at the centre. It moves on the moment a slide lands, so the new day is already centred when the
+    // offset snaps back to 0 (no flash of the old day while the view model catches up).
+    var shown by remember { androidx.compose.runtime.mutableStateOf(date) }
+    androidx.compose.runtime.LaunchedEffect(date) { if (date != shown && !off.isRunning) shown = date }
+    var width by remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    val fling = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
+    fun go(dir: Int) { val to = shown.plusDays(dir.toLong()); shown = to; set(to) }
+    fun settle(velocity: Float) = scope.launch {
+        val x = off.value; val w = width.toFloat()
+        val dir = when {
+            x > w / 3 || (velocity > fling && x > 0) -> -1
+            x < -w / 3 || (velocity < -fling && x < 0) -> 1
+            else -> 0
+        }
+        if (dir == 0) { off.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f), velocity); return@launch }
+        try {
+            off.animateTo(-dir * w, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 700f), velocity)
+        } finally {
+            // Landed, or a new drag grabbed it mid-slide: either way the day has moved on.
+            go(dir); kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { off.snapTo(0f) }
+        }
+    }
     val prev = t("Previous day"); val next = t("Next day")
     Row(
         modifier.clip(MaterialTheme.shapes.medium)
             .pointerInput(Unit) {
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectHorizontalDragGestures(
-                    onDragStart = { drag.floatValue = 0f },
-                    onDragCancel = { drag.floatValue = 0f },
-                    onDragEnd = {
-                        val dx = drag.floatValue
-                        drag.floatValue = 0f
-                        if (dx > threshold) shift(-1) else if (dx < -threshold) shift(1)
-                    },
-                ) { change, dx -> change.consume(); drag.floatValue += dx }
+                    onDragStart = { tracker.resetTracking() },
+                    onDragCancel = { settle(0f) },
+                    onDragEnd = { settle(tracker.calculateVelocity().x) },
+                ) { change, dx ->
+                    change.consume()
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    scope.launch { off.snapTo(off.value + dx) }
+                }
             }
             .clickable(onClickLabel = t("Change date"), onClick = onPick)
             .semantics {
                 customActions = listOf(
-                    androidx.compose.ui.semantics.CustomAccessibilityAction(prev) { shift(-1); true },
-                    androidx.compose.ui.semantics.CustomAccessibilityAction(next) { shift(1); true },
+                    androidx.compose.ui.semantics.CustomAccessibilityAction(prev) { go(-1); true },
+                    androidx.compose.ui.semantics.CustomAccessibilityAction(next) { go(1); true },
                 )
             }
-            .heightIn(min = 64.dp).padding(horizontal = 6.dp, vertical = 6.dp)
-            // The text follows the finger a little, so the swipe feels attached.
-            .graphicsLayer { translationX = (drag.floatValue / 3f).coerceIn(-24.dp.toPx(), 24.dp.toPx()) },
+            .heightIn(min = 64.dp).padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBadge(Icons.Filled.CalendarMonth, MaterialTheme.colorScheme.primary, size = 44.dp)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(rel ?: d.shortDate(date), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(if (rel != null) d.date(date) + " · " + d.altShortDate(date) else d.weekday(date) + " · " + d.altShortDate(date),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f).clipToBounds().onSizeChanged { width = maxOf(1, it.width) }) {
+            for (i in -1..1) {
+                DayLabel(shown.plusDays(i.toLong()), Modifier.fillMaxWidth().graphicsLayer {
+                    val x = off.value + i * width
+                    translationX = x
+                    // Days fade and shrink a little as they slide off centre, like a carousel.
+                    val f = (kotlin.math.abs(x) / width).coerceIn(0f, 1f)
+                    alpha = 1f - 0.7f * f
+                    scaleX = 1f - 0.08f * f; scaleY = scaleX
+                })
+            }
         }
+    }
+}
+
+@Composable
+private fun DayLabel(date: java.time.LocalDate, modifier: Modifier) {
+    val d = LocalDisplay.current
+    val rel = d.relativeDay(date)
+    Column(modifier) {
+        Text(rel ?: d.shortDate(date), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(if (rel != null) d.date(date) + " · " + d.altShortDate(date) else d.weekday(date) + " · " + d.altShortDate(date),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
