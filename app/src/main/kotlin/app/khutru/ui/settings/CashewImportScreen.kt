@@ -111,7 +111,9 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
         bottomBar = {
             if (preview != null) KBottomAction(tCount(toImport, "Import {0} entry", "Import {0} entries"), enabled = !ui.busy && toImport > 0, onClick = vm::import,
                 secondary = t("Other file") to chooseFile)
-            else KBottomAction(if (ui.result != null) t("Choose another file") else t("Choose Cashew backup"), enabled = !ui.busy, onClick = chooseFile)
+            // Once imported, the way on is out (to Home when it came from setup); another file is the side option.
+            else if (ui.result != null) KBottomAction(t("Done"), enabled = !ui.busy, onClick = onBack, secondary = t("Choose another file") to chooseFile)
+            else KBottomAction(t("Choose Cashew backup"), enabled = !ui.busy, onClick = chooseFile)
         },
     ) {
         if (ui.busy) item(key = "busy") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }

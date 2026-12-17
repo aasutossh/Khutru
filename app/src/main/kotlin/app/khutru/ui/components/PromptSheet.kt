@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import app.khutru.ui.i18n.t
 
@@ -86,6 +87,10 @@ fun KPromptSheet(
     // (chips only) take nothing, because chips do not take focus on a touch screen.
     val fields = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(question) {
+        // Not before the sheet has finished sliding up: focusing at once put the keyboard up first and the sheet
+        // came up after it. Later questions find the sheet already open and focus straight away.
+        androidx.compose.runtime.snapshotFlow { sheet.currentValue == androidx.compose.material3.SheetValue.Expanded }
+            .first { it }
         withFrameNanos { }
         runCatching { fields.requestFocus() }
     }

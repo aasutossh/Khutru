@@ -169,6 +169,11 @@ fun EditTxnScreen(
     val quickSaved by vm.quickSaved.collectAsStateWithLifecycle()
     var namingQuick by remember { mutableStateOf(false) }
     var salarySheet by remember { mutableStateOf<String?>(null) } // "record" or "bonus"
+    // Any sheet or dialog opened over the page closes the amount keypad and the keyboard first, so the sheet slides up
+    // over a clear page (the Salary chip left the keypad standing and the sheet came up over it).
+    val overlayOpen = showHistory || pickRecurring || pickCategoryFor != null || showDate || showTime || namingQuick ||
+        salarySheet != null || addingPerson
+    androidx.compose.runtime.SideEffect { if (overlayOpen && keypadFor != null) { focusManager.clearFocus(); keypadFor = null } }
 
     // A plain new entry asks its questions step by step first (Settings → Quick add steps); null = the full form.
     val stepsCfg by vm.addSteps.collectAsStateWithLifecycle()
