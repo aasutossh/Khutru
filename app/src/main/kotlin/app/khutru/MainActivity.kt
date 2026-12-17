@@ -59,12 +59,12 @@ class MainActivity : FragmentActivity() {
     private fun sharedInvite(intent: android.content.Intent?): String? {
         val text = when (intent?.action) {
             android.content.Intent.ACTION_SEND -> intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
-            android.content.Intent.ACTION_VIEW -> intent.dataString // a member link tapped in a chat app or scanned by the camera
+            android.content.Intent.ACTION_VIEW -> intent.dataString // a join link tapped in a chat app or scanned by the camera
             else -> null
         } ?: return null
-        // A member link: the join page signs in with it straight away.
-        app.khutru.data.MemberLink.parse(text)?.let { link ->
-            app.khutru.ui.settings.IncomingInvite.member = link
+        // A join link: the join page opens on it, ready to sign in.
+        app.khutru.data.JoinLink.parse(text)?.let { link ->
+            app.khutru.ui.settings.IncomingInvite.link = link
             inviteArrived = true
             return app.khutru.ui.Routes.JOIN
         }

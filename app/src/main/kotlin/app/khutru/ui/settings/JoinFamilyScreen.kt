@@ -64,13 +64,17 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** An invite shared to Khutru from another app, held in memory until the join page takes it. */
-object IncomingInvite { @Volatile var line: String? = null; @Volatile var member: app.khutru.data.MemberLink? = null }
+object IncomingInvite { @Volatile var line: String? = null; @Volatile var link: app.khutru.data.JoinLink? = null }
 
 class JoinFamilyViewModel(private val c: AppContainer) : ViewModel() {
     val sync = c.sync.state.stateIn(viewModelScope, SharingStarted.Eagerly, SyncState())
     val invite = MutableStateFlow<Invite?>(null)
-    /** A member's personal link: signs in and joins with no typing. */
-    val member = MutableStateFlow<app.khutru.data.MemberLink?>(null)
+    /** A person's join link: sign in (Google or an emailed code), then in. */
+    val link = MutableStateFlow<app.khutru.data.JoinLink?>(null)
+    /** The link's project's Google sign-in client; null shows only the email code. */
+    val googleId = MutableStateFlow<String?>(null)
+    /** Set once when the Google picker should open by itself (the link was the first tap). */
+    val autoGoogle = MutableStateFlow(false)
     val busy = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)
     /** The family's name once joined. */
@@ -82,36 +86,77 @@ class JoinFamilyViewModel(private val c: AppContainer) : ViewModel() {
     init {
         IncomingInvite.line?.let(Invite::parse)?.let { invite.value = it }
         IncomingInvite.line = null
-        IncomingInvite.member?.let { member.value = it }
-        IncomingInvite.member = null
+        IncomingInvite.link?.let { link.value = it }
+        IncomingInvite.link = null
         viewModelScope.launch {
             val s = c.sync.state.first()
             localAccounts.value = if (s.signedIn) 0 else c.db.accounts().observeAll().first().count { !it.deleted && app.khutru.sync.SyncEngine.isUuid(it.id) }
-            // One tap: the link was the tap. Only entries already on this phone wait for an explicit Join.
-            if (member.value != null && localAccounts.value == 0) joinLink()
+            link.value?.let { prepare(it) }
         }
     }
 
-    fun joinLink() {
-        val link = member.value ?: return
+    /** Signed in there already: the link was the tap. Otherwise Google's picker opens by itself on a phone with nothing to copy. */
+    private suspend fun prepare(l: app.khutru.data.JoinLink) {
+        googleId.value = null
+        googleId.value = c.sync.googleClientId(l.url, l.key)
+        if (signedInFor(l, c.sync.state.first())) acceptLink()
+        else if (!c.sync.state.first().signedIn && localAccounts.value == 0 && googleId.value != null) autoGoogle.value = true
+    }
+
+    /** This phone is signed in to the link's project with an email (a guest can't use an invite that names one). */
+    fun signedInFor(l: app.khutru.data.JoinLink, s: SyncState) = s.signedIn && s.url == l.url && (!s.anonymous || l.email.isBlank())
+
+    private fun step(block: suspend (app.khutru.data.JoinLink) -> Unit) {
+        val l = link.value ?: return
         if (busy.value) return
         viewModelScope.launch {
             busy.value = true; message.value = null
-            try {
-                val family = c.family.joinWithLink(link)
-                c.settings.setOnboarded()
-                joined.value = family
-            } catch (e: Exception) {
-                message.value = e.message ?: t("Something went wrong")
-            }
+            try { block(l) } catch (e: Exception) { message.value = e.message ?: t("Something went wrong") }
             busy.value = false
         }
     }
 
+    private suspend fun accept(l: app.khutru.data.JoinLink) {
+        val family = c.family.acceptInvite(l)
+        c.settings.setOnboarded()
+        joined.value = family
+    }
+
+    fun acceptLink() = step { accept(it) }
+
+    fun google(token: GoogleToken) = step { l ->
+        // The wrong account would sign in (and take this phone's entries) only to be refused: check before.
+        if (l.email.isNotBlank() && !token.email.equals(l.email, ignoreCase = true))
+            throw app.khutru.sync.SyncException(t("You picked {0}, but this invite is for {1}. Pick that account, or get a code by email.", token.email, l.email))
+        c.sync.useProject(l.url, l.key)
+        c.sync.signInWithGoogle(token.idToken, token.nonce)
+        accept(l)
+    }
+
+    fun sendLinkCode(email: String) = step { l ->
+        c.sync.useProject(l.url, l.key)
+        c.sync.sendCode(email)
+        codeSent.value = true
+    }
+
+    fun codeJoin(code: String) = step { l ->
+        c.sync.verifyCode(code); codeSent.value = false
+        accept(l)
+    }
+
+    /** Signed in as someone the invite isn't for: sign out here, then sign in again on this page. */
+    fun signOutHere() = step { c.sync.signOut(); codeSent.value = false }
+
+    /** No email on the invite: in without an account (only this phone can get back in until an email is added). */
+    fun guest() = step { l ->
+        c.sync.signInForInvite(l.url, l.key)
+        accept(l)
+    }
+
     fun read(text: String?) {
-        text?.let(app.khutru.data.MemberLink::parse)?.let { link ->
-            message.value = null; member.value = link
-            if (localAccounts.value == 0) joinLink()
+        text?.let(app.khutru.data.JoinLink::parse)?.let { l ->
+            message.value = null; codeSent.value = false; link.value = l
+            viewModelScope.launch { prepare(l) }
             return
         }
         val inv = text?.let(Invite::parse)
@@ -119,7 +164,7 @@ class JoinFamilyViewModel(private val c: AppContainer) : ViewModel() {
         message.value = null; invite.value = inv
     }
 
-    fun clear() { invite.value = null; member.value = null; message.value = null; codeSent.value = false }
+    fun clear() { invite.value = null; link.value = null; message.value = null; codeSent.value = false }
 
     /** The email the sign-in code went to; joining asks for it unless this phone is already signed in to the invite's project. */
     val codeSent = MutableStateFlow(false)
@@ -188,7 +233,18 @@ fun JoinFamilyScreen(onBack: () -> Unit, onJoined: () -> Unit, vm: JoinFamilyVie
     val sync by vm.sync.collectAsStateWithLifecycle()
     val localAccounts by vm.localAccounts.collectAsStateWithLifecycle()
     val codeSent by vm.codeSent.collectAsStateWithLifecycle()
-    val member by vm.member.collectAsStateWithLifecycle()
+    val link by vm.link.collectAsStateWithLifecycle()
+    val googleId by vm.googleId.collectAsStateWithLifecycle()
+    val autoGoogle by vm.autoGoogle.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val startGoogle: () -> Unit = {
+        googleId?.let { id ->
+            scope.launch {
+                try { googleSignIn(context, id)?.let(vm::google) } catch (e: Exception) { vm.message.value = e.message ?: t("Something went wrong") }
+            }
+        }
+    }
+    LaunchedEffect(autoGoogle) { if (autoGoogle) { vm.autoGoogle.value = false; startGoogle() } }
     var name by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
@@ -200,7 +256,18 @@ fun JoinFamilyScreen(onBack: () -> Unit, onJoined: () -> Unit, vm: JoinFamilyVie
         subtitle = t("With the link they sent you"),
         bottomBar = {
             when {
-                member != null -> if (!busy) KBottomAction(if (msg != null) t("Try again") else t("Join"), onClick = vm::joinLink)
+                link != null -> {
+                    val l = link!!
+                    val to = l.email.ifBlank { email }
+                    when {
+                        vm.signedInFor(l, sync) -> KBottomAction(if (busy) t("Joining…") else t("Join"), enabled = !busy, onClick = vm::acceptLink)
+                        codeSent -> KBottomAction(if (busy) t("Joining…") else t("Join"), enabled = !busy && code.length >= 6,
+                            onClick = { vm.codeJoin(code) }, secondary = t("Send again") to { if (!busy) vm.sendLinkCode(to) })
+                        googleId != null -> KBottomAction(t("Continue with Google"), enabled = !busy, onClick = startGoogle,
+                            secondary = t("Email me a code instead") to { if (!busy && to.contains('@')) vm.sendLinkCode(to) else if (!busy) vm.message.value = t("Type your email first.") })
+                        else -> KBottomAction(t("Email me a code"), enabled = !busy && to.contains('@'), onClick = { vm.sendLinkCode(to) })
+                    }
+                }
                 invite == null -> {}
                 needsEmail && !codeSent -> KBottomAction(t("Email me a code"),
                     enabled = !busy && name.isNotBlank() && email.contains('@'), onClick = { vm.sendCode(email) })
@@ -214,18 +281,46 @@ fun JoinFamilyScreen(onBack: () -> Unit, onJoined: () -> Unit, vm: JoinFamilyVie
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             msg?.let { m -> KCard { Text(m, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error) } }
             val inv = invite
-            val link = member
-            if (link != null) {
+            val l = link
+            if (l != null) {
                 KCard {
-                    KCardTitle(if (link.familyName.isNotBlank()) t("Join {0}", link.familyName) else t("Join the family"),
-                        if (link.name.isNotBlank()) t("As {0}", link.name) else link.host)
-                    if (busy) Text(t("Signing you in…"), style = MaterialTheme.typography.bodyMedium)
+                    KCardTitle(if (l.familyName.isNotBlank()) t("Join {0}", l.familyName) else t("Join the family"),
+                        if (l.name.isNotBlank()) t("As {0}", l.name) else l.host)
+                    when {
+                        busy -> Text(t("Signing you in…"), style = MaterialTheme.typography.bodyMedium)
+                        vm.signedInFor(l, sync) -> Text(if (sync.anonymous) t("Tap Join.") else t("You're signed in as {0}. Tap Join.", sync.email.orEmpty()),
+                            style = MaterialTheme.typography.bodyMedium)
+                        codeSent -> Text(t("We sent a code to {0}. Type it, then tap Join.", l.email.ifBlank { email }), style = MaterialTheme.typography.bodyMedium)
+                        googleId != null -> Text(if (l.email.isNotBlank()) t("Sign in with Google as {0}, or get a code by email.", l.email)
+                            else t("Sign in with Google, or get a code by email."), style = MaterialTheme.typography.bodyMedium)
+                        else -> Text(if (l.email.isNotBlank()) t("We'll email a code to {0}.", l.email) else t("Sign in with your email."),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (!vm.signedInFor(l, sync)) {
+                        if (l.email.isBlank()) SignInFields(email, { email = it.trim(); vm.codeSent.value = false }, codeSent, code,
+                            { code = it.filter(Char::isDigit).take(10) }, enabled = !busy)
+                        else if (codeSent) OutlinedTextField(code, { code = it.filter(Char::isDigit).take(10) }, Modifier.fillMaxWidth(),
+                            singleLine = true, enabled = !busy, label = { Text(t("Code from the email")) }, shape = MaterialTheme.shapes.small,
+                            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword))
+                    }
+                    Text(t("Whoever runs this server can see what you sync. Only join if you trust them."),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (localAccounts > 0) Text(
-                        if (localAccounts == 1) t("Your account on this phone, with all its entries, will be copied to {0}. Only join if that is fine.", link.host)
-                        else t("Your {0} accounts on this phone, with all their entries, will be copied to {1}. Only join if that is fine.", localAccounts, link.host),
+                        if (localAccounts == 1) t("Your account on this phone, with all its entries, will be copied to {0}. Only join if that is fine.", l.host)
+                        else t("Your {0} accounts on this phone, with all their entries, will be copied to {1}. Only join if that is fine.", localAccounts, l.host),
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                 }
-                if (!busy) KCard { KNavRow(t("Use a different invite")) { vm.clear() } }
+                if (!busy) KCard {
+                    if (sync.signedIn && sync.url == l.url && !sync.anonymous) {
+                        KNavRow(t("Not you? Sign in as someone else"), t("Signs out {0} on this phone", sync.email.orEmpty())) { vm.signOutHere() }
+                        KDivider()
+                    }
+                    if (l.email.isBlank() && !vm.signedInFor(l, sync)) {
+                        KNavRow(t("Join without an account"), t("Only this phone can get back in, until you add an email")) { vm.guest() }
+                        KDivider()
+                    }
+                    KNavRow(t("Use a different invite")) { vm.clear() }
+                }
             } else if (inv == null) {
                 Text(t("Ask the family member who set up Khutru for their invite: a QR code on their phone, or a message."),
                     Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
@@ -285,42 +380,26 @@ fun QrCode(text: String, modifier: Modifier = Modifier) {
     Image(bitmap, t("Invite QR code"), modifier.background(Color.White), filterQuality = FilterQuality.None)
 }
 
-/** The inviter's sheet: a QR code to scan in person, and the message to send. */
+/** The inviter's sheet: their name and email, then a QR code to scan in person and the link to send. */
 @Composable
-fun InviteSheet(family: app.khutru.data.Family, makeLink: suspend (name: String, email: String) -> app.khutru.data.MemberInvite,
+fun InviteSheet(family: app.khutru.data.Family, makeLink: suspend (name: String, email: String) -> app.khutru.data.JoinLink,
                 initialName: String = "", allowAnother: Boolean = true, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var name by rememberSaveable { mutableStateOf(initialName) }
     var email by rememberSaveable { mutableStateOf("") }
-    var link by remember { mutableStateOf<app.khutru.data.MemberLink?>(null) }
-    var existing by remember { mutableStateOf<Invite?>(null) }
+    var link by remember { mutableStateOf<app.khutru.data.JoinLink?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val made = link
-    val known = existing
-    if (known != null) {
-        // Their email already has an account: they accept the family invite themselves.
-        app.khutru.ui.components.KSheet(t("Invite to {0}", family.name), onDismiss = onDismiss, primaryLabel = t("Send the invite"),
-            onPrimary = {
-                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, known.message()),
-                    t("Invite to {0}", family.name)))
-            },
-            secondaryLabel = t("Invite someone else").takeIf { allowAnother }, onSecondary = { existing = null; name = ""; email = "" }) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                QrCode(known.line, Modifier.size(240.dp))
-                Text(t("{0} already has a Khutru account. Send them the family invite: they open it in Khutru and tap Join.", name),
-                    style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-    } else if (made == null) {
+    if (made == null) {
         app.khutru.ui.components.KSheet(t("Invite to {0}", family.name), onDismiss = onDismiss,
             primaryLabel = if (busy) t("Making their link…") else t("Make their link"),
             primaryEnabled = !busy && name.isNotBlank() && (email.isBlank() || email.contains('@')),
             onPrimary = {
                 busy = true; error = null
                 scope.launch {
-                    try { val r = makeLink(name, email); link = r.link; existing = r.invite } catch (e: Exception) { error = e.message ?: t("Something went wrong") }
+                    try { link = makeLink(name, email) } catch (e: Exception) { error = e.message ?: t("Something went wrong") }
                     busy = false
                 }
             }) {
@@ -330,9 +409,9 @@ fun InviteSheet(family: app.khutru.data.Family, makeLink: suspend (name: String,
             OutlinedTextField(email, { email = it.trim().take(254) }, Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
                 label = { Text(t("Their email")) }, shape = MaterialTheme.shapes.small,
                 keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email))
-            Text(t("With an email they can also sign in with a code from their email. No email is sent now."),
+            Text(t("They sign in with Google or a code sent to this email, so only they can use the link. No email is sent now."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(t("They tap the link, or scan its QR code, and they're in."),
+            Text(t("No email? Leave it blank: whoever opens the link first gets in."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
         }
@@ -342,13 +421,14 @@ fun InviteSheet(family: app.khutru.data.Family, makeLink: suspend (name: String,
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, made.message()),
                     t("Invite to {0}", family.name)))
             },
-            secondaryLabel = t("Invite someone else").takeIf { allowAnother }, onSecondary = { link = null; existing = null; name = ""; email = "" }) {
+            secondaryLabel = t("Invite someone else").takeIf { allowAnother }, onSecondary = { link = null; name = ""; email = "" }) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 QrCode(made.link, Modifier.size(240.dp))
                 Text(t("In person: they scan this with their phone's camera."), style = MaterialTheme.typography.bodyMedium)
-                Text(t("Far away: send the link. They tap it and they're in, once Khutru is installed."),
+                Text(t("Far away: send the link. They tap it, pick their Google account, and they're in."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(t("The link is {0}'s sign-in, also on a new phone. Send it only to them.", made.name),
+                Text(if (made.email.isNotBlank()) t("Only {0} can use it. On a new phone, the same link signs them back in.", made.email)
+                    else t("It works once: send it only to {0}.", made.name),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

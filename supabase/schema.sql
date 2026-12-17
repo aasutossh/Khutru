@@ -646,43 +646,108 @@ create policy p_receipts_delete on storage.objects for delete using (
               where at.deleted and at.txn_id::text = (storage.foldername(name))[2]
                 and at.id::text || '.webp' = storage.filename(name)));
 
--- ---------- member sign-in links ----------
--- Someone in a family invites a person by email: an account for them, already in the family and named, whose
--- sign-in travels in a personal link (QR code or message). The member taps it and is in, and taps it again to sign
--- back in; with a real email they can also sign in with an emailed code. No email is sent from here. When the email
--- already has an account, nothing is made: the app sends the family invite, which they accept with Join.
--- Returns {user_id, email} or {existing}. The links open the app through supabase/functions/join: deploy it with
+-- ---------- family invites ----------
+-- Someone in a family invites a person: a one-time ticket, tied to the person's email when one is given. The link
+-- (QR code or message) carries the ticket; the person signs in (Google or an emailed code, both prove the email)
+-- and accept_invite puts them in the family. A used ticket works only for whoever used it, so tapping the old link
+-- on a new phone still signs them back in. Only the ticket's hash is stored. The links open the app through
+-- supabase/functions/join: deploy it with
 --   supabase functions deploy join --no-verify-jwt
 drop function if exists public.create_member_login(uuid, text, text);
-create or replace function public.create_member_login(fid uuid, member_name text, member_email text, pw text) returns jsonb
+drop function if exists public.create_member_login(uuid, text, text, text);
+create table if not exists public.family_invite (
+  token_hash text primary key,
+  family_id uuid not null references public.family(id) on delete cascade,
+  email text,
+  name text not null default '',
+  -- The inviter's person row to link once accepted (see take_invite_links).
+  person_id uuid,
+  created_by uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default now() + interval '30 days',
+  used_by uuid references auth.users(id) on delete cascade,
+  used_at timestamptz
+);
+alter table public.family_invite enable row level security;
+-- No policies and no grants: only the functions below touch it.
+revoke all on public.family_invite from public, anon, authenticated;
+
+create or replace function public.create_invite(fid uuid, member_name text, member_email text, person uuid) returns text
 language plpgsql security definer set search_path = public, extensions as $$
-declare uid uuid; addr text := lower(trim(coalesce(member_email, '')));
+declare tok text := encode(gen_random_bytes(24), 'hex'); addr text := lower(trim(coalesce(member_email, '')));
 begin
   if auth.uid() is null or public.is_anon_user() or not public.is_family_member(fid) then raise exception 'not allowed'; end if;
-  if length(coalesce(pw, '')) < 20 then raise exception 'password too short'; end if;
   if addr <> '' and addr !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'invalid email'; end if;
-  if addr <> '' then
-    -- Someone who already has an account joins only by accepting an invite themselves: nothing changes here, and
-    -- nothing about that account is returned.
-    if exists (select 1 from auth.users where lower(email) = addr) then
-      return jsonb_build_object('existing', true);
-    end if;
-  end if;
-  uid := gen_random_uuid();
-  -- Without an email: a made-up address (.invalid never receives mail), so the link is the only sign-in.
-  if addr = '' then addr := 'member-' || replace(uid::text, '-', '') || '@khutru.invalid'; end if;
-  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-                          raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
-                          confirmation_token, recovery_token, email_change_token_new, email_change)
-  values ('00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated', addr,
-          crypt(pw, gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '');
-  insert into auth.identities (id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
-  values (gen_random_uuid(), uid, uid::text, 'email',
-          jsonb_build_object('sub', uid::text, 'email', addr, 'email_verified', true), now(), now(), now());
-  insert into family_member (family_id, user_id, role) values (fid, uid, 'member');
-  insert into profile (id, display_name) values (uid, left(trim(coalesce(member_name, '')), 40))
-    on conflict (id) do update set display_name = excluded.display_name;
-  return jsonb_build_object('user_id', uid, 'email', addr, 'existing', false);
+  insert into family_invite (token_hash, family_id, email, name, person_id)
+  values (encode(digest(tok, 'sha256'), 'hex'), fid, nullif(addr, ''), left(trim(coalesce(member_name, '')), 40), person);
+  return tok;
 end $$;
-revoke execute on function public.create_member_login(uuid, text, text, text) from public, anon;
-grant execute on function public.create_member_login(uuid, text, text, text) to authenticated;
+
+-- Puts the signed-in person in the invite's family. An invite with an email needs a sign-in that proved it (Google
+-- or an emailed code); one without takes anyone, a guest too. Returns {family_id, family}.
+create or replace function public.accept_invite(tok text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare inv family_invite; me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not allowed'; end if;
+  select * into inv from family_invite where token_hash = encode(digest(coalesce(tok, ''), 'sha256'), 'hex') for update;
+  if inv.token_hash is null then raise exception 'invalid invite'; end if;
+  if inv.used_by is not null and inv.used_by <> me then raise exception 'invite already used'; end if;
+  if inv.used_by is null then
+    if inv.expires_at < now() then raise exception 'invite expired'; end if;
+    -- Someone who left the family can't bring people in with links made before.
+    if not exists (select 1 from family_member where family_id = inv.family_id and user_id = inv.created_by) then
+      raise exception 'invalid invite';
+    end if;
+    -- Already in (the inviter checking their own link, say): the ticket stays for the person it was made for.
+    if exists (select 1 from family_member where family_id = inv.family_id and user_id = me) then
+      raise exception 'already in this family';
+    end if;
+    -- The email must be one the sign-in proved (Google, or a confirmed code), not just claimed.
+    if inv.email is not null and not exists (select 1 from auth.users u where u.id = me and u.email_confirmed_at is not null
+                                              and lower(u.email) = inv.email and not coalesce(u.is_anonymous, false)) then
+      raise exception 'invite is for another email';
+    end if;
+    update family_invite set used_by = me, used_at = now() where token_hash = inv.token_hash;
+    insert into family_member (family_id, user_id, role) values (inv.family_id, me, 'member') on conflict do nothing;
+    if inv.name <> '' then
+      insert into profile (id, display_name) values (me, inv.name)
+        on conflict (id) do update set display_name = coalesce(nullif(profile.display_name, ''), excluded.display_name);
+    end if;
+  elsif not exists (select 1 from family_member where family_id = inv.family_id and user_id = me) then
+    -- Used by this person, who left or was removed since: the old link does not bring them back.
+    raise exception 'invite already used';
+  end if;
+  return jsonb_build_object('family_id', inv.family_id, 'family', (select name from family where id = inv.family_id));
+end $$;
+
+-- The inviter's phone links its people to the accounts that accepted their invites, then acknowledges each one it
+-- linked (a person row not on that phone yet stays for next time).
+drop function if exists public.take_invite_links();
+create or replace function public.invite_links() returns table (token_hash text, person_id uuid, user_id uuid)
+language sql stable security definer set search_path = public as $$
+  select fi.token_hash, fi.person_id, fi.used_by from family_invite fi
+  where fi.created_by = auth.uid() and fi.used_by is not null and fi.person_id is not null;
+$$;
+create or replace function public.ack_invite_links(hashes text[]) returns void
+language sql security definer set search_path = public as $$
+  update family_invite set person_id = null where created_by = auth.uid() and token_hash = any(hashes);
+$$;
+
+-- Settings the app reads before anyone signs in: the Google sign-in client (a Web client ID from Google Cloud;
+-- blank turns the Google button off). Set it with
+--   insert into public.app_config values ('google_client_id', '<id>.apps.googleusercontent.com')
+--   on conflict (key) do update set value = excluded.value;
+create table if not exists public.app_config (key text primary key, value text not null);
+alter table public.app_config enable row level security;
+revoke all on public.app_config from public, anon, authenticated;
+create or replace function public.khutru_config() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(key, value) filter (where key in ('google_client_id')), '{}'::jsonb) from app_config;
+$$;
+
+revoke execute on function public.create_invite(uuid, text, text, uuid), public.accept_invite(text),
+  public.invite_links(), public.ack_invite_links(text[]), public.khutru_config() from public, anon;
+grant execute on function public.create_invite(uuid, text, text, uuid), public.accept_invite(text),
+  public.invite_links(), public.ack_invite_links(text[]), public.khutru_config() to authenticated;
+grant execute on function public.khutru_config() to anon;

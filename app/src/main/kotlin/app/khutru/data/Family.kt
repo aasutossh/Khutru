@@ -82,15 +82,16 @@ data class ProjectLink(val url: String, val key: String) {
 }
 
 /**
- * A family member's personal sign-in link: the project, the member's own account (made for them by someone in the
- * family, see create_member_login) and names to show. Tapping it, or scanning its QR code, signs in and joins in
- * one go; tapping it again later signs back in. It is a password, so it goes only to that member.
+ * A person's invite to a family: the project, a one-time ticket (see accept_invite) and names to show. Tapping it,
+ * or scanning its QR code, opens the join page; they sign in with Google or an emailed code and are in. When the
+ * invite names an email, only a sign-in that proves that email can use it, and once used it works only for them: on
+ * a new phone, the same link signs them back in.
  */
-data class MemberLink(val url: String, val key: String, val email: String, val password: String,
-                      val name: String = "", val familyName: String = "") {
+data class JoinLink(val url: String, val key: String, val token: String, val email: String = "",
+                    val name: String = "", val familyName: String = "") {
     /** What travels inside the link, base64url so it survives any chat app. */
     val payload: String get() = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
-        listOf("$PREFIX", "url=$url", "key=$key", "email=$email", "pw=$password", "name=${enc(name)}", "family=${enc(familyName)}")
+        listOf(PREFIX, "url=$url", "key=$key", "t=$token", "email=${enc(email)}", "name=${enc(name)}", "family=${enc(familyName)}")
             .joinToString(";").toByteArray())
 
     /** The tappable link: the project's join function hands it to the app. Also what the QR code holds. */
@@ -100,16 +101,17 @@ data class MemberLink(val url: String, val key: String, val email: String, val p
 
     fun message(): String =
         t("{0}, join \"{1}\" on Khutru, our family cashbook.", name.ifBlank { t("Hi") }, familyName) + "\n" +
-            t("Install Khutru, then tap this link. Keep this message: the link signs you back in on a new phone.") + "\n\n" + link
+            (if (email.isNotBlank()) t("Install Khutru, tap this link and sign in with Google or with {0}.", email)
+             else t("Install Khutru, then tap this link.")) + "\n\n" + link
 
     companion object {
-        private const val PREFIX = "khutru-member:v1"
+        private const val PREFIX = "khutru-join:v1"
         private val LINK = Regex("""(?:/functions/v1/join|khutru://join)\?d=([A-Za-z0-9_-]{20,2000})""")
-        private fun enc(s: String) = java.net.URLEncoder.encode(s.replace(Regex("""[\r\n]"""), " ").trim().take(60), "UTF-8")
+        private fun enc(s: String) = java.net.URLEncoder.encode(s.replace(Regex("""[\r\n]"""), " ").trim().take(254), "UTF-8")
         private fun dec(s: String?) = s?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }.orEmpty()
 
-        /** Reads a member link from a tapped URI, a scanned QR code or a pasted message; null when there is none. */
-        fun parse(text: String): MemberLink? {
+        /** Reads a join link from a tapped URI, a scanned QR code or a pasted message; null when there is none. */
+        fun parse(text: String): JoinLink? {
             val d = LINK.findAll(text).lastOrNull()?.groupValues?.get(1) ?: return null
             val line = runCatching { String(java.util.Base64.getUrlDecoder().decode(d)) }.getOrNull() ?: return null
             val parts = line.split(';')
@@ -117,21 +119,12 @@ data class MemberLink(val url: String, val key: String, val email: String, val p
             val f = parts.drop(1).mapNotNull { p -> p.indexOf('=').takeIf { it > 0 }?.let { p.substring(0, it) to p.substring(it + 1) } }.toMap()
             val url = f["url"]?.takeIf { Regex("""https://[a-z0-9-]+\.supabase\.co""").matches(it) } ?: return null
             val key = f["key"]?.takeIf { it.isNotBlank() && app.khutru.sync.projectKeyProblem(it) == null } ?: return null
-            val email = f["email"]?.takeIf { it.contains('@') && it.length <= 254 } ?: return null
-            val pw = f["pw"]?.takeIf { it.length >= 20 } ?: return null
-            return MemberLink(url, key, email, pw, dec(f["name"]), dec(f["family"]))
+            val token = f["t"]?.takeIf { Regex("""[0-9a-f]{32,128}""").matches(it) } ?: return null
+            val email = dec(f["email"]).takeIf { it.isEmpty() || (it.contains('@') && it.length <= 254) } ?: return null
+            return JoinLink(url, key, token, email, dec(f["name"]).take(60), dec(f["family"]).take(60))
         }
-
-        /** Accounts made without an email sign in only with their link. */
-        fun isLinkAccount(email: String?) = email?.endsWith("@khutru.invalid") == true
     }
 }
-
-/**
- * A person invited to a family: their new account and its link, or, when their email already has an account, the
- * family invite they accept themselves (nobody joins a family without tapping Join).
- */
-data class MemberInvite(val userId: String?, val link: MemberLink?, val invite: Invite?)
 
 class FamilyException(message: String) : Exception(message)
 
@@ -150,7 +143,12 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
             throw FamilyException(when {
                 "invalid invite code" in m -> t("That invite code is not valid. Ask for a new one.")
                 "invalid email" in m -> t("That email doesn't look right.")
-                "Could not find the function" in m || "create_member_login" in m ->
+                "invite is for another email" in m -> t("This invite is for a different email. Sign in with the email it was sent to.")
+                "invite already used" in m -> t("This invite was already used. Ask for a new one.")
+                "invite expired" in m -> t("This invite has expired. Ask for a new one.")
+                "already in this family" in m -> t("You're already in this family.")
+                "invalid invite" in m -> t("That invite is not valid. Ask for a new one.")
+                "Could not find the function" in m || "create_invite" in m || "accept_invite" in m ->
                     t("This project needs the latest Khutru setup: run supabase/schema.sql again in its SQL editor.")
                 else -> e.message ?: t("Could not reach the server")
             })
@@ -205,31 +203,48 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
     }
 
     /**
-     * Invites a person: their own account, already in [family] and named, with a link to send them. [email] may be
-     * blank. When the email already has an account, nothing is made: they get the family invite to accept instead.
+     * Invites a person to [family]: a one-time link, tied to [email] when one is given. [personId] is your person row
+     * for them, linked to their account once they join (see [takeInviteLinks]).
      */
-    suspend fun memberLink(family: Family, name: String, email: String): MemberInvite {
+    suspend fun createInvite(family: Family, name: String, email: String, personId: String? = null): JoinLink {
         val st = sync.state.first()
-        val pw = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
-            .let { java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
-        val r = remote { api, tok, _ ->
-            val body = api.rpc(tok, "create_member_login", buildJsonObject {
-                put("fid", family.id); put("member_name", name.trim()); put("member_email", email.trim()); put("pw", pw)
-            })
-            kotlinx.serialization.json.Json.parseToJsonElement(body) as JsonObject
+        val tok = remote { api, tok, _ ->
+            api.rpc(tok, "create_invite", buildJsonObject {
+                put("fid", family.id); put("member_name", name.trim()); put("member_email", email.trim())
+                put("person", personId?.takeIf { app.khutru.sync.SyncEngine.isUuid(it) })
+            }).trim().trim('"')
         }
-        if ((r["existing"] as? JsonPrimitive)?.content == "true") return MemberInvite(null, null, invite(family))
-        return MemberInvite(r.str("user_id")!!, MemberLink(st.url, st.anonKey, r.str("email")!!, pw, name.trim(), family.name), null)
+        return JoinLink(st.url, st.anonKey, tok, email.trim().lowercase(), name.trim(), family.name)
     }
 
-    /** One tap from a member link: signed in (already in the family), then a first sync. Returns the family's name. */
-    suspend fun joinWithLink(link: MemberLink): String {
-        try { sync.signInWithLink(link) } catch (e: app.khutru.sync.SyncException) {
-            throw FamilyException(e.message ?: t("Could not reach the server"))
+    /** Accepts [link] as the signed-in person, then a first sync. Returns the family's name. */
+    suspend fun acceptInvite(link: JoinLink): String {
+        val r = remote { api, tok, _ ->
+            kotlinx.serialization.json.Json.parseToJsonElement(api.rpc(tok, "accept_invite", buildJsonObject { put("tok", link.token) })) as JsonObject
         }
-        val fams = runCatching { families() }.getOrDefault(emptyList())
         runCatching { sync.syncNow() }
-        return fams.firstOrNull()?.name ?: link.familyName
+        return r.str("family")?.ifBlank { null } ?: link.familyName
+    }
+
+    /** Links your people to the family members who accepted their invites; each invite once it is linked here. */
+    suspend fun takeInviteLinks(people: PeopleRepository) {
+        val rows = remote { api, tok, _ ->
+            (kotlinx.serialization.json.Json.parseToJsonElement(api.rpc(tok, "invite_links", buildJsonObject { })) as kotlinx.serialization.json.JsonArray)
+                .map { it as JsonObject }
+        }
+        val done = mutableListOf<String>()
+        for (r in rows) {
+            val hash = r.str("token_hash") ?: continue
+            val person = r.str("person_id")?.let { db.people().get(it) } ?: continue // not on this phone yet: next time
+            val uid = r.str("user_id") ?: continue
+            if (person.userId == null) people.link(person.id, uid)
+            done += hash
+        }
+        if (done.isNotEmpty()) remote { api, tok, _ ->
+            api.rpc(tok, "ack_invite_links", buildJsonObject {
+                put("hashes", kotlinx.serialization.json.JsonArray(done.map { JsonPrimitive(it) }))
+            })
+        }
     }
 
     suspend fun create(name: String): Family = remote { api, tok, _ ->

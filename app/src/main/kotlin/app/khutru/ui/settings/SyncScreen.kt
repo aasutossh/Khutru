@@ -58,7 +58,9 @@ import app.khutru.ui.container
 import app.khutru.ui.i18n.t
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -75,7 +77,20 @@ class SyncViewModel(private val c: AppContainer) : ViewModel() {
         busy.value = false
     }
 
-    fun connect(url: String, key: String) = run { c.sync.connect(url, key); t("Connected. Now sign in with your email.") }
+    fun connect(url: String, key: String) = run { c.sync.connect(url, key); t("Connected. Now sign in.") }
+    /** The connected project's Google sign-in client; null hides the Google button. */
+    val googleId = MutableStateFlow<String?>(null)
+    init {
+        viewModelScope.launch {
+            c.sync.state.map { it.url to it.anonKey }.distinctUntilChanged().collect { (u, k) ->
+                googleId.value = if (u.isBlank()) null else c.sync.googleClientId(u, k)
+            }
+        }
+    }
+    fun google(token: GoogleToken) = run {
+        c.sync.signInWithGoogle(token.idToken, token.nonce)
+        val r = c.sync.syncNow(); t("Signed in. Sent {0}, received {1}.", r.pushed, r.pulled)
+    }
     /** A pasted or scanned sign-in link (or invite): connects to its project, ready for the email. */
     fun readLink(text: String?) {
         val link = text?.let(app.khutru.data.ProjectLink::parse)
@@ -110,19 +125,19 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
     var showLink by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    // Signed in with a family member link: that link is the sign-in, on any phone.
-    val memberLink = s.memberLink?.let(app.khutru.data.MemberLink::parse)
-    val linkAccount = app.khutru.data.MemberLink.isLinkAccount(s.email)
-    if (showLink && s.configured) {
-        if (memberLink != null) MemberLinkSheet(memberLink) { showLink = false }
-        else SignInLinkSheet(app.khutru.data.ProjectLink(s.url, s.anonKey)) { showLink = false }
+    val googleId by vm.googleId.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val startGoogle: () -> Unit = {
+        googleId?.let { id ->
+            scope.launch { try { googleSignIn(context, id)?.let(vm::google) } catch (e: Exception) { vm.message.value = e.message } }
+        }
     }
-    // A scanned or pasted member link signs straight in on the join page; anything else is a project link.
+    if (showLink && s.configured) SignInLinkSheet(app.khutru.data.ProjectLink(s.url, s.anonKey)) { showLink = false }
+    // A scanned or pasted join link opens the join page; anything else is a project link.
     val readAny: (String?) -> Unit = { text ->
-        val m = text?.let(app.khutru.data.MemberLink::parse)
-        if (m != null) { IncomingInvite.member = m; onJoin() } else vm.readLink(text)
+        val m = text?.let(app.khutru.data.JoinLink::parse)
+        if (m != null) { IncomingInvite.link = m; onJoin() } else vm.readLink(text)
     }
-    val signBackIn: () -> Unit = { memberLink?.let { IncomingInvite.member = it; onJoin() } }
     if (confirmSignOut) app.khutru.ui.components.KConfirmSheet(
         title = t("Sign out without an email?"), confirmLabel = t("Sign out"),
         onConfirm = { confirmSignOut = false; vm.signOut() }, onDismiss = { confirmSignOut = false },
@@ -135,7 +150,6 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
         bottomBar = {
             when {
                 !s.configured -> KBottomAction(t("Connect"), enabled = !busy && url.isNotBlank() && key.isNotBlank(), onClick = { vm.connect(url, key) })
-                !s.signedIn && memberLink != null -> KBottomAction(t("Sign back in"), enabled = !busy, onClick = signBackIn)
                 !s.signedIn && !codeSent -> KBottomAction(t("Email me a code"), enabled = !busy && email.contains('@'), onClick = { vm.sendCode(email) })
                 !s.signedIn -> KBottomAction(t("Sign in"), enabled = !busy && code.length >= 6, onClick = { vm.verify(code) },
                     secondary = t("Send again") to { if (!busy && email.contains('@')) vm.sendCode(email) })
@@ -172,13 +186,13 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
                 KSectionLabel(t("Or your own project"))
                 KCard { ProjectFields(url, { url = it }, key, { key = it }) }
             }
-            !s.signedIn && memberLink != null -> {
-                KCard { KCardTitle(t("Signed out"), t("Tap Sign back in: your family link signs you in again.")) }
-                KCard { KNavRow(t("Use a different project"), onClick = vm::disconnect) }
-            }
             !s.signedIn -> {
                 KCard {
                     KCardTitle(t("Sign in"), s.url)
+                    if (googleId != null && !codeSent) {
+                        Button(onClick = startGoogle, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(t("Sign in with Google")) }
+                        Text(t("Or get a code by email:"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     SignInFields(email, { email = it }, codeSent, code, { code = it.filter(Char::isDigit).take(10) })
                 }
                 KCard { KNavRow(t("Use a different project"), onClick = vm::disconnect) }
@@ -197,7 +211,7 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
                     }
                 }
                 KCard {
-                    KCardTitle(if (s.anonymous) t("Signed in without an email") else if (linkAccount) t("Signed in with your family link") else t("Signed in as {0}", s.email),
+                    KCardTitle(if (s.anonymous) t("Signed in without an email") else t("Signed in as {0}", s.email),
                         if (s.lastSyncAt > 0) t("Last sync {0}", DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.lastSyncAt))) else t("Not synced yet"))
                     s.lastError?.let { Text(t("Last error: {0}", it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
@@ -210,8 +224,8 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
                 KCard {
                     KNavRow(t("Family"), onClick = onFamily)
                     KDivider()
-                    KNavRow(t("Sign in on another phone"), if (s.anonymous || (linkAccount && memberLink == null)) t("Add your email first") else t("QR code or link for your new phone")) {
-                        if (s.anonymous || (linkAccount && memberLink == null)) vm.message.value = t("Add your email first: a new phone signs in with it.") else showLink = true
+                    KNavRow(t("Sign in on another phone"), if (s.anonymous) t("Add your email first") else t("QR code or link for your new phone")) {
+                        if (s.anonymous) vm.message.value = t("Add your email first: a new phone signs in with it.") else showLink = true
                     }
                     KDivider()
                     KNavRow(t("Sign out"), if (s.anonymous) t("Without an email you can't sign back in to this account") else t("Your data stays on this phone")) {
@@ -250,24 +264,6 @@ internal fun SignInFields(email: String, onEmail: (String) -> Unit, codeSent: Bo
 }
 
 
-/** A family member's own link, shown again on their phone: scanning or tapping it signs in on a new phone. */
-@Composable
-private fun MemberLinkSheet(link: app.khutru.data.MemberLink, onDismiss: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    app.khutru.ui.components.KSheet(t("Sign in on another phone"), onDismiss = onDismiss, primaryLabel = t("Send the link"),
-        onPrimary = {
-            context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
-                .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link.message()), t("Sign in on another phone")))
-        }) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            QrCode(link.link, Modifier.size(240.dp))
-            Text(t("On the new phone: install Khutru, then scan this with the camera or tap the link."), style = MaterialTheme.typography.bodyMedium)
-            Text(t("This link is your sign-in. Don't share it with anyone else."),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 /** On a signed-in phone: the project as a QR code and a message, for signing in on a new phone with the same email. */
 @Composable
 private fun SignInLinkSheet(link: app.khutru.data.ProjectLink, onDismiss: () -> Unit) {
@@ -279,8 +275,8 @@ private fun SignInLinkSheet(link: app.khutru.data.ProjectLink, onDismiss: () -> 
         }) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             QrCode(link.line, Modifier.size(240.dp))
-            Text(t("On the new phone: Khutru → I already use Khutru → Scan. Then sign in with your email."), style = MaterialTheme.typography.bodyMedium)
-            Text(t("The link only says which server to use. Signing in still needs the code sent to your email."),
+            Text(t("On the new phone: Khutru → I already use Khutru → Scan. Then sign in with Google or your email."), style = MaterialTheme.typography.bodyMedium)
+            Text(t("The link only says which server to use. Signing in still needs your Google account or a code sent to your email."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

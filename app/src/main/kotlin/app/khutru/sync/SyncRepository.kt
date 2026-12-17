@@ -74,7 +74,7 @@ class SyncRepository(
             session.adopt(auth.userId)
         }
         save(s.copy(userId = auth.userId, email = auth.email ?: email, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
-            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = false, pendingEmail = null, memberLink = null))
+            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = false, pendingEmail = null))
         syncNow()
     }
 
@@ -98,28 +98,43 @@ class SyncRepository(
             session.adopt(auth.userId)
         }
         save(s.copy(userId = auth.userId, email = null, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
-            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = true, pendingEmail = null, memberLink = null))
+            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = true, pendingEmail = null))
+    }
+
+    /** The project's Google sign-in client (a Web client ID), or null when it has none: then only the email code. */
+    suspend fun googleClientId(url: String? = null, anonKey: String? = null): String? = withContext(Dispatchers.IO) {
+        val s = current()
+        val u = url ?: s.url; val k = anonKey ?: s.anonKey
+        if (u.isBlank() || k.isBlank()) return@withContext null
+        runCatching { apiFactory(u, k).config()["google_client_id"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } }
+            .getOrNull()?.takeIf { it.endsWith(".apps.googleusercontent.com") }
+    }
+
+    /** Points this phone at [url] for a join link, unless it syncs there already. Refuses another project while signed in. */
+    suspend fun useProject(url: String, anonKey: String) = withContext(Dispatchers.IO) {
+        val s = current()
+        if (s.signedIn && s.url != url) throw SyncException(t("This phone already syncs with another project. Sign out in More → Sync first."))
+        if (!s.configured || s.url != url) connect(url, anonKey)
+        // A link with a publishable key moves a phone off the legacy anon key; never the other way round.
+        else if (s.anonKey != anonKey && s.legacyKey && !anonKey.startsWith("eyJ")) connect(url, anonKey)
     }
 
     /**
-     * Signs in with a family member link, connecting to its project first. Refuses when this phone is signed in to
-     * another project or as someone else; signed in as that member already, it only refreshes the stored link.
+     * Signs in with a Google ID token ([nonce] is the raw nonce whose hash went to Google) and moves local data to
+     * that account. Google and the email code with the same address are the same account.
      */
-    suspend fun signInWithLink(link: app.khutru.data.MemberLink) = withContext(Dispatchers.IO) {
-        var s = current()
-        if (s.signedIn && s.url != link.url) throw SyncException(t("This phone already syncs with another project. Sign out in More → Sync first."))
-        if (s.signedIn && !s.email.equals(link.email, ignoreCase = true))
-            throw SyncException(t("This phone is signed in as someone else. Sign out in More → Sync first."))
-        if (!s.configured || s.url != link.url || s.anonKey != link.key) { connect(link.url, link.key); s = current() }
-        val auth = apiFactory(s.url, s.anonKey).signInWithPassword(link.email, link.password)
+    suspend fun signInWithGoogle(idToken: String, nonce: String) = withContext(Dispatchers.IO) {
+        val s = current()
+        if (!s.configured) throw SyncException(t("Connect to your Supabase project first"))
+        val auth = apiFactory(s.url, s.anonKey).signInWithIdToken("google", idToken, nonce)
         val old = session.userId()
         if (old != auth.userId) {
             engine.adoptUser(old, auth.userId)
             session.adopt(auth.userId)
         }
-        save(s.copy(userId = auth.userId, email = auth.email ?: link.email, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
-            expiresAt = auth.expiresAt, lastPull = if (old == auth.userId) s.lastPull else emptyMap(), lastError = null, anonymous = false,
-            pendingEmail = null, memberLink = link.link))
+        save(s.copy(userId = auth.userId, email = auth.email, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
+            expiresAt = auth.expiresAt, lastPull = if (old == auth.userId && s.userId == auth.userId) s.lastPull else emptyMap(),
+            lastError = null, anonymous = false, pendingEmail = null))
     }
 
     /** Emails a code that adds [email] to this no-email account. */

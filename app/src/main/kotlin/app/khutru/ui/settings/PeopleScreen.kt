@@ -78,7 +78,11 @@ class PeopleViewModel(private val c: AppContainer) : ViewModel() {
     val members = kotlinx.coroutines.flow.MutableStateFlow<List<app.khutru.sync.FamilyMember>?>(null)
     val message = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
-    init { viewModelScope.launch { me.value = c.session.userId() } }
+    init {
+        viewModelScope.launch { me.value = c.session.userId() }
+        // People invited from here who have joined since: link them now.
+        viewModelScope.launch { runCatching { c.family.takeInviteLinks(c.people) } }
+    }
 
     fun add(name: String) = viewModelScope.launch { c.people.add(name) }
     fun rename(id: String, name: String) = viewModelScope.launch { c.people.rename(id, name) }
@@ -94,9 +98,12 @@ class PeopleViewModel(private val c: AppContainer) : ViewModel() {
             if (f == null) message.value = t("Start a family first: More → Family sharing.") else inviting.value = p to f
         } catch (e: Exception) { message.value = e.message ?: t("Something went wrong") }
     }
-    /** Invites the person, then links them to their new account so "spent by" follows them. */
-    suspend fun invite(p: PersonEntity, f: app.khutru.data.Family, name: String, email: String) =
-        c.family.memberLink(f, name, email).also { r -> r.userId?.let { c.people.link(p.id, it) } }
+    /** Invites the person; once they join, they are linked to their account so "spent by" follows them. */
+    suspend fun invite(p: PersonEntity, f: app.khutru.data.Family, name: String, email: String): app.khutru.data.JoinLink {
+        // The server links the invite to this person's row, so it must be there before they join.
+        runCatching { c.sync.syncNow() }
+        return c.family.createInvite(f, name, email, p.id)
+    }
     fun loadMembers() = viewModelScope.launch {
         members.value = null
         members.value = runCatching { c.sync.familyMembers() }.getOrDefault(emptyList())
@@ -180,7 +187,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
             Text(status(p), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Column {
-                if (p.userId == null) KNavRow(t("Invite to the family"), t("A link: one tap and they're in"), icon = Icons.Filled.PersonAdd) {
+                if (p.userId == null) KNavRow(t("Invite to the family"), t("A link they open and sign in with Google"), icon = Icons.Filled.PersonAdd) {
                     vm.startInvite(p); actionsFor = null
                 }
                 KNavRow(t("Assign categories"), icon = Icons.Filled.Category) { assigning = p; actionsFor = null }

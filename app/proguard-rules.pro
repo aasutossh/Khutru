@@ -5,3 +5,7 @@
 -keep class com.google.android.gms.internal.mlkit_vision_document_scanner.** { *; }
 -keep class com.google.android.gms.internal.mlkit_common.** { *; }
 -keep class com.google.android.gms.common.moduleinstall.** { *; }
+
+# Credential Manager finds its Play services provider by reflection: keep it, or Sign in with Google fails in release.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }

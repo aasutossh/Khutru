@@ -39,8 +39,6 @@ data class SyncState(
     val anonymous: Boolean = false,
     /** An email being added to an anonymous account, waiting for its code. */
     val pendingEmail: String? = null,
-    /** Signed in with a family member link: kept so this phone can show it again for a new phone. */
-    val memberLink: String? = null,
 ) {
     val configured: Boolean get() = url.isNotBlank() && anonKey.isNotBlank()
     val signedIn: Boolean get() = refreshToken != null && userId != null
@@ -135,10 +133,16 @@ class SupabaseApi(
         return session(call(request("/auth/v1/verify", null).post(body.toRequestBody(jsonType)).build()))
     }
 
-    fun signInWithPassword(email: String, password: String): AuthSession {
-        val body = buildJsonObject { put("email", email); put("password", password) }.toString()
-        return session(call(request("/auth/v1/token?grant_type=password", null).post(body.toRequestBody(jsonType)).build()))
+    /** Signs in with a Google ID token; [nonce] is the raw nonce whose hash went to Google. Same email, same account. */
+    fun signInWithIdToken(provider: String, idToken: String, nonce: String): AuthSession {
+        val body = buildJsonObject { put("provider", provider); put("id_token", idToken); put("nonce", nonce) }.toString()
+        return session(call(request("/auth/v1/token?grant_type=id_token", null).post(body.toRequestBody(jsonType)).build()))
     }
+
+    /** The project's app settings (see khutru_config in schema.sql), readable before signing in. */
+    fun config(): JsonObject = runCatching {
+        json.parseToJsonElement(call(request("/rest/v1/rpc/khutru_config", null).post("{}".toRequestBody(jsonType)).build())).jsonObject
+    }.getOrElse { if (it is SyncException && it.status != 404) throw it; JsonObject(emptyMap()) }
 
     /** A new account with no email (Supabase anonymous sign-in), for a family member joining with an invite. */
     fun signInAnonymously(): AuthSession =

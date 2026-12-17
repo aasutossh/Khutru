@@ -98,6 +98,8 @@ class FamilyViewModel(private val c: AppContainer) : ViewModel() {
         try {
             val fams = c.family.families()
             ui.value = FamilyUi(false, fams, fams.associate { it.id to c.family.members(it.id) }, c.family.myName())
+            // People invited from the People page who have joined since: link them to their accounts.
+            runCatching { c.family.takeInviteLinks(c.people) }
         } catch (e: Exception) {
             ui.value = ui.value.copy(loading = false); message.value = e.message
         }
@@ -117,7 +119,7 @@ class FamilyViewModel(private val c: AppContainer) : ViewModel() {
     fun setName(name: String) = act(t("Saved.")) { c.family.setMyName(name) }
     fun share(accountId: String, userId: String, role: ShareRole?) = viewModelScope.launch { c.family.share(accountId, userId, role) }
     /** Makes the member's account and link; the members list then shows them. */
-    suspend fun memberLink(f: Family, name: String, email: String) = c.family.memberLink(f, name, email).also { refresh() }
+    suspend fun invite(f: Family, name: String, email: String) = c.family.createInvite(f, name, email)
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { FamilyViewModel(container()) } } }
 }
@@ -167,7 +169,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
                 KCard {
                     Text(f.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("Each person gets their own link: one tap and they're in."), Modifier.weight(1f),
+                        Text(t("Each person gets their own link: they tap it and sign in with Google."), Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { vm.inviting.value = f }) { Text(t("Invite")) }
                     }
@@ -214,7 +216,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
         }
     }
 
-    inviting?.let { f -> InviteSheet(f, { name, email -> vm.memberLink(f, name, email) }) { vm.inviting.value = null } }
+    inviting?.let { f -> InviteSheet(f, { name, email -> vm.invite(f, name, email) }) { vm.inviting.value = null } }
     sharing?.let { a ->
         val people = ui.members.values.flatten().filter { it.userId != sync.userId }.distinctBy { it.userId }
         val current = shares[a.id].orEmpty().filter { !it.deleted }.associate { it.userId to it.role }

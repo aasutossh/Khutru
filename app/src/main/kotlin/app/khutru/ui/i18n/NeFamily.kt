@@ -3,14 +3,9 @@ package app.khutru.ui.i18n
 /** Nepali for: joining a family without an email, the invite QR code, and adding an email later. */
 internal val NeFamily: Map<String, String> = mapOf(
     "Join my family" to "मेरो परिवारमा जोडिनुहोस्",
-    "With their invite and your email" to "उहाँको निम्तो र तपाईंको इमेलबाट",
-    // Member links: one tap to join, and to sign back in.
     "{0}, join \"{1}\" on Khutru, our family cashbook." to "{0}, हाम्रो पारिवारिक हिसाबकिताब Khutru मा \"{1}\" मा जोडिनुहोस्।",
     "Hi" to "नमस्ते",
-    "Install Khutru, then tap this link. Keep this message: the link signs you back in on a new phone." to
-        "Khutru राख्नुहोस्, अनि यो लिङ्क थिच्नुहोस्। यो सन्देश राखिराख्नुहोस्: नयाँ फोनमा पनि यही लिङ्कले साइन इन हुन्छ।",
     "That email doesn't look right." to "यो इमेल मिलेन जस्तो छ।",
-    "This phone is signed in as someone else. Sign out in More → Sync first." to "यो फोनमा अरू कोही साइन इन हुनुहुन्छ। पहिले थप → सिङ्कमा साइन आउट गर्नुहोस्।",
     "That link is incomplete. Ask for a new one." to "यो लिङ्क अधुरो छ। नयाँ माग्नुहोस्।",
     "With the link they sent you" to "उहाँले पठाएको लिङ्कबाट",
     "As {0}" to "{0} को रूपमा",
@@ -19,28 +14,11 @@ internal val NeFamily: Map<String, String> = mapOf(
     "Make their link" to "उहाँको लिङ्क बनाउनुहोस्",
     "Their name" to "उहाँको नाम",
     "Their email" to "उहाँको इमेल",
-    "With an email they can also sign in with a code from their email. No email is sent now." to
-        "इमेल भए उहाँ इमेलमा आएको कोडबाट पनि साइन इन गर्न सक्नुहुन्छ। अहिले कुनै इमेल पठाइँदैन।",
-    "They tap the link, or scan its QR code, and they're in." to "उहाँले लिङ्क थिच्नुभयो वा QR कोड स्क्यान गर्नुभयो भने जोडिनुहुन्छ।",
     "{0}'s link" to "{0} को लिङ्क",
     "Invite someone else" to "अरू कसैलाई निम्तो दिनुहोस्",
     "In person: they scan this with their phone's camera." to "आमनेसामने: उहाँले फोनको क्यामेराले यो स्क्यान गर्नुहुन्छ।",
-    "Far away: send the link. They tap it and they're in, once Khutru is installed." to
-        "टाढा भए: लिङ्क पठाउनुहोस्। Khutru राखेपछि थिच्नुभयो भने जोडिनुहुन्छ।",
-    "The link is {0}'s sign-in, also on a new phone. Send it only to them." to "यो लिङ्क {0} को साइन इन हो, नयाँ फोनमा पनि। उहाँलाई मात्र पठाउनुहोस्।",
-    "{0} already has a Khutru account. Send them the family invite: they open it in Khutru and tap Join." to
-        "{0} को पहिले नै Khutru खाता छ। उहाँलाई परिवारको निम्तो पठाउनुहोस्: Khutru मा खोलेर जोडिनुहोस् थिच्नुहुन्छ।",
-    "Each person gets their own link: one tap and they're in." to "हरेकलाई आफ्नै लिङ्क: एक थिचाइमै जोडिनुहुन्छ।",
-    "Sign back in" to "फेरि साइन इन गर्नुहोस्",
-    "Signed out" to "साइन आउट भयो",
-    "Tap Sign back in: your family link signs you in again." to "फेरि साइन इन थिच्नुहोस्: परिवारको लिङ्कले फेरि साइन इन गराउँछ।",
-    "Signed in with your family link" to "परिवारको लिङ्कबाट साइन इन",
-    "On the new phone: install Khutru, then scan this with the camera or tap the link." to
-        "नयाँ फोनमा: Khutru राख्नुहोस्, अनि क्यामेराले यो स्क्यान गर्नुहोस् वा लिङ्क थिच्नुहोस्।",
-    "This link is your sign-in. Don't share it with anyone else." to "यो लिङ्क तपाईंको साइन इन हो। अरू कसैलाई नदिनुहोस्।",
     "Start a family first: More → Family sharing." to "पहिले परिवार सुरु गर्नुहोस्: थप → पारिवारिक सेयरिङ।",
     "Invite to the family" to "परिवारमा निम्तो दिनुहोस्",
-    "A link: one tap and they're in" to "एउटा लिङ्क: एक थिचाइमै जोडिनुहुन्छ",
     "Family members see this name." to "परिवारका सदस्यले यही नाम देख्नुहुन्छ।",
     "We sent a code to {0}. Type it above, then tap Join." to "{0} मा कोड पठाइयो। माथि लेखेर जोडिनुहोस् थिच्नुहोस्।",
     "You sign in with this email: on a new phone, or if you get signed out." to
@@ -67,10 +45,6 @@ internal val NeFamily: Map<String, String> = mapOf(
     "Use a different invite" to "अर्को निम्तो प्रयोग गर्नुहोस्",
     "Google Play is still getting the scanner ready. Try again in a minute, or paste the invite message." to "Google Play ले स्क्यानर तयार गर्दैछ। एक मिनेटपछि फेरि प्रयास गर्नुहोस्, वा निम्तो सन्देश टाँस्नुहोस्।",
     "Invite QR code" to "निम्तोको QR कोड",
-    "Send the invite" to "निम्तो पठाउनुहोस्",
-    "In person: they open Khutru → Join my family → Scan." to "आमनेसामने: उहाँले Khutru → मेरो परिवारमा जोडिनुहोस् → स्क्यान खोल्नुहुन्छ।",
-    "Far away: send the invite. They share the message to Khutru, type their name and email, then the emailed code." to
-        "टाढा भए: निम्तो पठाउनुहोस्। उहाँले सन्देश Khutru मा सेयर गरेर, नाम र इमेल, अनि इमेलमा आएको कोड लेख्नुहुन्छ।",
     "Add your email to keep your data" to "डाटा जोगाउन आफ्नो इमेल थप्नुहोस्",
     "You joined without an email. If you lose this phone or uninstall Khutru, entries in your own accounts can't be recovered." to
         "तपाईं इमेलबिना जोडिनुभयो। फोन हरायो वा Khutru हटाउनुभयो भने तपाईंका आफ्नै खाताका प्रविष्टि फिर्ता आउँदैनन्।",
@@ -98,4 +72,79 @@ internal val NeFamily: Map<String, String> = mapOf(
     "1. Install Khutru." to "१. Khutru इन्स्टल गर्नुहोस्।",
     "2. Long-press this message, tap Share and pick Khutru. Or copy it and open Khutru → Join my family." to
         "२. यो सन्देश थिचिराख्नुहोस्, सेयर थिचेर Khutru छान्नुहोस्। वा कपी गरेर Khutru → मेरो परिवारमा जोडिनुहोस् खोल्नुहोस्।",
+    // Join links and Sign in with Google.
+    "A link they open and sign in with Google" to
+        "एउटा लिङ्क: खोलेर Google बाट साइन इन",
+    "Connected. Now sign in." to
+        "जोडियो। अब साइन इन गर्नुहोस्।",
+    "Continue with Google" to
+        "Google बाट अगाडि बढ्नुहोस्",
+    "Each person gets their own link: they tap it and sign in with Google." to
+        "हरेकले आफ्नै लिङ्क पाउँछन्: थिचेर Google बाट साइन इन गर्छन्।",
+    "Email me a code instead" to
+        "बरु इमेलमा कोड पठाउनुहोस्",
+    "Far away: send the link. They tap it, pick their Google account, and they're in." to
+        "टाढा भए: लिङ्क पठाउनुहोस्। उहाँ थिचेर आफ्नो Google खाता छान्नुहुन्छ, अनि जोडिनुहुन्छ।",
+    "Google sign-in didn't work. Use an email code instead." to
+        "Google साइन इन भएन। बरु इमेल कोड प्रयोग गर्नुहोस्।",
+    "Install Khutru, tap this link and sign in with Google or with {0}." to
+        "Khutru राख्नुहोस्, यो लिङ्क थिच्नुहोस् र Google वा {0} बाट साइन इन गर्नुहोस्।",
+    "Install Khutru, then tap this link." to
+        "Khutru राख्नुहोस्, अनि यो लिङ्क थिच्नुहोस्।",
+    "It works once: send it only to {0}." to
+        "यो एक पटक मात्र चल्छ: {0} लाई मात्र पठाउनुहोस्।",
+    "Join without an account" to
+        "खाता बिना जोडिनुहोस्",
+    "No Google account on this phone. Use an email code instead." to
+        "यो फोनमा Google खाता छैन। बरु इमेल कोड प्रयोग गर्नुहोस्।",
+    "No email? Leave it blank: whoever opens the link first gets in." to
+        "इमेल छैन? खाली छोड्नुहोस्: लिङ्क पहिले खोल्ने जोडिन्छ।",
+    "On the new phone: Khutru → I already use Khutru → Scan. Then sign in with Google or your email." to
+        "नयाँ फोनमा: Khutru → म पहिले नै Khutru चलाउँछु → स्क्यान। अनि Google वा इमेलबाट साइन इन गर्नुहोस्।",
+    "Only this phone can get back in, until you add an email" to
+        "इमेल नथपेसम्म यही फोनबाट मात्र फेरि भित्र पस्न सकिन्छ",
+    "Only {0} can use it. On a new phone, the same link signs them back in." to
+        "{0} ले मात्र यो चलाउन सक्नुहुन्छ। नयाँ फोनमा पनि यही लिङ्कले फेरि साइन इन गराउँछ।",
+    "Or get a code by email:" to
+        "वा इमेलमा कोड लिनुहोस्:",
+    "Sign in with Google" to
+        "Google बाट साइन इन",
+    "Sign in with Google as {0}, or get a code by email." to
+        "{0} भएर Google बाट साइन इन गर्नुहोस्, वा इमेलमा कोड लिनुहोस्।",
+    "Sign in with Google, or get a code by email." to
+        "Google बाट साइन इन गर्नुहोस्, वा इमेलमा कोड लिनुहोस्।",
+    "Sign in with your email." to
+        "आफ्नो इमेलबाट साइन इन गर्नुहोस्।",
+    "Tap Join." to
+        "जोडिनुहोस् थिच्नुहोस्।",
+    "That invite is not valid. Ask for a new one." to
+        "यो निम्तो मान्य छैन। नयाँ माग्नुहोस्।",
+    "The link only says which server to use. Signing in still needs your Google account or a code sent to your email." to
+        "लिङ्कले कुन सर्भर भन्ने मात्र बताउँछ। साइन इन गर्न अझै Google खाता वा इमेलमा आएको कोड चाहिन्छ।",
+    "They sign in with Google or a code sent to this email, so only they can use the link. No email is sent now." to
+        "उहाँ Google वा यो इमेलमा आउने कोडबाट साइन इन गर्नुहुन्छ, त्यसैले लिङ्क उहाँले मात्र चलाउन सक्नुहुन्छ। अहिले कुनै इमेल पठाइँदैन।",
+    "This invite has expired. Ask for a new one." to
+        "यो निम्तोको म्याद सकियो। नयाँ माग्नुहोस्।",
+    "This invite is for a different email. Sign in with the email it was sent to." to
+        "यो निम्तो अर्कै इमेलको लागि हो। जुन इमेलमा पठाइएको थियो, त्यसैबाट साइन इन गर्नुहोस्।",
+    "This invite was already used. Ask for a new one." to
+        "यो निम्तो पहिले नै प्रयोग भइसक्यो। नयाँ माग्नुहोस्।",
+    "This project needs the latest Khutru setup: run supabase/schema.sql again in its SQL editor." to
+        "यो प्रोजेक्टमा Khutru को नयाँ सेटअप चाहिन्छ: यसको SQL editor मा supabase/schema.sql फेरि चलाउनुहोस्।",
+    "Type your email first." to
+        "पहिले आफ्नो इमेल लेख्नुहोस्।",
+    "We sent a code to {0}. Type it, then tap Join." to
+        "{0} मा कोड पठाइयो। त्यो लेखेर जोडिनुहोस् थिच्नुहोस्।",
+    "We'll email a code to {0}." to
+        "{0} मा कोड इमेल गरिनेछ।",
+    "You're signed in as {0}. Tap Join." to
+        "तपाईं {0} भएर साइन इन हुनुहुन्छ। जोडिनुहोस् थिच्नुहोस्।",
+    "Not you? Sign in as someone else" to
+        "तपाईं होइन? अर्कै व्यक्ति भएर साइन इन गर्नुहोस्",
+    "Signs out {0} on this phone" to
+        "यो फोनमा {0} साइन आउट हुन्छ",
+    "You picked {0}, but this invite is for {1}. Pick that account, or get a code by email." to
+        "तपाईंले {0} छान्नुभयो, तर यो निम्तो {1} को लागि हो। त्यही खाता छान्नुहोस्, वा इमेलमा कोड लिनुहोस्।",
+    "You're already in this family." to
+        "तपाईं यो परिवारमा पहिले नै हुनुहुन्छ।",
 )
