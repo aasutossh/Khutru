@@ -139,10 +139,6 @@ class SupabaseApi(
         return session(call(request("/auth/v1/token?grant_type=id_token", null).post(body.toRequestBody(jsonType)).build()))
     }
 
-    /** The project's app settings (see khutru_config in schema.sql), readable before signing in. */
-    fun config(): JsonObject = runCatching {
-        json.parseToJsonElement(call(request("/rest/v1/rpc/khutru_config", null).post("{}".toRequestBody(jsonType)).build())).jsonObject
-    }.getOrElse { if (it is SyncException && it.status != 404) throw it; JsonObject(emptyMap()) }
 
     /** A new account with no email (Supabase anonymous sign-in), for a family member joining with an invite. */
     fun signInAnonymously(): AuthSession =

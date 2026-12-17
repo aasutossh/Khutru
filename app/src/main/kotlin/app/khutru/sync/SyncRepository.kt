@@ -101,14 +101,12 @@ class SyncRepository(
             expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = true, pendingEmail = null))
     }
 
-    /** The project's Google sign-in client (a Web client ID), or null when it has none: then only the email code. */
-    suspend fun googleClientId(url: String? = null, anonKey: String? = null): String? = withContext(Dispatchers.IO) {
-        val s = current()
-        val u = url ?: s.url; val k = anonKey ?: s.anonKey
-        if (u.isBlank() || k.isBlank()) return@withContext null
-        runCatching { apiFactory(u, k).config()["google_client_id"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } }
-            .getOrNull()?.takeIf { it.endsWith(".apps.googleusercontent.com") }
-    }
+    /**
+     * The Google sign-in client for [url], or null: only the project this build was made for (BuildConfig) gets Google
+     * tokens. A link can name any server, and that server would receive the token and could replay it.
+     */
+    fun googleClientId(url: String): String? =
+        app.khutru.BuildConfig.GOOGLE_CLIENT_ID.takeIf { it.endsWith(".apps.googleusercontent.com") && url.trimEnd('/') == app.khutru.BuildConfig.GOOGLE_PROJECT_URL }
 
     /** Points this phone at [url] for a join link, unless it syncs there already. Refuses another project while signed in. */
     suspend fun useProject(url: String, anonKey: String) = withContext(Dispatchers.IO) {
@@ -126,6 +124,7 @@ class SyncRepository(
     suspend fun signInWithGoogle(idToken: String, nonce: String) = withContext(Dispatchers.IO) {
         val s = current()
         if (!s.configured) throw SyncException(t("Connect to your Supabase project first"))
+        if (googleClientId(s.url) == null) throw SyncException(t("Google sign-in isn't set up for this project. Use an email code instead."))
         val auth = apiFactory(s.url, s.anonKey).signInWithIdToken("google", idToken, nonce)
         val old = session.userId()
         if (old != auth.userId) {

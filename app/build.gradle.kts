@@ -19,6 +19,13 @@ android {
         targetSdk = 37
         versionCode = 25
         versionName = "0.3.19"
+        // Sign in with Google goes only to the project named in the git-ignored private/google.properties (never to
+        // a project a link names: its server would get the person's Google token). Without the file, no Google button.
+        val google = rootProject.file("private/google.properties").takeIf { it.exists() }?.let { f ->
+            Properties().apply { f.inputStream().use { load(it) } }
+        }
+        buildConfigField("String", "GOOGLE_PROJECT_URL", "\"${google?.getProperty("projectUrl").orEmpty()}\"")
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${google?.getProperty("webClientId").orEmpty()}\"")
     }
 
     // Release signing reads the git-ignored private/release.properties; without it the release build is unsigned.

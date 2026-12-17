@@ -147,4 +147,6 @@ internal val NeFamily: Map<String, String> = mapOf(
         "तपाईंले {0} छान्नुभयो, तर यो निम्तो {1} को लागि हो। त्यही खाता छान्नुहोस्, वा इमेलमा कोड लिनुहोस्।",
     "You're already in this family." to
         "तपाईं यो परिवारमा पहिले नै हुनुहुन्छ।",
+    "Google sign-in isn't set up for this project. Use an email code instead." to
+        "यो प्रोजेक्टमा Google साइन इन मिलाइएको छैन। बरु इमेल कोड प्रयोग गर्नुहोस्।",
 )

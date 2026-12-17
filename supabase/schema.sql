@@ -734,20 +734,12 @@ language sql security definer set search_path = public as $$
   update family_invite set person_id = null where created_by = auth.uid() and token_hash = any(hashes);
 $$;
 
--- Settings the app reads before anyone signs in: the Google sign-in client (a Web client ID from Google Cloud;
--- blank turns the Google button off). Set it with
---   insert into public.app_config values ('google_client_id', '<id>.apps.googleusercontent.com')
---   on conflict (key) do update set value = excluded.value;
-create table if not exists public.app_config (key text primary key, value text not null);
-alter table public.app_config enable row level security;
-revoke all on public.app_config from public, anon, authenticated;
-create or replace function public.khutru_config() returns jsonb
-language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_object_agg(key, value) filter (where key in ('google_client_id')), '{}'::jsonb) from app_config;
-$$;
+-- Sign in with Google: the app has the Google Web client ID built in (private/google.properties) and sends Google
+-- tokens only to the project named there. Enable the Google provider with that client ID in Authentication.
+drop function if exists public.khutru_config();
+drop table if exists public.app_config;
 
 revoke execute on function public.create_invite(uuid, text, text, uuid), public.accept_invite(text),
-  public.invite_links(), public.ack_invite_links(text[]), public.khutru_config() from public, anon;
+  public.invite_links(), public.ack_invite_links(text[]) from public, anon;
 grant execute on function public.create_invite(uuid, text, text, uuid), public.accept_invite(text),
-  public.invite_links(), public.ack_invite_links(text[]), public.khutru_config() to authenticated;
-grant execute on function public.khutru_config() to anon;
+  public.invite_links(), public.ack_invite_links(text[]) to authenticated;

@@ -82,9 +82,7 @@ class SyncViewModel(private val c: AppContainer) : ViewModel() {
     val googleId = MutableStateFlow<String?>(null)
     init {
         viewModelScope.launch {
-            c.sync.state.map { it.url to it.anonKey }.distinctUntilChanged().collect { (u, k) ->
-                googleId.value = if (u.isBlank()) null else c.sync.googleClientId(u, k)
-            }
+            c.sync.state.map { it.url }.distinctUntilChanged().collect { u -> googleId.value = c.sync.googleClientId(u) }
         }
     }
     fun google(token: GoogleToken) = run {

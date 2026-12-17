@@ -95,12 +95,13 @@ class JoinFamilyViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** Signed in there already: the link was the tap. Otherwise Google's picker opens by itself on a phone with nothing to copy. */
+    /**
+     * Signed out on a phone with nothing to copy: Google's picker opens by itself (only for this build's own project).
+     * Signed in already: they still tap Join, so a link alone never puts anyone in a family.
+     */
     private suspend fun prepare(l: app.khutru.data.JoinLink) {
-        googleId.value = null
-        googleId.value = c.sync.googleClientId(l.url, l.key)
-        if (signedInFor(l, c.sync.state.first())) acceptLink()
-        else if (!c.sync.state.first().signedIn && localAccounts.value == 0 && googleId.value != null) autoGoogle.value = true
+        googleId.value = c.sync.googleClientId(l.url)
+        if (!c.sync.state.first().signedIn && localAccounts.value == 0 && googleId.value != null) autoGoogle.value = true
     }
 
     /** This phone is signed in to the link's project with an email (a guest can't use an invite that names one). */
