@@ -3,7 +3,12 @@ package app.khutru.ui.i18n
 /** Nepali for: joining a family without an email, the invite QR code, and adding an email later. */
 internal val NeFamily: Map<String, String> = mapOf(
     "Join my family" to "मेरो परिवारमा जोडिनुहोस्",
-    "No email needed" to "इमेल चाहिँदैन",
+    "With their invite and your email" to "उहाँको निम्तो र तपाईंको इमेलबाट",
+    "Family members see this name." to "परिवारका सदस्यले यही नाम देख्नुहुन्छ।",
+    "We sent a code to {0}. Type it above, then tap Join." to "{0} मा कोड पठाइयो। माथि लेखेर जोडिनुहोस् थिच्नुहोस्।",
+    "You sign in with this email: on a new phone, or if you get signed out." to
+        "नयाँ फोनमा वा साइन आउट भएमा यही इमेलबाट साइन इन गर्नुहुन्छ।",
+    "Someone invited you: join with their invite" to "कसैले निम्तो दिनुभयो: निम्तोबाट जोडिनुहोस्",
     "Joining…" to "जोडिँदै…",
     "Ask the family member who set up Khutru for their invite: a QR code on their phone, or a message." to
         "Khutru सेटअप गर्ने परिवारको सदस्यसँग निम्तो माग्नुहोस्: उहाँको फोनमा QR कोड, वा सन्देश।",
@@ -22,15 +27,13 @@ internal val NeFamily: Map<String, String> = mapOf(
         "यो फोनका तपाईंका {0} खाता, सबै प्रविष्टिसहित, {1} मा प्रतिलिपि हुनेछन्। ठीक लागे मात्र जोडिनुहोस्।",
     "Your name" to "तपाईंको नाम",
     "You stay signed in as {0}." to "तपाईं {0} बाटै साइन इन रहनुहुन्छ।",
-    "Family members see this name. You can add an email later to keep your data if you change phones." to
-        "परिवारका सदस्यले यही नाम देख्नुहुन्छ। फोन फेर्दा डाटा नहराओस् भन्न पछि इमेल थप्न सक्नुहुन्छ।",
     "Use a different invite" to "अर्को निम्तो प्रयोग गर्नुहोस्",
     "Google Play is still getting the scanner ready. Try again in a minute, or paste the invite message." to "Google Play ले स्क्यानर तयार गर्दैछ। एक मिनेटपछि फेरि प्रयास गर्नुहोस्, वा निम्तो सन्देश टाँस्नुहोस्।",
     "Invite QR code" to "निम्तोको QR कोड",
     "Send the invite" to "निम्तो पठाउनुहोस्",
     "In person: they open Khutru → Join my family → Scan." to "आमनेसामने: उहाँले Khutru → मेरो परिवारमा जोडिनुहोस् → स्क्यान खोल्नुहुन्छ।",
-    "Far away: send the invite. They share the message to Khutru, type their name and tap Join." to
-        "टाढा भए: निम्तो पठाउनुहोस्। उहाँले सन्देश Khutru मा सेयर गरेर, नाम लेखेर जोडिनुहोस् थिच्नुहुन्छ।",
+    "Far away: send the invite. They share the message to Khutru, type their name and email, then the emailed code." to
+        "टाढा भए: निम्तो पठाउनुहोस्। उहाँले सन्देश Khutru मा सेयर गरेर, नाम र इमेल, अनि इमेलमा आएको कोड लेख्नुहुन्छ।",
     "Add your email to keep your data" to "डाटा जोगाउन आफ्नो इमेल थप्नुहोस्",
     "You joined without an email. If you lose this phone or uninstall Khutru, entries in your own accounts can't be recovered." to
         "तपाईं इमेलबिना जोडिनुभयो। फोन हरायो वा Khutru हटाउनुभयो भने तपाईंका आफ्नै खाताका प्रविष्टि फिर्ता आउँदैनन्।",
@@ -43,8 +46,6 @@ internal val NeFamily: Map<String, String> = mapOf(
     "Sign out without an email?" to "इमेलबिना साइन आउट गर्ने?",
     "This account has no email, so you can't sign back in to it. Entries stay on this phone, but they stop syncing. Add an email first to keep them." to
         "यो खातामा इमेल छैन, त्यसैले फेरि साइन इन गर्न सकिँदैन। प्रविष्टि यही फोनमा रहन्छन् तर सिङ्क रोकिन्छ। राख्न चाहनुहुन्छ भने पहिले इमेल थप्नुहोस्।",
-    "With their invite: no email needed" to "उहाँको निम्तोबाट: इमेल चाहिँदैन",
-    "Someone invited you: no email needed" to "कसैले निम्तो दिनुभयो: इमेल चाहिँदैन",
     "Start a family" to "परिवार सुरु गर्नुहोस्",
     "You run the server: sign in with your email first" to "सर्भर तपाईं चलाउनुहुन्छ: पहिले इमेलले साइन इन गर्नुहोस्",
     "Join another family" to "अर्को परिवारमा जोडिनुहोस्",

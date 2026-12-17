@@ -154,7 +154,7 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
                 }
                 KSectionLabel(t("New here?"))
                 KCard {
-                    KNavRow(t("Join my family"), t("With their invite: no email needed"), onClick = onJoin)
+                    KNavRow(t("Join my family"), t("Someone invited you: join with their invite"), onClick = onJoin)
                 }
                 KSectionLabel(t("Or your own project"))
                 KCard { ProjectFields(url, { url = it }, key, { key = it }) }
@@ -223,10 +223,11 @@ private fun ProjectFields(url: String, onUrl: (String) -> Unit, key: String, onK
 
 /** Email, then (once sent) the code from the email. */
 @Composable
-private fun SignInFields(email: String, onEmail: (String) -> Unit, codeSent: Boolean, code: String, onCode: (String) -> Unit) {
-    OutlinedTextField(email, onEmail, label = { Text(t("Email")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+internal fun SignInFields(email: String, onEmail: (String) -> Unit, codeSent: Boolean, code: String, onCode: (String) -> Unit,
+                          enabled: Boolean = true) {
+    OutlinedTextField(email, onEmail, label = { Text(t("Email")) }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = enabled,
         shape = MaterialTheme.shapes.small, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-    if (codeSent) OutlinedTextField(code, onCode, label = { Text(t("Code from the email")) },
+    if (codeSent) OutlinedTextField(code, onCode, label = { Text(t("Code from the email")) }, enabled = enabled,
         singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
 }

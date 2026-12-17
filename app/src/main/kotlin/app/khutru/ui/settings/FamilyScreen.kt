@@ -144,7 +144,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
         if (!sync.signedIn) {
             item(key = "signin") {
                 KCard {
-                    KNavRow(t("Join my family"), t("Someone invited you: no email needed"), onClick = onJoin)
+                    KNavRow(t("Join my family"), t("Someone invited you: join with their invite"), onClick = onJoin)
                     KDivider()
                     KNavRow(t("Start a family"), t("You run the server: sign in with your email first"), onClick = onSync)
                 }
@@ -155,7 +155,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
         if (ui.loading) item(key = "busy") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
         msg?.let { m -> item(key = "msg") { KCard { Text(m, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) } } }
 
-        item(key = "me") {
+        if (!ui.loading || ui.myName.isNotBlank()) item(key = "me") {
             KCard { KNavRow(t("Your name in the family"), ui.myName.ifBlank { t("Not set: others see you as a family member") }) { editingName = true } }
         }
 
@@ -190,8 +190,9 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
             }
         }
 
-        if (ui.families.isEmpty() && !sync.anonymous) item(key = "create") { CreateCard(vm::create) }
-        item(key = "join") { KCard { KNavRow(if (ui.families.isEmpty()) t("Join my family") else t("Join another family"), t("With their invite"), onClick = onJoin) } }
+        // While loading, families is still empty: showing Start/Join a family then would tell a member they have none.
+        if (ui.families.isEmpty() && !sync.anonymous && !ui.loading) item(key = "create") { CreateCard(vm::create) }
+        if (!ui.loading || ui.families.isNotEmpty()) item(key = "join") { KCard { KNavRow(if (ui.families.isEmpty()) t("Join my family") else t("Join another family"), t("With their invite"), onClick = onJoin) } }
 
         if (ui.families.isNotEmpty()) {
             item(key = "share-label") { KSectionLabel(t("Share your accounts")) }

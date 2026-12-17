@@ -92,13 +92,37 @@ class JoinFamilyViewModel(private val c: AppContainer) : ViewModel() {
         message.value = null; invite.value = inv
     }
 
-    fun clear() { invite.value = null; message.value = null }
+    fun clear() { invite.value = null; message.value = null; codeSent.value = false }
 
-    fun join(name: String) {
+    /** The email the sign-in code went to; joining asks for it unless this phone is already signed in to the invite's project. */
+    val codeSent = MutableStateFlow(false)
+
+    fun needsEmail(inv: Invite, s: SyncState) = !s.signedIn || s.url != inv.url
+
+    fun sendCode(email: String) {
         val inv = invite.value ?: return
         viewModelScope.launch {
             busy.value = true; message.value = null
             try {
+                val s = c.sync.state.first()
+                if (s.signedIn && s.url != inv.url) throw app.khutru.sync.SyncException(t("This phone already syncs with another project. Sign out in More → Sync first."))
+                if (!s.configured || s.url != inv.url || s.anonKey != inv.anonKey) c.sync.connect(inv.url, inv.anonKey)
+                c.sync.sendCode(email)
+                codeSent.value = true
+            } catch (e: Exception) {
+                message.value = e.message ?: t("Something went wrong")
+            }
+            busy.value = false
+        }
+    }
+
+    fun join(name: String, code: String) {
+        val inv = invite.value ?: return
+        viewModelScope.launch {
+            busy.value = true; message.value = null
+            try {
+                // Signing in with the emailed code first: the account then has that email, so it can sign in again anywhere.
+                if (needsEmail(inv, c.sync.state.first())) { c.sync.verifyCode(code); codeSent.value = false }
                 val family = c.family.joinWithInvite(inv, name)
                 c.settings.setOnboarded()
                 joined.value = family
@@ -123,7 +147,8 @@ fun scanQr(context: Context, onText: (String) -> Unit, onFail: (String) -> Unit)
 
 /**
  * The invited person's whole setup on one page: get the invite (scan, paste or shared from a chat app), type a
- * name, tap Join. No email: the app signs in without one and keeps warning until an email is added.
+ * name and email, type the emailed code, tap Join. The account has the email from the start, so the person can sign
+ * in again on any phone.
  */
 @Composable
 fun JoinFamilyScreen(onBack: () -> Unit, onJoined: () -> Unit, vm: JoinFamilyViewModel = viewModel(factory = JoinFamilyViewModel.Factory)) {
@@ -135,15 +160,25 @@ fun JoinFamilyScreen(onBack: () -> Unit, onJoined: () -> Unit, vm: JoinFamilyVie
     val joined by vm.joined.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     val localAccounts by vm.localAccounts.collectAsStateWithLifecycle()
+    val codeSent by vm.codeSent.collectAsStateWithLifecycle()
     var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(joined) { if (joined != null) onJoined() }
+    val needsEmail = invite?.let { vm.needsEmail(it, sync) } == true
 
     KPage(
         title = t("Join my family"), onBack = onBack,
-        subtitle = t("No email needed"),
+        subtitle = t("With their invite and your email"),
         bottomBar = {
-            if (invite != null) KBottomAction(if (busy) t("Joining…") else t("Join"), enabled = !busy && name.isNotBlank(),
-                onClick = { vm.join(name) })
+            when {
+                invite == null -> {}
+                needsEmail && !codeSent -> KBottomAction(t("Email me a code"),
+                    enabled = !busy && name.isNotBlank() && email.contains('@'), onClick = { vm.sendCode(email) })
+                else -> KBottomAction(if (busy) t("Joining…") else t("Join"),
+                    enabled = !busy && name.isNotBlank() && (!needsEmail || code.length >= 6), onClick = { vm.join(name, code) },
+                    secondary = if (needsEmail) t("Send again") to { if (!busy) vm.sendCode(email) } else null)
+            }
         },
     ) {
         item(key = "join") { Column {
@@ -180,8 +215,15 @@ fun JoinFamilyScreen(onBack: () -> Unit, onJoined: () -> Unit, vm: JoinFamilyVie
                         label = { Text(t("Your name")) }, placeholder = { Text(t("e.g. Aama, Ram")) },
                         shape = MaterialTheme.shapes.small,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
-                    Text(if (sync.signedIn && !sync.anonymous) t("You stay signed in as {0}.", sync.email.orEmpty())
-                        else t("Family members see this name. You can add an email later to keep your data if you change phones."),
+                    Text(t("Family members see this name."),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (needsEmail) {
+                        SignInFields(email, { email = it.trim(); vm.codeSent.value = false }, codeSent, code, { code = it.filter(Char::isDigit).take(10) },
+                            enabled = !busy)
+                        Text(if (codeSent) t("We sent a code to {0}. Type it above, then tap Join.", email)
+                            else t("You sign in with this email: on a new phone, or if you get signed out."),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (!sync.anonymous) Text(t("You stay signed in as {0}.", sync.email.orEmpty()),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 KCard { KNavRow(t("Use a different invite")) { if (!busy) vm.clear() } }
@@ -214,7 +256,7 @@ fun InviteSheet(invite: Invite, onDismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             QrCode(invite.line, Modifier.size(240.dp))
             Text(t("In person: they open Khutru → Join my family → Scan."), style = MaterialTheme.typography.bodyMedium)
-            Text(t("Far away: send the invite. They share the message to Khutru, type their name and tap Join."),
+            Text(t("Far away: send the invite. They share the message to Khutru, type their name and email, then the emailed code."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
