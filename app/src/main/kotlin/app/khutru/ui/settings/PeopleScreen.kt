@@ -85,6 +85,18 @@ class PeopleViewModel(private val c: AppContainer) : ViewModel() {
     fun remove(id: String) = viewModelScope.launch { c.people.remove(id) }
     fun link(id: String, userId: String?) = viewModelScope.launch { c.people.link(id, userId) }
     fun merge(from: String, into: String) = viewModelScope.launch { c.people.merge(from, into); message.value = t("Merged") }
+    /** The person being invited and the family they join. */
+    val inviting = kotlinx.coroutines.flow.MutableStateFlow<Pair<PersonEntity, app.khutru.data.Family>?>(null)
+    fun startInvite(p: PersonEntity) = viewModelScope.launch {
+        message.value = null
+        try {
+            val f = c.family.families().firstOrNull()
+            if (f == null) message.value = t("Start a family first: More → Family sharing.") else inviting.value = p to f
+        } catch (e: Exception) { message.value = e.message ?: t("Something went wrong") }
+    }
+    /** Invites the person, then links them to their new account so "spent by" follows them. */
+    suspend fun invite(p: PersonEntity, f: app.khutru.data.Family, name: String, email: String) =
+        c.family.memberLink(f, name, email).also { r -> r.userId?.let { c.people.link(p.id, it) } }
     fun loadMembers() = viewModelScope.launch {
         members.value = null
         members.value = runCatching { c.sync.familyMembers() }.getOrDefault(emptyList())
@@ -168,6 +180,9 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
             Text(status(p), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Column {
+                if (p.userId == null) KNavRow(t("Invite to the family"), t("A link: one tap and they're in"), icon = Icons.Filled.PersonAdd) {
+                    vm.startInvite(p); actionsFor = null
+                }
                 KNavRow(t("Assign categories"), icon = Icons.Filled.Category) { assigning = p; actionsFor = null }
                 KNavRow(if (p.userId == null) t("Link to a family member") else t("Change link"), icon = Icons.Filled.Link) {
                     linking = p; vm.loadMembers(); actionsFor = null
@@ -183,6 +198,11 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
     assigning?.let { p -> AssignSheet(p, categories.filter { it.type == CategoryType.EXPENSE && !it.archived },
         onDismiss = { assigning = null }) { ids, onlyUnset, asDefault -> vm.assign(p.id, ids, onlyUnset, asDefault); assigning = null } }
     linking?.let { p -> LinkDialog(p, me, vm, onDismiss = { linking = null }) }
+    val inviting by vm.inviting.collectAsStateWithLifecycle()
+    inviting?.let { (p, f) ->
+        // One person per sheet: the next invite would otherwise be linked to this same person.
+        InviteSheet(f, { name, email -> vm.invite(p, f, name, email) }, initialName = p.name, allowAnother = false) { vm.inviting.value = null }
+    }
     merging?.let { p ->
         KSheet(t("Merge {0} into…", p.name), onDismiss = { merging = null }) {
             Text(t("{0}'s entries, usual categories and family link move to the person you pick; {0} is then removed.", p.name),

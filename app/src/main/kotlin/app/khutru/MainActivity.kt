@@ -57,8 +57,21 @@ class MainActivity : FragmentActivity() {
      * Other shared text is ignored.
      */
     private fun sharedInvite(intent: android.content.Intent?): String? {
-        if (intent?.action != android.content.Intent.ACTION_SEND) return null
-        val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT) ?: return null
+        val text = when (intent?.action) {
+            android.content.Intent.ACTION_SEND -> intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+            android.content.Intent.ACTION_VIEW -> intent.dataString // a member link tapped in a chat app or scanned by the camera
+            else -> null
+        } ?: return null
+        // A member link: the join page signs in with it straight away.
+        app.khutru.data.MemberLink.parse(text)?.let { link ->
+            app.khutru.ui.settings.IncomingInvite.member = link
+            inviteArrived = true
+            return app.khutru.ui.Routes.JOIN
+        }
+        if (intent?.action == android.content.Intent.ACTION_VIEW) {
+            android.widget.Toast.makeText(this, app.khutru.ui.i18n.t("That link is incomplete. Ask for a new one."), android.widget.Toast.LENGTH_LONG).show()
+            return null
+        }
         val invite = app.khutru.data.Invite.parse(text)
         if (invite == null) {
             android.widget.Toast.makeText(this, app.khutru.ui.i18n.t("No Khutru invite found in that message."), android.widget.Toast.LENGTH_LONG).show()

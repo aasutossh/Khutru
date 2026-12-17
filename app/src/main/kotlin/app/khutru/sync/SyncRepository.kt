@@ -74,7 +74,7 @@ class SyncRepository(
             session.adopt(auth.userId)
         }
         save(s.copy(userId = auth.userId, email = auth.email ?: email, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
-            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = false, pendingEmail = null))
+            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = false, pendingEmail = null, memberLink = null))
         syncNow()
     }
 
@@ -98,7 +98,28 @@ class SyncRepository(
             session.adopt(auth.userId)
         }
         save(s.copy(userId = auth.userId, email = null, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
-            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = true, pendingEmail = null))
+            expiresAt = auth.expiresAt, lastPull = emptyMap(), lastError = null, anonymous = true, pendingEmail = null, memberLink = null))
+    }
+
+    /**
+     * Signs in with a family member link, connecting to its project first. Refuses when this phone is signed in to
+     * another project or as someone else; signed in as that member already, it only refreshes the stored link.
+     */
+    suspend fun signInWithLink(link: app.khutru.data.MemberLink) = withContext(Dispatchers.IO) {
+        var s = current()
+        if (s.signedIn && s.url != link.url) throw SyncException(t("This phone already syncs with another project. Sign out in More → Sync first."))
+        if (s.signedIn && !s.email.equals(link.email, ignoreCase = true))
+            throw SyncException(t("This phone is signed in as someone else. Sign out in More → Sync first."))
+        if (!s.configured || s.url != link.url || s.anonKey != link.key) { connect(link.url, link.key); s = current() }
+        val auth = apiFactory(s.url, s.anonKey).signInWithPassword(link.email, link.password)
+        val old = session.userId()
+        if (old != auth.userId) {
+            engine.adoptUser(old, auth.userId)
+            session.adopt(auth.userId)
+        }
+        save(s.copy(userId = auth.userId, email = auth.email ?: link.email, accessToken = auth.accessToken, refreshToken = auth.refreshToken,
+            expiresAt = auth.expiresAt, lastPull = if (old == auth.userId) s.lastPull else emptyMap(), lastError = null, anonymous = false,
+            pendingEmail = null, memberLink = link.link))
     }
 
     /** Emails a code that adds [email] to this no-email account. */

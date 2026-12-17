@@ -39,6 +39,8 @@ data class SyncState(
     val anonymous: Boolean = false,
     /** An email being added to an anonymous account, waiting for its code. */
     val pendingEmail: String? = null,
+    /** Signed in with a family member link: kept so this phone can show it again for a new phone. */
+    val memberLink: String? = null,
 ) {
     val configured: Boolean get() = url.isNotBlank() && anonKey.isNotBlank()
     val signedIn: Boolean get() = refreshToken != null && userId != null
@@ -131,6 +133,11 @@ class SupabaseApi(
     fun verifyOtp(email: String, code: String): AuthSession {
         val body = buildJsonObject { put("type", "email"); put("email", email); put("token", code.trim()) }.toString()
         return session(call(request("/auth/v1/verify", null).post(body.toRequestBody(jsonType)).build()))
+    }
+
+    fun signInWithPassword(email: String, password: String): AuthSession {
+        val body = buildJsonObject { put("email", email); put("password", password) }.toString()
+        return session(call(request("/auth/v1/token?grant_type=password", null).post(body.toRequestBody(jsonType)).build()))
     }
 
     /** A new account with no email (Supabase anonymous sign-in), for a family member joining with an invite. */

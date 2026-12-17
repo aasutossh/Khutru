@@ -108,15 +108,16 @@ class FamilyViewModel(private val c: AppContainer) : ViewModel() {
         try { block(); done?.let { message.value = it }; refresh() } catch (e: Exception) { message.value = e.message ?: t("Something went wrong") }
     }
 
-    /** The invite being shown (QR code and message). */
-    val inviting = MutableStateFlow<Invite?>(null)
-    fun create(name: String) = act(t("Family created. Invite the people who should join.")) { inviting.value = c.family.invite(c.family.create(name)) }
+    /** The family someone is being invited to (the sheet makes their personal link). */
+    val inviting = MutableStateFlow<Family?>(null)
+    fun create(name: String) = act(t("Family created. Invite the people who should join.")) { inviting.value = c.family.create(name) }
     fun remove(f: Family, m: Member) = act(if (m.userId == sync.value.userId) t("You left {0}.", f.name) else t("{0} removed.", m.name)) { c.family.removeMember(f.id, m.userId) }
     fun newCode(f: Family) = act(t("New code made; the old one no longer works.")) { c.family.newCode(f.id) }
     fun rename(f: Family, name: String) = act { c.family.rename(f.id, name) }
     fun setName(name: String) = act(t("Saved.")) { c.family.setMyName(name) }
     fun share(accountId: String, userId: String, role: ShareRole?) = viewModelScope.launch { c.family.share(accountId, userId, role) }
-    suspend fun invite(f: Family) = c.family.invite(f)
+    /** Makes the member's account and link; the members list then shows them. */
+    suspend fun memberLink(f: Family, name: String, email: String) = c.family.memberLink(f, name, email).also { refresh() }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { FamilyViewModel(container()) } } }
 }
@@ -166,11 +167,9 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
                 KCard {
                     Text(f.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t("Invite code"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(f.inviteCode, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
-                        }
-                        Button(onClick = { scope.launch { vm.inviting.value = vm.invite(f) } }) { Text(t("Invite")) }
+                        Text(t("Each person gets their own link: one tap and they're in."), Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = { vm.inviting.value = f }) { Text(t("Invite")) }
                     }
                     members.forEach { m ->
                         KDivider()
@@ -215,7 +214,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
         }
     }
 
-    inviting?.let { InviteSheet(it) { vm.inviting.value = null } }
+    inviting?.let { f -> InviteSheet(f, { name, email -> vm.memberLink(f, name, email) }) { vm.inviting.value = null } }
     sharing?.let { a ->
         val people = ui.members.values.flatten().filter { it.userId != sync.userId }.distinctBy { it.userId }
         val current = shares[a.id].orEmpty().filter { !it.deleted }.associate { it.userId to it.role }

@@ -25,6 +25,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A family member link (khutru://join?d=...), reached from the https link through the project's join function. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="khutru" android:host="join" />
+            </intent-filter>
             <!-- A family invite message shared from a chat app (Share → Khutru). -->
             <intent-filter android:label="@string/join_family_share">
                 <action android:name="android.intent.action.SEND" />

@@ -645,3 +645,44 @@ create policy p_receipts_delete on storage.objects for delete using (
   and exists (select 1 from public.attachment at
               where at.deleted and at.txn_id::text = (storage.foldername(name))[2]
                 and at.id::text || '.webp' = storage.filename(name)));
+
+-- ---------- member sign-in links ----------
+-- Someone in a family invites a person by email: an account for them, already in the family and named, whose
+-- sign-in travels in a personal link (QR code or message). The member taps it and is in, and taps it again to sign
+-- back in; with a real email they can also sign in with an emailed code. No email is sent from here. When the email
+-- already has an account, nothing is made: the app sends the family invite, which they accept with Join.
+-- Returns {user_id, email} or {existing}. The links open the app through supabase/functions/join: deploy it with
+--   supabase functions deploy join --no-verify-jwt
+drop function if exists public.create_member_login(uuid, text, text);
+create or replace function public.create_member_login(fid uuid, member_name text, member_email text, pw text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare uid uuid; addr text := lower(trim(coalesce(member_email, '')));
+begin
+  if auth.uid() is null or public.is_anon_user() or not public.is_family_member(fid) then raise exception 'not allowed'; end if;
+  if length(coalesce(pw, '')) < 20 then raise exception 'password too short'; end if;
+  if addr <> '' and addr !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'invalid email'; end if;
+  if addr <> '' then
+    -- Someone who already has an account joins only by accepting an invite themselves: nothing changes here, and
+    -- nothing about that account is returned.
+    if exists (select 1 from auth.users where lower(email) = addr) then
+      return jsonb_build_object('existing', true);
+    end if;
+  end if;
+  uid := gen_random_uuid();
+  -- Without an email: a made-up address (.invalid never receives mail), so the link is the only sign-in.
+  if addr = '' then addr := 'member-' || replace(uid::text, '-', '') || '@khutru.invalid'; end if;
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+                          raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+                          confirmation_token, recovery_token, email_change_token_new, email_change)
+  values ('00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated', addr,
+          crypt(pw, gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '');
+  insert into auth.identities (id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
+  values (gen_random_uuid(), uid, uid::text, 'email',
+          jsonb_build_object('sub', uid::text, 'email', addr, 'email_verified', true), now(), now(), now());
+  insert into family_member (family_id, user_id, role) values (fid, uid, 'member');
+  insert into profile (id, display_name) values (uid, left(trim(coalesce(member_name, '')), 40))
+    on conflict (id) do update set display_name = excluded.display_name;
+  return jsonb_build_object('user_id', uid, 'email', addr, 'existing', false);
+end $$;
+revoke execute on function public.create_member_login(uuid, text, text, text) from public, anon;
+grant execute on function public.create_member_login(uuid, text, text, text) to authenticated;
