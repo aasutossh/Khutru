@@ -67,6 +67,11 @@ data class SalaryProfile(
     val priorFy: String? = null,
     val priorIncome: Long? = null,
     val priorTds: Long? = null,
+    /**
+     * SSF and CIT paid in those earlier months (employee and employer), deductible like this year's. Null = the same
+     * share of [priorIncome] as the current salary pays into the funds.
+     */
+    val priorRetirement: Long? = null,
     /** Pay day: day [payDay] (0 = last day) of each Nepali ("BS") or English ("AD") month; Home asks from then on. */
     val payCalendar: String = "BS",
     val payDay: Int = 1,
@@ -189,7 +194,12 @@ class SalaryRepository(
         val earlier = (12 - monthsLeft - months).coerceAtLeast(0)
         val entered = p.priorFy == fy.label && p.priorIncome != null
         val earlierIncome = if (entered) p.priorIncome!! else earlier * s.totalIncome
-        val earlierRetire = if (entered) 0L else earlier * perMonthRetire
+        val earlierRetire = when {
+            !entered -> earlier * perMonthRetire
+            p.priorRetirement != null -> p.priorRetirement
+            s.totalIncome > 0 -> p.priorIncome!! * perMonthRetire / s.totalIncome
+            else -> 0L
+        }
         val retireTotal = retirement + earlierRetire + monthsLeft * perMonthRetire
         val result = app.khutru.core.tax.NepalTax.compute(taxInput(p, income + earlierIncome + monthsLeft * s.totalIncome + extraThisMonth + bonusLeft, retireTotal), schedule)
         // Tax on a bonus paid now is withheld now; the rest of the year's tax is spread over the months left.

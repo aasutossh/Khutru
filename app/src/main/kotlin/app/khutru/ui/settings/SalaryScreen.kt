@@ -273,7 +273,7 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
             // months after it are worked out with it. Only payslips from before Khutru are asked for here.
             val earlier = (est?.monthsEarlier ?: 0) > 0 && fy != null
             if (earlier) {
-                val priorSet = p.priorFy == fy && (p.priorIncome != null || (p.priorTds ?: 0) > 0)
+                val priorSet = p.priorFy == fy && (p.priorIncome != null || (p.priorTds ?: 0) > 0 || p.priorRetirement != null)
                 KMoreOptions(t("Earlier this year"), summary = if (priorSet) t("Payslips before Khutru entered") else t("Payslips from before Khutru"),
                     initiallyOpen = priorSet) {
                     run {
@@ -283,6 +283,10 @@ fun SalaryScreen(onBack: () -> Unit, open: String? = null, vm: SalaryViewModel =
                             vm.update { it.copy(priorFy = fy, priorIncome = v.takeIf { x -> x > 0 }) } }
                         MoneyField(t("Tax (TDS) deducted earlier this year"), if (p.priorFy == fy) p.priorTds ?: 0 else 0, ccy) { v ->
                             vm.update { it.copy(priorFy = fy, priorTds = v) } }
+                        if (p.ssf || p.citAmount > 0) MoneyField(t("SSF and CIT paid earlier this year"),
+                            if (p.priorFy == fy) p.priorRetirement ?: 0 else 0, ccy,
+                            hint = t("Your share and the employer's. Blank = same share of salary as now")) { v ->
+                            vm.update { it.copy(priorFy = fy, priorRetirement = v.takeIf { x -> x > 0 }) } }
                     }
                 }
             }

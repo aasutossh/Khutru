@@ -111,6 +111,19 @@ class SalaryRecordTest {
         assertEquals(9_750_00L, salary.taxFor(q, mangsir))
     }
 
+    @Test fun earlierMonthsAtAnotherRateWithBonusAndTheirSsfMatchThePayrollSheet() = runBlocking {
+        // A real FY 2083/84 sheet: raise in Mangsir, festive allowance in Ashoj, salaries kept in another app.
+        val p = SalaryProfile(gross = 154_800_00, basic = 77_400_00, bankAccountId = "bank", ssf = true, ssfAccountId = "ssf",
+            lifeInsurance = 29_100_00, priorFy = "2083/84", priorIncome = 699_419_00, priorTds = 19_693_00, priorRetirement = 81_840_00)
+        val mangsir = LocalDate.of(2026, 12, 3)
+        val e = salary.estimate(p, mangsir)!!
+        assertEquals(1_758_767_00L, e.result.taxableIncome)
+        assertEquals(101_753_40L, e.result.annualTax)
+        assertEquals(10_257_55L, e.thisMonth)
+        // Left blank, the earlier SSF is the current share of the earlier salary, never none.
+        assertTrue(salary.taxFor(p.copy(priorRetirement = null), mangsir) < 12_000_00L)
+    }
+
     @Test fun payDayInEitherCalendar() {
         val today = LocalDate.of(2026, 12, 3) // 17 Mangsir 2083
         assertEquals(LocalDate.of(2026, 12, 31), salary.payDate(SalaryProfile(payCalendar = "AD", payDay = 0), today))

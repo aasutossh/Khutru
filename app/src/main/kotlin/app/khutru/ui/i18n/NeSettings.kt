@@ -541,6 +541,8 @@ internal val NeSettings: Map<String, String> = mapOf(
         "वर्षको बीचमा सुरु गर्नुभयो? Khutru भन्दा पहिलेका यो वर्षका अङ्क हाल्नुहोस् (खाली = उही तलब)।",
     "Salary received earlier this year" to "यो वर्ष पहिले पाएको तलब",
     "Tax (TDS) deducted earlier this year" to "यो वर्ष पहिले काटिएको कर (TDS)",
+    "SSF and CIT paid earlier this year" to "यो वर्ष पहिले जम्मा भएको SSF र CIT",
+    "Your share and the employer's. Blank = same share of salary as now" to "तपाईंको र रोजगारदाताको भाग। खाली = अहिलेको तलबकै अनुपातमा",
     "Set up again step by step" to "फेरि चरणबद्ध रूपमा सेटअप गर्नुहोस्",
     "Enter gross salary" to "कुल तलब हाल्नुहोस्",
     "Choose account" to "खाता छान्नुहोस्",
