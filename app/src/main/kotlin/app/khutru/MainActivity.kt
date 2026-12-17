@@ -44,6 +44,8 @@ class MainActivity : FragmentActivity() {
     private var openRoute by mutableStateOf<String?>(null)
     /** A family invite was shared to the app: show the join page even before first-run setup. */
     private var inviteArrived by mutableStateOf(false)
+    /** The screen setup sent the user to (Join, Cashew, Sign in), while setup is not finished yet. */
+    private var setupDetour by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
@@ -120,6 +122,22 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 if (needsSetup == null) return@KhutruTheme
+                // Join, Cashew or Sign in picked during setup: setup is done once it brought accounts or a sign-in; going
+                // Back to Home without either returns to the setup screen instead of an empty Home.
+                setupDetour?.let { route ->
+                    LaunchedEffect(route) {
+                        var reached = false
+                        nav.currentBackStackEntryFlow.collect { e ->
+                            val r = e.destination.route
+                            if (r == route) reached = true
+                            else if (reached && r == app.khutru.ui.Routes.HOME) {
+                                val hasAccounts = container.db.accounts().observeAll().first().any { !it.deleted }
+                                if (hasAccounts || container.sync.state.first().signedIn) container.settings.setOnboarded() else needsSetup = true
+                                setupDetour = null
+                            }
+                        }
+                    }
+                }
                 if (sec.appLock && !lock.unlocked) {
                     LockScreen(this@MainActivity, sec) { lock.unlocked = true }
                     return@KhutruTheme
@@ -130,8 +148,13 @@ class MainActivity : FragmentActivity() {
                         app.khutru.settings.LocalFeatures provides container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features()).value) {
                         app.khutru.ui.OnboardingScreen { end ->
                             needsSetup = false
-                            if (end == app.khutru.ui.SetupEnd.CASHEW) openRoute = app.khutru.ui.Routes.CASHEW
-                            if (end == app.khutru.ui.SetupEnd.JOIN) openRoute = app.khutru.ui.Routes.JOIN
+                            val route = when (end) {
+                                app.khutru.ui.SetupEnd.CASHEW -> app.khutru.ui.Routes.CASHEW
+                                app.khutru.ui.SetupEnd.JOIN -> app.khutru.ui.Routes.JOIN
+                                app.khutru.ui.SetupEnd.SIGN_IN -> app.khutru.ui.Routes.SYNC
+                                app.khutru.ui.SetupEnd.HOME -> null
+                            }
+                            if (route != null) { setupDetour = route; openRoute = route }
                         }
                     }
                     return@KhutruTheme

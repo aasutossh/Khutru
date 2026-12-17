@@ -76,8 +76,8 @@ private class Suggested(val label: String, val kind: AccountKind, val subtype: A
     var balance by mutableStateOf("")
 }
 
-/** Where setup sends the user once done: Home, or the Cashew import. */
-enum class SetupEnd { HOME, CASHEW, JOIN }
+/** Where setup sends the user: Home (setup done), or the Cashew import, a family invite or sign-in (done once they bring data). */
+enum class SetupEnd { HOME, CASHEW, JOIN, SIGN_IN }
 
 /**
  * First run, four short steps: what Khutru is (or jump to a Cashew import / sample data), the accounts to start with,
@@ -101,7 +101,7 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
             Suggested(t("Credit card"), AccountKind.CREDIT_CARD, AccountSubtype.OTHER, false),
         )
     }
-    fun finish(end: SetupEnd) = scope.launch { c.settings.setOnboarded(); onFinished(end) }
+    fun finish(end: SetupEnd) = scope.launch { if (end == SetupEnd.HOME) c.settings.setOnboarded(); onFinished(end) }
 
     val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.all { it }) scope.launch { runCatching { c.capture.backfill(context, 30) } }
@@ -146,6 +146,8 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         KCard {
+                            KNavRow(t("I already use Khutru"), t("New phone? Sign in with your email")) { finish(SetupEnd.SIGN_IN) }
+                            KDivider()
                             KNavRow(t("Join my family"), t("Someone in your family invited you")) { finish(SetupEnd.JOIN) }
                             KDivider()
                             KNavRow(t("I use Cashew"), t("Import my data")) { finish(SetupEnd.CASHEW) }
@@ -200,7 +202,7 @@ fun OnboardingScreen(onFinished: (SetupEnd) -> Unit) {
                 }
             }
             when (step) {
-                0 -> KBottomAction(t("Set up in a minute"), onClick = { step = 1 })
+                0 -> KBottomAction(t("Set up in a minute"), onClick = { step = 1 }, secondary = t("Skip, set up later") to { finish(SetupEnd.HOME) })
                 1 -> KBottomAction(t("Next"), enabled = !busy, onClick = saveAccounts)
                 2 -> KBottomAction(t("Allow SMS"), onClick = allowSms, secondary = t("Not now") to { step = 3 })
                 else -> KBottomAction(t("Start"), onClick = { finish(SetupEnd.HOME) })

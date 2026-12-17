@@ -56,6 +56,31 @@ data class Invite(val url: String, val anonKey: String, val code: String, val fa
     }
 }
 
+/**
+ * A project's URL and publishable key, to sign in on another phone: shown as a QR code and a message on a signed-in
+ * phone. It holds no sign-in: the new phone still needs the emailed code. An invite line works as well.
+ */
+data class ProjectLink(val url: String, val key: String) {
+    val line: String get() = "$PREFIX;url=$url;key=$key"
+
+    fun message(): String =
+        t("Sign in to Khutru on a new phone:") + "\n" +
+            t("1. Install Khutru and tap \"I already use Khutru\".") + "\n" +
+            t("2. Copy this message and tap Paste sign-in link, then sign in with your email.") + "\n\n" + line
+
+    companion object {
+        private const val PREFIX = "khutru-project:v1"
+        private val RE = Regex("""^khutru-project:v1;url=(https://[a-z0-9-]+\.supabase\.co);key=([A-Za-z0-9._-]+)\s*$""", RegexOption.MULTILINE)
+
+        /** Reads a pasted sign-in link or invite; null when it holds neither. Secret keys are refused. */
+        fun parse(text: String): ProjectLink? {
+            val link = RE.findAll(text).lastOrNull()?.let { ProjectLink(it.groupValues[1], it.groupValues[2]) }
+                ?: Invite.parse(text)?.let { ProjectLink(it.url, it.anonKey) }
+            return link?.takeIf { app.khutru.sync.projectKeyProblem(it.key) == null }
+        }
+    }
+}
+
 class FamilyException(message: String) : Exception(message)
 
 /**

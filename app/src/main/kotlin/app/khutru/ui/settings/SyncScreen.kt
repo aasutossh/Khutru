@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -73,6 +76,12 @@ class SyncViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun connect(url: String, key: String) = run { c.sync.connect(url, key); t("Connected. Now sign in with your email.") }
+    /** A pasted or scanned sign-in link (or invite): connects to its project, ready for the email. */
+    fun readLink(text: String?) {
+        val link = text?.let(app.khutru.data.ProjectLink::parse)
+        if (link == null) { message.value = t("No Khutru sign-in link found. Copy the whole message first."); return }
+        connect(link.url, link.key)
+    }
     fun updateKey(key: String) = run { c.sync.updateKey(key); t("Key updated.") }
     fun sendCode(email: String) = run { c.sync.sendCode(email); codeSent.value = true; t("Code sent. Check your email.") }
     fun verify(code: String) = run { val r = c.sync.verifyCode(code); codeSent.value = false; t("Signed in. Sent {0}, received {1}.", r.pushed, r.pulled) }
@@ -98,6 +107,10 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
     var email by remember(s.email, s.pendingEmail) { mutableStateOf(s.pendingEmail ?: s.email.orEmpty()) }
     var code by remember { mutableStateOf("") }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var showLink by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    if (showLink && s.configured) SignInLinkSheet(app.khutru.data.ProjectLink(s.url, s.anonKey)) { showLink = false }
     if (confirmSignOut) app.khutru.ui.components.KConfirmSheet(
         title = t("Sign out without an email?"), confirmLabel = t("Sign out"),
         onConfirm = { confirmSignOut = false; vm.signOut() }, onDismiss = { confirmSignOut = false },
@@ -128,6 +141,18 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
                 Text(t("Sync copies your entries to a free Supabase project, and whoever runs that project can read them."),
                     Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // A new phone of someone who already syncs: the link from their old phone fills in the project.
+                KSectionLabel(t("Already use Khutru?"))
+                KCard {
+                    KNavRow(t("Scan the QR code"), t("On your old phone: More → Sync → Sign in on another phone"),
+                        icon = Icons.Filled.QrCodeScanner) {
+                        scanQr(context, vm::readLink) { vm.message.value = it }
+                    }
+                    KDivider()
+                    KNavRow(t("Paste sign-in link"), t("Or a family invite. Copy the whole message first"),
+                        icon = Icons.Filled.ContentPaste) { vm.readLink(clipboard.getText()?.text) }
+                }
+                KSectionLabel(t("New here?"))
                 KCard {
                     KNavRow(t("Join my family"), t("With their invite: no email needed"), onClick = onJoin)
                 }
@@ -168,6 +193,10 @@ fun SyncScreen(onBack: () -> Unit, onFamily: () -> Unit = {}, onJoin: () -> Unit
                 KCard {
                     KNavRow(t("Family"), onClick = onFamily)
                     KDivider()
+                    KNavRow(t("Sign in on another phone"), if (s.anonymous) t("Add your email first") else t("QR code or link for your new phone")) {
+                        if (s.anonymous) vm.message.value = t("Add your email first: a new phone signs in with it.") else showLink = true
+                    }
+                    KDivider()
                     KNavRow(t("Sign out"), if (s.anonymous) t("Without an email you can't sign back in to this account") else t("Your data stays on this phone")) {
                         if (!busy) { if (s.anonymous) confirmSignOut = true else vm.signOut() }
                     }
@@ -200,4 +229,23 @@ private fun SignInFields(email: String, onEmail: (String) -> Unit, codeSent: Boo
     if (codeSent) OutlinedTextField(code, onCode, label = { Text(t("Code from the email")) },
         singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+}
+
+
+/** On a signed-in phone: the project as a QR code and a message, for signing in on a new phone with the same email. */
+@Composable
+private fun SignInLinkSheet(link: app.khutru.data.ProjectLink, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    app.khutru.ui.components.KSheet(t("Sign in on another phone"), onDismiss = onDismiss, primaryLabel = t("Send the link"),
+        onPrimary = {
+            context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
+                .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link.message()), t("Sign in on another phone")))
+        }) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            QrCode(link.line, Modifier.size(240.dp))
+            Text(t("On the new phone: Khutru → I already use Khutru → Scan. Then sign in with your email."), style = MaterialTheme.typography.bodyMedium)
+            Text(t("The link only says which server to use. Signing in still needs the code sent to your email."),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

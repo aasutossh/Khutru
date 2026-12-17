@@ -197,7 +197,7 @@ fun KhutruNav(
         if (openRoute != null) {
             // Debug builds accept any route, so screens can be opened directly when testing; release keeps the short list.
             if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW, Routes.ADD_EXPENSE, Routes.ADD_INCOME,
-                    Routes.ADD_TRANSFER, Routes.SCAN_RECEIPT, Routes.JOIN) ||app.khutru.BuildConfig.TEST_TOOLS)
+                    Routes.ADD_TRANSFER, Routes.SCAN_RECEIPT, Routes.JOIN, Routes.SYNC) ||app.khutru.BuildConfig.TEST_TOOLS)
                 runCatching { if (tabs.any { it.route == openRoute }) nav.switchTab(openRoute) else nav.navigate(openRoute) { launchSingleTop = true } }
             else if (openRoute == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
             onRouteOpened()
