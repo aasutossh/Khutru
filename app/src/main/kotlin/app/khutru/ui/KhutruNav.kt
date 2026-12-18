@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -192,13 +193,23 @@ fun KhutruNav(
     onRouteOpened: () -> Unit = {},
     nav: NavHostController = rememberNavController(),
 ) {
+    // Debug builds accept any route, so screens can be opened directly when testing; release keeps the short list.
+    fun opens(r: String) = r in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW, Routes.ADD_EXPENSE, Routes.ADD_INCOME,
+        Routes.ADD_TRANSFER, Routes.SCAN_RECEIPT, Routes.JOIN, Routes.SYNC) || app.khutru.BuildConfig.TEST_TOOLS
+    // Opened straight onto a page (a setup choice, a join link, a notification): Home stays blank under it and the page
+    // appears without a slide, so Home never flashes first. Home draws again once the page is fully in front.
+    var holdHome by remember { mutableStateOf(openRoute != null && tabs.none { it.route == openRoute } && opens(openRoute)) }
+    if (holdHome) androidx.compose.runtime.LaunchedEffect(Unit) {
+        nav.visibleEntries.first { es -> es.isNotEmpty() && es.none { it.destination.route == Routes.HOME } }
+        holdHome = false
+    }
     // Deep link from a notification. Only known top-level routes are accepted.
     androidx.compose.runtime.LaunchedEffect(openRoute) {
         if (openRoute != null) {
-            // Debug builds accept any route, so screens can be opened directly when testing; release keeps the short list.
-            if (openRoute in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW, Routes.ADD_EXPENSE, Routes.ADD_INCOME,
-                    Routes.ADD_TRANSFER, Routes.SCAN_RECEIPT, Routes.JOIN, Routes.SYNC) ||app.khutru.BuildConfig.TEST_TOOLS)
-                runCatching { if (tabs.any { it.route == openRoute }) nav.switchTab(openRoute) else nav.navigate(openRoute) { launchSingleTop = true } }
+            if (opens(openRoute)) {
+                val ok = runCatching { if (tabs.any { it.route == openRoute }) nav.switchTab(openRoute) else nav.navigate(openRoute) { launchSingleTop = true } }
+                if (ok.isFailure) holdHome = false
+            }
             else if (openRoute == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
             onRouteOpened()
         }
@@ -221,12 +232,14 @@ fun KhutruNav(
             nav, startDestination = Routes.HOME,
             // The entry editor fades in quickly instead of sliding: + should feel instant, with the questions on top.
             enterTransition = {
-                if (initialState.isTab() && targetState.isTab()) fadeIn(tween(180))
+                if (holdHome) androidx.compose.animation.EnterTransition.None
+                else if (initialState.isTab() && targetState.isTab()) fadeIn(tween(180))
                 else if (targetState.destination.route == Routes.EDIT_TXN) fadeIn(tween(120))
                 else slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 6 } + fadeIn(tween(220))
             },
             exitTransition = {
-                if (initialState.isTab() && targetState.isTab()) fadeOut(tween(120))
+                if (holdHome) androidx.compose.animation.ExitTransition.None
+                else if (initialState.isTab() && targetState.isTab()) fadeOut(tween(120))
                 else if (targetState.destination.route == Routes.EDIT_TXN) fadeOut(tween(120))
                 else slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 10 } + fadeOut(tween(200))
             },
@@ -240,7 +253,7 @@ fun KhutruNav(
             },
         ) {
             composable(Routes.HOME) {
-                HomeScreen(
+                if (!holdHome) HomeScreen(
                     onAddAccount = { nav.navigate(Routes.editAccount()) },
                     onOpenAccount = { nav.navigate(Routes.account(it)) },
                     onOpenTxn = { nav.navigate(Routes.editTxn(id = it)) },
@@ -406,7 +419,7 @@ fun KhutruNav(
         }
         }
         AnimatedVisibility(
-            visible = onTab, modifier = Modifier.align(Alignment.BottomCenter),
+            visible = onTab && !holdHome, modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it },
             exit = slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it },
         ) {
@@ -443,7 +456,7 @@ fun KhutruNav(
         androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding()
             .padding(bottom = inner.calculateBottomPadding() + (if (onTab) NavBarHeight + 80.dp else 8.dp), start = 8.dp, end = 8.dp))
         AnimatedVisibility(
-            visible = route == Routes.HOME || route == Routes.ACTIVITY,
+            visible = !holdHome && (route == Routes.HOME || route == Routes.ACTIVITY),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = inner.calculateBottomPadding() + NavBarHeight + 4.dp),
             // Scale only: fading a button with a shadow draws the shadow wrongly while it fades.
             enter = scaleIn(tween(200)), exit = scaleOut(tween(150)),
