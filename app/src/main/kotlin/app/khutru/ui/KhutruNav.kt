@@ -132,6 +132,7 @@ object Routes {
     const val APPEARANCE = "settings/appearance"
     const val BACKUP = "settings/backup"
     const val CASHEW = "settings/cashew"
+    const val UPDATES = "settings/updates"
     const val CATEGORIES = "settings/categories"
     const val SECURITY = "settings/security"
     const val ADD_STEPS = "settings/add-steps"
@@ -195,7 +196,7 @@ fun KhutruNav(
 ) {
     // Debug builds accept any route, so screens can be opened directly when testing; release keeps the short list.
     fun opens(r: String) = r in setOf(Routes.INBOX, Routes.RECURRING, Routes.editTxn(), Routes.CASHEW, Routes.ADD_EXPENSE, Routes.ADD_INCOME,
-        Routes.ADD_TRANSFER, Routes.SCAN_RECEIPT, Routes.JOIN, Routes.SYNC) || app.khutru.BuildConfig.TEST_TOOLS
+        Routes.ADD_TRANSFER, Routes.SCAN_RECEIPT, Routes.JOIN, Routes.SYNC, Routes.UPDATES) || app.khutru.BuildConfig.TEST_TOOLS
     // Opened straight onto a page (a setup choice, a join link, a notification): Home stays blank under it and the page
     // appears without a slide, so Home never flashes first. Home draws again once the page is fully in front.
     var holdHome by remember { mutableStateOf(openRoute != null && tabs.none { it.route == openRoute } && opens(openRoute)) }
@@ -274,6 +275,7 @@ fun KhutruNav(
                     onOpenTag = { nav.navigate(Routes.tag(it)) },
                     onOpenBills = { nav.navigate(Routes.RECURRING) },
                     onOpenSync = { nav.navigate(Routes.SYNC) },
+                    onOpenUpdates = { nav.navigate(Routes.UPDATES) },
                     onOpenEntries = { nav.navigate(it) },
                     onOpenGoals = { nav.navigate(Routes.GOALS) },
                     onOpenGoal = { nav.navigate(Routes.goal(it)) },
@@ -420,6 +422,7 @@ fun KhutruNav(
             composable(Routes.SECURITY) { SecurityScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.CATEGORIES) { CategoriesScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.CASHEW) { CashewImportScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.UPDATES) { app.khutru.ui.settings.UpdatesScreen(onBack = { nav.popBackStack() }) }
         }
         }
         AnimatedVisibility(

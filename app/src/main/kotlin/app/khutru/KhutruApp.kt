@@ -17,6 +17,7 @@ import app.khutru.data.FamilyRepository
 import app.khutru.data.ReceiptRepository
 import app.khutru.data.TemplateRepository
 import app.khutru.data.BackupManager
+import app.khutru.data.AppUpdater
 import app.khutru.data.CashewImporter
 import app.khutru.data.RecurringRepository
 import app.khutru.data.Session
@@ -114,4 +115,6 @@ class AppContainer(app: Application) {
     val receipts = ReceiptRepository(app, db, session)
     val sync = SyncRepository(settings, session, db, receipts::fileFor)
     val family = FamilyRepository(db, sync, session)
+    /** Made on first use, so start-up doesn't pay for its HTTP client. */
+    val updater by lazy { AppUpdater(app) }
 }

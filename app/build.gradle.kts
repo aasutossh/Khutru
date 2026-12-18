@@ -17,8 +17,8 @@ android {
         applicationId = "app.khutru"
         minSdk = 26
         targetSdk = 37
-        versionCode = 27
-        versionName = "0.3.21"
+        versionCode = 28
+        versionName = "0.3.22"
         // Sign in with Google goes only to the project named in the git-ignored private/google.properties (never to
         // a project a link names: its server would get the person's Google token). Without the file, no Google button.
         val google = rootProject.file("private/google.properties").takeIf { it.exists() }?.let { f ->
@@ -26,6 +26,8 @@ android {
         }
         buildConfigField("String", "GOOGLE_PROJECT_URL", "\"${google?.getProperty("projectUrl").orEmpty()}\"")
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${google?.getProperty("webClientId").orEmpty()}\"")
+        // Updates come from this GitHub repo's latest release (a fork sets its own: -PupdateRepo=owner/repo, or "" for none).
+        buildConfigField("String", "UPDATE_REPO", "\"${(project.findProperty("updateRepo") as String?) ?: "aasutossh/Khutru"}\"")
     }
 
     // Release signing reads the git-ignored private/release.properties; without it the release build is unsigned.

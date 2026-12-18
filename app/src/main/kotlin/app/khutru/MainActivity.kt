@@ -113,6 +113,12 @@ class MainActivity : FragmentActivity() {
                 kotlinx.coroutines.delay(1_500)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppShortcuts.publish(this@MainActivity) }
             }
+            // A newer Khutru on GitHub: checked after start-up settles, at most every few hours; Home then offers it.
+            LaunchedEffect(Unit) {
+                if (!container.updater.enabled) return@LaunchedEffect
+                kotlinx.coroutines.delay(5_000)
+                container.updater.check()
+            }
             val scope = rememberCoroutineScope()
             LaunchedEffect(security?.hideInRecents) {
                 if (security?.hideInRecents == true) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)

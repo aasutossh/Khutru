@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.EventRepeat
@@ -115,6 +116,7 @@ val moreEntries: List<MoreEntry> = listOf(
     MoreEntry(SETTINGS, "Security", "App lock, hide in recent apps", Icons.Filled.Lock, Routes.SECURITY, "fingerprint pin"),
     MoreEntry(DATA, "Backup & restore", "Save everything to one file, or restore it", Icons.Filled.Backup, Routes.BACKUP, "export json file"),
     MoreEntry(DATA, "Sync", "Use Khutru on several phones", Icons.Filled.Sync, Routes.SYNC, "supabase cloud share sign in"),
+    MoreEntry(DATA, "App updates", "Get the newest Khutru", Icons.Filled.SystemUpdate, Routes.UPDATES, "version upgrade new download install"),
     MoreEntry(DATA, "Import from Cashew", "Bring over accounts, categories and history", Icons.Filled.FileOpen, Routes.CASHEW, "migrate"),
     MoreEntry(DATA, "Sample data", "Try the app with a made-up household", Icons.Filled.Science, SAMPLE, "demo example test"),
 )
