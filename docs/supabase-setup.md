@@ -51,14 +51,17 @@ These two are safe to share with your family. They are designed to be public. Yo
 
 ## 6. Invite family
 1. **More → Family**: type a family name and tap **Create and invite**. Later, tap **Invite** next to the family.
-2. The invite shows a **QR code** and a **Send the invite** button.
-   - **In person:** they install Khutru, tap **Join my family → Scan their QR code** and point it at your screen.
-   - **Far away:** send the message on Viber or WhatsApp. They long-press it, tap **Share → Khutru**. Or they copy it and open **Khutru → Join my family → Paste the invite message**.
-3. They type their name and tap **Join**. No email is needed: the app connects, signs them in, joins the family and syncs.
-4. Until they add an email (**More → Sync**), the app keeps reminding them. Without one, losing the phone means losing entries in their own accounts.
-5. Joining shows them **nothing of yours**. Share each account in **More → Family → Share your accounts** (View or Edit). In a shared account, their entries use your categories: the app swaps theirs for your category with the same name.
-6. Removing someone also makes a new invite code, so the old invite stops working.
-7. Sample data and **Owed to me** stay on the phone that made them: they are never uploaded.
+2. Type the person's name and, ideally, their email. Each invite is a one-time link meant for that one person, shown as a **QR code** with a **Send the link** button.
+   - **In person:** they install Khutru and scan the QR code with their camera (or **Join my family → Scan their QR code**).
+   - **Far away:** send the link on Viber or WhatsApp; they tap it.
+3. Khutru opens on the join page. They sign in with **Google** or with a **6-digit email code**, then tap **Join**.
+   - An invite with an email only works for someone signed in with that email.
+   - An invite without an email also offers **Join without an account**. Until they add an email (**More → Sync**) the app keeps reminding them: without one, losing the phone means losing entries in their own accounts.
+   - A used link can't be used by anyone else. A new phone of the same person can open it again.
+4. Joining shows them **nothing of yours**. Share each account in **More → Family → Share your accounts** (View or Edit). In a shared account, their entries use your categories: the app swaps theirs for your category with the same name.
+5. Sample data and **Owed to me** stay on the phone that made them: they are never uploaded.
+
+Google sign-in only works in builds made for your project: the released APK signs in with Google only on the maintainer's project. On your own project, use email codes, or build the app yourself with your Google client (see the README).
 
 ## 7. Keep the free project awake (optional)
 A free project pauses after **about 7 days without any activity**. Opening the app regularly keeps it awake.
