@@ -212,11 +212,11 @@ class UpdatedReceiver : BroadcastReceiver() {
         if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context,
                 android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val pending = goAsync()
-        val app = context.applicationContext as app.khutru.KhutruApp
-        app.container.appScope.launch {
+        val khutru = context.applicationContext as app.khutru.KhutruApp
+        khutru.container.appScope.launch {
             try {
                 // The app's language is set by the first screen; this runs before any, so read it here.
-                app.khutru.ui.i18n.Lang.nepali = app.container.settings.display.first().nepaliLanguage
+                app.khutru.ui.i18n.Lang.nepali = khutru.container.settings.display.first().nepaliLanguage
                 val t = app.khutru.ui.i18n.t("Khutru is updated to {0}", BuildConfig.VERSION_NAME)
                 val nm = context.getSystemService(android.app.NotificationManager::class.java)
                 nm.createNotificationChannel(android.app.NotificationChannel("updates", app.khutru.ui.i18n.t("App updates"),
