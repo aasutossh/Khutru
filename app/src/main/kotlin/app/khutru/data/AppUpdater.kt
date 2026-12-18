@@ -10,6 +10,8 @@ import app.khutru.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -144,7 +146,7 @@ class AppUpdater(private val context: Context) {
 
     internal fun installFinished(status: Int, message: String?) {
         val rel = (_state.value as? UpdateState.Installing)?.release
-        if (status == PackageInstaller.STATUS_SUCCESS) return // the app is replaced and restarted by Android
+        if (status == PackageInstaller.STATUS_SUCCESS) return // Android stops this app to replace it; UpdatedReceiver says so
         _state.value = if (status == PackageInstaller.STATUS_FAILURE_ABORTED) rel?.let { UpdateState.Available(it) } ?: UpdateState.Idle
             else UpdateState.Failed(
                 if (status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE)
@@ -196,6 +198,38 @@ class AppUpdater(private val context: Context) {
                 if (x != y) return x > y
             }
             return false
+        }
+    }
+}
+
+/**
+ * After an update Android leaves the person on the launcher with Khutru closed: a notification says it worked and
+ * opens the app. Release builds only (debug installs from a computer would show it on every run).
+ */
+class UpdatedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED || BuildConfig.TEST_TOOLS) return
+        if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context,
+                android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val pending = goAsync()
+        val app = context.applicationContext as app.khutru.KhutruApp
+        app.container.appScope.launch {
+            try {
+                // The app's language is set by the first screen; this runs before any, so read it here.
+                app.khutru.ui.i18n.Lang.nepali = app.container.settings.display.first().nepaliLanguage
+                val t = app.khutru.ui.i18n.t("Khutru is updated to {0}", BuildConfig.VERSION_NAME)
+                val nm = context.getSystemService(android.app.NotificationManager::class.java)
+                nm.createNotificationChannel(android.app.NotificationChannel("updates", app.khutru.ui.i18n.t("App updates"),
+                    android.app.NotificationManager.IMPORTANCE_DEFAULT))
+                val open = PendingIntent.getActivity(context, 7301, context.packageManager.getLaunchIntentForPackage(context.packageName),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                val n = androidx.core.app.NotificationCompat.Builder(context, "updates")
+                    .setSmallIcon(app.khutru.R.drawable.ic_stat_khutru)
+                    .setContentTitle(t)
+                    .setContentText(app.khutru.ui.i18n.t("Tap to open Khutru. Your entries are as you left them."))
+                    .setContentIntent(open).setAutoCancel(true).build()
+                try { androidx.core.app.NotificationManagerCompat.from(context).notify(7301, n) } catch (_: SecurityException) { }
+            } finally { pending.finish() }
         }
     }
 }

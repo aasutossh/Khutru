@@ -56,6 +56,15 @@
             android:name=".data.UpdateStatusReceiver"
             android:exported="false" />
 
+        <!-- After an update: a notification that opens the app again. -->
+        <receiver
+            android:name=".data.UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".widget.BalanceWidget"
             android:exported="false"

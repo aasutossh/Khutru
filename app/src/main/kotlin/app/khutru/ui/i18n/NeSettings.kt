@@ -71,6 +71,8 @@ internal val NeSettings: Map<String, String> = mapOf(
     "Your entries stay as they are." to "तपाईंका हिसाब जस्ताको तस्तै रहन्छन्।",
     "Allow installs from Khutru" to "Khutru लाई इन्स्टल गर्न दिनुहोस्",
     "Update to {0}" to "{0} मा अपडेट गर्नुहोस्",
+    "Khutru is updated to {0}" to "Khutru {0} मा अपडेट भयो",
+    "Tap to open Khutru. Your entries are as you left them." to "Khutru खोल्न थिच्नुहोस्। तपाईंका हिसाब जस्ताको तस्तै छन्।",
     "Check for updates" to "अपडेट छ कि हेर्नुहोस्",
     "This phone has Khutru {0}" to "यो फोनमा Khutru {0} छ",
     "Khutru looks for a newer version a few times a day and shows it on Home. Updating keeps all your entries." to
