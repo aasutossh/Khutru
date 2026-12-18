@@ -199,8 +199,12 @@ fun KhutruNav(
     // Opened straight onto a page (a setup choice, a join link, a notification): Home stays blank under it and the page
     // appears without a slide, so Home never flashes first. Home draws again once the page is fully in front.
     var holdHome by remember { mutableStateOf(openRoute != null && tabs.none { it.route == openRoute } && opens(openRoute)) }
+    // Wait for the page itself to be on screen, alone: before the first navigation the list can be empty of Home too.
+    val heldFor = remember { openRoute }
     if (holdHome) androidx.compose.runtime.LaunchedEffect(Unit) {
-        nav.visibleEntries.first { es -> es.isNotEmpty() && es.none { it.destination.route == Routes.HOME } }
+        kotlinx.coroutines.withTimeoutOrNull(3_000) {
+            nav.visibleEntries.first { es -> es.any { it.destination.route == heldFor } && es.none { it.destination.route == Routes.HOME } }
+        }
         holdHome = false
     }
     // Deep link from a notification. Only known top-level routes are accepted.

@@ -1,6 +1,8 @@
 package app.khutru
 
 import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.input.pointer.pointerInput
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -155,32 +157,52 @@ class MainActivity : FragmentActivity() {
                     LockScreen(this@MainActivity, sec) { lock.unlocked = true }
                     return@KhutruTheme
                 }
-                // Setup comes after the lock, so a locked app never shows it.
-                if (needsSetup == true && !inviteArrived) {
-                    CompositionLocalProvider(LocalDisplay provides display,
-                        app.khutru.settings.LocalFeatures provides container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features()).value) {
-                        app.khutru.ui.OnboardingScreen { end ->
-                            needsSetup = false
-                            val route = when (end) {
-                                app.khutru.ui.SetupEnd.CASHEW -> app.khutru.ui.Routes.CASHEW
-                                app.khutru.ui.SetupEnd.JOIN -> app.khutru.ui.Routes.JOIN
-                                app.khutru.ui.SetupEnd.SIGN_IN -> app.khutru.ui.Routes.SYNC
-                                app.khutru.ui.SetupEnd.HOME -> null
-                            }
-                            if (route != null) { setupDetour = route; openRoute = route }
-                        }
+                // Setup comes after the lock, so a locked app never shows it. A page picked in setup (Cashew, Join, Sign in)
+                // opens under the setup screen, which stays on top until that page is fully in front: no blank or Home
+                // frame shows between them.
+                val showSetup = needsSetup == true && !inviteArrived
+                var setupCover by remember { mutableStateOf(false) }
+                if (setupCover) LaunchedEffect(Unit) {
+                    val target = setupDetour
+                    // The picked page itself on screen, alone: before the first navigation the list can lack Home too.
+                    kotlinx.coroutines.withTimeoutOrNull(3_000) {
+                        nav.visibleEntries.first { es -> es.any { it.destination.route == target } && es.none { it.destination.route == app.khutru.ui.Routes.HOME } }
+                        // The page is drawn a frame after it counts as shown: let it reach the screen first.
+                        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
                     }
-                    return@KhutruTheme
+                    setupCover = false
                 }
                 val features by container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features())
-                androidx.compose.runtime.SideEffect { startupMark("gates passed, nav composing") }
                 CompositionLocalProvider(LocalDisplay provides display, app.khutru.settings.LocalFeatures provides features) {
-                    androidx.compose.runtime.key(displaySettings.nepaliLanguage, displaySettings.devanagariDigits) {
-                    KhutruNav(
-                        onTogglePrivacy = { scope.launch { container.settings.setPrivacyMode(!displaySettings.privacyMode) } },
-                        openRoute = openRoute, onRouteOpened = { openRoute = null },
-                        nav = nav,
-                    )
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                        if (!showSetup) {
+                            androidx.compose.runtime.SideEffect { startupMark("gates passed, nav composing") }
+                            androidx.compose.runtime.key(displaySettings.nepaliLanguage, displaySettings.devanagariDigits) {
+                                KhutruNav(
+                                    onTogglePrivacy = { scope.launch { container.settings.setPrivacyMode(!displaySettings.privacyMode) } },
+                                    openRoute = openRoute, onRouteOpened = { openRoute = null },
+                                    nav = nav,
+                                )
+                            }
+                        }
+                        if (showSetup || setupCover) {
+                            // While covering, it takes every touch so nothing reaches the page underneath.
+                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().then(
+                                if (setupCover) androidx.compose.ui.Modifier.pointerInput(Unit) {
+                                    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                                } else androidx.compose.ui.Modifier)) {
+                                app.khutru.ui.OnboardingScreen { end ->
+                                    val route = when (end) {
+                                        app.khutru.ui.SetupEnd.CASHEW -> app.khutru.ui.Routes.CASHEW
+                                        app.khutru.ui.SetupEnd.JOIN -> app.khutru.ui.Routes.JOIN
+                                        app.khutru.ui.SetupEnd.SIGN_IN -> app.khutru.ui.Routes.SYNC
+                                        app.khutru.ui.SetupEnd.HOME -> null
+                                    }
+                                    if (route != null) { setupDetour = route; openRoute = route; setupCover = true }
+                                    needsSetup = false
+                                }
+                            }
+                        }
                     }
                 }
             }
