@@ -13,7 +13,8 @@ APK=app/build/outputs/apk/release/app-release.apk
 [ -f "$APK" ] || { echo "no $APK: build it first"; exit 1; }
 # The APK must be this version: compare with the version inside it.
 BADGING=$(find .android-sdk/build-tools -name aapt2 | sort | tail -1)
-"$BADGING" dump badging "$APK" | grep -q "versionName='$VERSION'" || { echo "$APK is not version $VERSION: rebuild"; exit 1; }
+INFO=$("$BADGING" dump badging "$APK" 2>/dev/null || true)
+[[ "$INFO" == *"versionName='$VERSION'"* ]] || { echo "$APK is not version $VERSION: rebuild"; exit 1; }
 OUT=$(mktemp -d)
 cp "$APK" "$OUT/khutru-$VERSION.apk"
 SHA=$(sha256sum "$OUT/khutru-$VERSION.apk" | cut -d' ' -f1)
