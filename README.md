@@ -10,6 +10,18 @@ Khutru (from *khutruke*, the clay piggy bank) tracks multiple accounts, transfer
 
 Status: early development. See `docs/spec.md`.
 
+## Download
+
+**[Download Khutru for Android (latest version)](https://github.com/aasutossh/Khutru/releases/latest/download/khutru.apk)**
+
+Android 8 or newer. The link always gets the newest release; see [all releases](https://github.com/aasutossh/Khutru/releases) for what changed.
+
+1. Open the downloaded `khutru.apk`. If Android asks, allow your browser or Files app to install apps.
+2. Install it once. After that Khutru updates itself: when a new version is out, Home shows it and one tap installs it.
+   The first update asks you to allow installs from Khutru.
+
+To check a download, compare its SHA-256 with the `sha256:` line in that release's notes.
+
 ## Build
 
 Requires JDK 21 and the Android SDK (platform 37.2).
