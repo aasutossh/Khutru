@@ -86,8 +86,8 @@ class CashewImportTest {
         assertEquals(-200000L, net)
     }
 
-    /** Monthly NIC RD as Cashew keeps it: one paid row per month (times drifting, one past midnight), the next one unpaid. */
-    private fun rd(pk: String, month: Int, paid: Boolean, hour: Int = 21, day: Int = 15) = CashewTxn(pk, null, "NIC RD", -1000.0, "", "bills", null, "w1",
+    /** A monthly savings plan as Cashew keeps it: one paid row per month (times drifting, one past midnight), the next one unpaid. */
+    private fun rd(pk: String, month: Int, paid: Boolean, hour: Int = 21, day: Int = 15) = CashewTxn(pk, null, "Savings plan", -1000.0, "", "bills", null, "w1",
         LocalDateTime.of(2026, month, day, hour, 0).atZone(zone).toEpochSecond(), false, 2, paid, false,
         periodLength = 1, reoccurrence = 3, endDate = LocalDateTime.of(2028, 10, 8, 0, 0).atZone(zone).toEpochSecond())
 
@@ -95,7 +95,7 @@ class CashewImportTest {
         val p = plan(rd("a", 1, true), rd("b", 2, true), rd("c", 3, true, hour = 1, day = 16), rd("d", 4, false))
         assertEquals(3, p.entries.size) // the unpaid one is not an entry
         val r = p.rules.single()
-        assertEquals("NIC RD", r.name)
+        assertEquals("Savings plan", r.name)
         assertEquals(PlannedKind.EXPENSE, r.kind)
         assertEquals(100000L, r.amount)
         assertEquals(app.khutru.core.recurrence.Frequency.MONTHLY, r.freq)

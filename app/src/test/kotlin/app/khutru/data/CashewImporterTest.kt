@@ -109,42 +109,42 @@ class CashewImporterTest {
         assertEquals(0, r2.created); assertEquals(0, r2.newAccounts); assertEquals(0, r2.newCategories)
     }
 
-    /** Mama Shree: an income category in Cashew that also holds expenses; NIC RD: a monthly repeating payment still running. */
-    private fun withMamaShreeAndRd(): File = cashewFile().also { f ->
+    /** Family: an income category in Cashew that also holds expenses; Savings plan: a monthly repeating payment still running. */
+    private fun withFamilyAndSavings(): File = cashewFile().also { f ->
         SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READWRITE).use { s ->
-            s.execSQL("INSERT INTO categories VALUES ('c3','Mama Shree',NULL,NULL,NULL,1780000000,NULL,3,1,NULL,NULL)")
+            s.execSQL("INSERT INTO categories VALUES ('c3','Family',NULL,NULL,NULL,1780000000,NULL,3,1,NULL,NULL)")
             s.execSQL("INSERT INTO categories VALUES ('c4','Bills',NULL,NULL,NULL,1780000000,NULL,4,0,NULL,NULL)")
             fun tx(pk: String, name: String, amt: Double, cat: String, date: Long, type: Int?, paid: Int, period: Int? = null, re: Int? = null, end: Long? = null) =
                 s.execSQL("INSERT INTO transactions (transaction_pk,name,amount,note,category_fk,wallet_fk,date_created,income,type,paid,skip_paid,period_length,reoccurrence,end_date) VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?,?)",
                     arrayOf<Any?>(pk, name, amt, "", cat, "w2", date, if (amt > 0) 1 else 0, type, paid, period, re, end))
             (1..3).forEach { i ->
-                tx("m$i", "From mama", 10000.0, "c3", 1780000000L + i, null, 0)
-                tx("m${i + 3}", "To mama", -3000.0, "c3", 1780050000L + i, null, 0)
+                tx("m$i", "Received", 10000.0, "c3", 1780000000L + i, null, 0)
+                tx("m${i + 3}", "Sent", -3000.0, "c3", 1780050000L + i, null, 0)
             }
             tx("refund", "Momo refund", 100.0, "c1", 1780060000, null, 0) // one refund does not make Dining both-ways
             // 2026-05-15, 2026-06-15 paid; 2026-07-15 next. 1778860800 = 2026-05-15T16:00Z (21:45 in Kathmandu).
-            tx("r1", "NIC RD", -1000.0, "c4", 1778860800, 2, 1, 1, 3, 1854555300)
-            tx("r2", "NIC RD", -1000.0, "c4", 1781539200, 2, 1, 1, 3, 1854555300)
-            tx("r3", "NIC RD", -1000.0, "c4", 1784131200, 2, 0, 1, 3, 1854555300)
+            tx("r1", "Savings plan", -1000.0, "c4", 1778860800, 2, 1, 1, 3, 1854555300)
+            tx("r2", "Savings plan", -1000.0, "c4", 1781539200, 2, 1, 1, 3, 1854555300)
+            tx("r3", "Savings plan", -1000.0, "c4", 1784131200, 2, 0, 1, 3, 1854555300)
         }
     }
 
     @Test fun bothWaysCategoriesAndRunningRepeatsComeAcross() = runBlocking {
-        val preview = importer.read(Uri.fromFile(withMamaShreeAndRd()))
+        val preview = importer.read(Uri.fromFile(withFamilyAndSavings()))
         assertEquals(1, preview.newRules)
         assertEquals(setOf("c3"), preview.bothWays)
         val r = importer.import(preview)
         assertEquals(1, r.rules)
 
-        val mama = db.categories().all().single { it.name == "Mama Shree" }
-        assertEquals(CategoryType.BOTH, mama.type)
+        val family =db.categories().all().single { it.name == "Family" }
+        assertEquals(CategoryType.BOTH, family.type)
         assertEquals(CategoryType.EXPENSE, db.categories().all().single { it.name == "Dining" }.type)
         val out = db.txns().findBySourceRef("cashew:m4")!!
         assertEquals(TxnType.EXPENSE, out.type)
-        assertEquals(mama.id, db.txns().get(out.id)!!.lines.single().categoryId)
+        assertEquals(family.id, db.txns().get(out.id)!!.lines.single().categoryId)
 
         val rule = db.recurring().active().single()
-        assertEquals("NIC RD", rule.name); assertEquals("MONTHLY", rule.freq)
+        assertEquals("Savings plan", rule.name); assertEquals("MONTHLY", rule.freq)
         assertEquals(java.time.LocalDate.of(2026, 5, 15), java.time.Instant.ofEpochMilli(rule.anchorDate).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
         val t = recurring.template(rule)!!
         assertEquals(100000L, t.amount); assertEquals(TxnType.EXPENSE, t.type)
@@ -154,25 +154,25 @@ class CashewImporterTest {
         assertEquals(null, db.txns().findBySourceRef("cashew:r3"))
 
         // Imported before: nothing more to add; undo takes the rule away with the entries.
-        assertEquals(0, importer.read(Uri.fromFile(withMamaShreeAndRd())).newRules)
+        assertEquals(0, importer.read(Uri.fromFile(withFamilyAndSavings())).newRules)
         importer.undo()
         assertTrue(db.recurring().active().isEmpty())
     }
 
     /** Someone who imported before this version: the same file widens the category and adds the rule. */
     @Test fun reimportAddsWhatEarlierVersionsLeftOut() = runBlocking {
-        val first = importer.import(importer.read(Uri.fromFile(withMamaShreeAndRd())))
+        val first = importer.import(importer.read(Uri.fromFile(withFamilyAndSavings())))
         assertEquals(1, first.rules)
         // Pretend an older import: one-way category, no rule.
-        val mama = db.categories().all().single { it.name == "Mama Shree" }
-        db.categories().upsert(mama.copy(type = CategoryType.INCOME))
+        val family =db.categories().all().single { it.name == "Family" }
+        db.categories().upsert(family.copy(type = CategoryType.INCOME))
         db.recurring().active().forEach { recurring.delete(it.id) }
-        val again = importer.read(Uri.fromFile(withMamaShreeAndRd()))
+        val again = importer.read(Uri.fromFile(withFamilyAndSavings()))
         assertEquals(1, again.toWiden)
         assertEquals(0, again.newRules) // a rule deleted since is not brought back
         importer.import(again)
-        assertEquals(CategoryType.BOTH, db.categories().all().single { it.name == "Mama Shree" }.type)
-        assertEquals(1, db.categories().all().count { it.name == "Mama Shree" && !it.deleted })
+        assertEquals(CategoryType.BOTH, db.categories().all().single { it.name == "Family" }.type)
+        assertEquals(1, db.categories().all().count { it.name == "Family" && !it.deleted })
     }
 
     @Test fun rejectsNonSqliteFile() = runBlocking {
