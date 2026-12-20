@@ -293,4 +293,13 @@ internal val NeReports: Map<String, String> = mapOf(
     "▲ {0} more than last year" to "▲ गत वर्षभन्दा {0} बढी",
     "▼ {0} less than last year" to "▼ गत वर्षभन्दा {0} कम",
     "Money flow. In: {0}. Out: {1}" to "पैसाको बहाव। आम्दानी: {0}। खर्च: {1}",
+    "Income: {0}" to "आम्दानी: {0}",
+    "No income in this period." to "यो अवधिमा आम्दानी छैन।",
+    "Net" to "बाँकी",
+    "{0}: in and out" to "{0}: आम्दानी र खर्च",
+    "About {0} a month, in minus out" to "महिनाको करिब {0}, आम्दानी घटाउ खर्च",
+    "Received in {0}" to "{0} मा आम्दानी",
+    "{0} of all income · about {1} a month" to "सबै आम्दानीको {0} · महिनाको करिब {1}",
+    "In {0} · out {1}" to "आम्दानी {0} · खर्च {1}",
+    "Most received from" to "सबैभन्दा धेरै आम्दानी भएको",
 )

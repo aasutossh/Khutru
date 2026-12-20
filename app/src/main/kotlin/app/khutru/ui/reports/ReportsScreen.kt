@@ -372,7 +372,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
             chargesYear = if (inp.choice == RangeChoice.THIS_FY) emptyList() else chargesIn(periods.resolve(RangePreset.THIS_FISCAL_YEAR, today)),
             flow = r.incomeExpense(range, bucket),
             expenseSlices = r.categoryBreakdown(range, income = false, parentId = inp.drill?.first),
-            incomeSlices = r.categoryBreakdown(range, income = true),
+            incomeSlices = r.categoryBreakdown(range, income = true, parentId = inp.drill?.first),
             drillParent = inp.drill?.first, drillName = inp.drill?.second,
             withChildren = cats.filter { !it.deleted }.mapNotNullTo(HashSet()) { it.parentId },
             worth = r.netWorth(worthRange, PeriodType.MONTH),
@@ -823,19 +823,33 @@ private fun Metric(label: String, value: String, color: Color, modifier: Modifie
 private fun CategoryCard(s: ReportsState, act: ReportActions) {
     val d = LocalDisplay.current
     val drilled = s.drillName != null
+    // Spending or income; with no choice made, income shows when there is income but no spending (an income category
+    // picked in the filter, say), so the card never says "no expenses" over money that came in.
+    var picked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val income = picked ?: (s.expenseSlices.isEmpty() && s.incomeSlices.isNotEmpty())
+    val slices = if (income) s.incomeSlices else s.expenseSlices
     KCard {
         KCardTitle(
-            if (drilled) t("Spending: {0}", s.drillName) else t("Spending by category"),
+            when {
+                drilled && income -> t("Income: {0}", s.drillName)
+                drilled -> t("Spending: {0}", s.drillName)
+                income -> t("Income by category")
+                else -> t("Spending by category")
+            },
             action = if (drilled) ({ TextButton(onClick = act.onDrillUp) { Text(t("All categories")) } }) else null,
         )
-        if (s.expenseSlices.isEmpty()) {
-            ChartCaption(t("No expenses in this period."))
+        if (s.incomeSlices.isNotEmpty() || income) {
+            KChoiceChips(listOf(false to t("Spending"), true to t("Income")), income, { picked = it })
+        }
+        if (slices.isEmpty()) {
+            ChartCaption(if (income) t("No income in this period.") else t("No expenses in this period."))
             return@KCard
         }
-        val total = s.expenseSlices.sumOf { it.amount }
+        val total = slices.sumOf { it.amount }
         val range = s.range
+        val kind = if (income) TxnType.INCOME else TxnType.EXPENSE
         fun entries(title: String, cat: String, exact: Boolean = false) {
-            if (range != null) act.onOpenEntries(entriesRoute(title, range, TxnType.EXPENSE, category = cat, person = s.personFilter, exact = exact))
+            if (range != null) act.onOpenEntries(entriesRoute(title, range, kind, category = cat, person = s.personFilter, exact = exact))
         }
         s.drillParent?.let { id -> KNavRow(t("All entries in {0}", s.drillName), onClick = { entries(s.drillName ?: t("Entries"), id) }) }
         fun open(sl: app.khutru.core.report.Slice) {
@@ -847,10 +861,10 @@ private fun CategoryCard(s: ReportsState, act: ReportActions) {
                 else -> entries(engineName(id, sl.name), id, exact = drilled && id == s.drillParent)
             }
         }
-        LabeledDonut(s.expenseSlices.mapIndexed { i, sl -> DonutSlice(engineName(sl.categoryId, sl.name), sl.amount, chartColor(i)) },
-            center = t("Spent") to d.money(total, compact = true),
-            onSlice = { open(s.expenseSlices[it]) })
-        ShareList(s.expenseSlices.mapIndexed { i, sl ->
+        LabeledDonut(slices.mapIndexed { i, sl -> DonutSlice(engineName(sl.categoryId, sl.name), sl.amount, chartColor(i)) },
+            center = (if (income) t("Received") else t("Spent")) to d.money(total, compact = true),
+            onSlice = { open(slices[it]) })
+        ShareList(slices.mapIndexed { i, sl ->
             ShareRow(engineName(sl.categoryId, sl.name), sl.amount, sl.share, chartColor(i), onClick = { open(sl) })
         })
         s.drillParent?.let { id -> KNavRow(t("12-month report"), onClick = { act.onOpenFocus("category", id) }) }

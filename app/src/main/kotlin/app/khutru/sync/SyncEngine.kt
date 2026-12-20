@@ -90,11 +90,12 @@ class SyncEngine(private val db: KhutruDatabase) {
             SELECT oc.id FROM category mc
               JOIN txn t ON t.id = txn_line.txnId
               JOIN account a ON a.id = t.accountId
-              JOIN category oc ON oc.ownerId = a.ownerId AND oc.deleted = 0 AND oc.type = mc.type AND lower(oc.name) = lower(mc.name)
+              JOIN category oc ON oc.ownerId = a.ownerId AND oc.deleted = 0 AND (oc.type = mc.type OR oc.type = 'BOTH' OR mc.type = 'BOTH') AND lower(oc.name) = lower(mc.name)
               LEFT JOIN category mp ON mp.id = mc.parentId
               LEFT JOIN category op ON op.id = oc.parentId
             WHERE mc.id = txn_line.categoryId
               AND ((mp.id IS NULL AND op.id IS NULL) OR lower(mp.name) = lower(op.name))
+            ORDER BY oc.type = mc.type DESC
             LIMIT 1)
         WHERE dirty = 1 AND categoryId IS NOT NULL
           AND (SELECT c.ownerId FROM category c WHERE c.id = txn_line.categoryId) IS NOT

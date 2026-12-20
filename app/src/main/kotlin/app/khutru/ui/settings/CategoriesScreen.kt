@@ -64,6 +64,7 @@ import app.khutru.ui.components.KConfirmSheet
 import app.khutru.ui.components.KSheet
 import app.khutru.ui.components.KSheetOption
 import app.khutru.ui.components.KSheetOptions
+import app.khutru.ui.components.KToggleRow
 import app.khutru.ui.components.KCard
 import app.khutru.ui.components.KChoiceChips
 import app.khutru.ui.components.KDivider
@@ -98,6 +99,11 @@ class CategoriesViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun save(e: CategoryEntity) = viewModelScope.launch { c.categories.save(e) }
+    /** Saves an edited top-level category; a changed kind carries to its subcategories. */
+    fun save(e: CategoryEntity, type: CategoryType) = viewModelScope.launch {
+        c.categories.save(e)
+        if (type != e.type && e.parentId == null) c.categories.setType(e.id, type)
+    }
     fun create(name: String, type: CategoryType, parentId: String?, icon: String?, color: Int?) =
         viewModelScope.launch { c.categories.create(name, type, parentId, icon, color) }
     fun delete(id: String) = viewModelScope.launch { c.categories.deleteUnused(id) }
@@ -119,7 +125,8 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
     var editing by remember { mutableStateOf<Editing?>(null) }
     var merging by remember { mutableStateOf<CategoryEntity?>(null) }
     val type = if (tab == 0) CategoryType.EXPENSE else CategoryType.INCOME
-    val shown = tree.filter { it.cat.type == type }
+    // Both-ways categories show on both tabs.
+    val shown = tree.filter { it.cat.type.fits(type) }
     val (active, archived) = shown.partition { !it.cat.archived }
 
     KPage(
@@ -147,11 +154,12 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
     }
 
     editing?.let { e ->
-        CategorySheet(e, onDismiss = { editing = null },
-            onSave = { name, icon, color ->
+        CategorySheet(e, type, onDismiss = { editing = null },
+            onSave = { name, icon, color, kind ->
                 when (e) {
-                    is Editing.Existing -> vm.save(e.cat.copy(name = name, icon = icon, color = color))
-                    is Editing.New -> vm.create(name, e.type, e.parent?.id, icon ?: e.parent?.icon, color ?: e.parent?.color)
+                    is Editing.Existing -> vm.save(e.cat.copy(name = name, icon = icon, color = color), kind)
+                    // A subcategory is always of its parent's kind.
+                    is Editing.New -> vm.create(name, e.parent?.type ?: kind, e.parent?.id, icon ?: e.parent?.icon, color ?: e.parent?.color)
                 }
                 editing = null
             },
@@ -161,7 +169,7 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
         )
     }
     merging?.let { from ->
-        val targets = tree.filter { it.cat.type == from.type }.flatMap { n -> listOf(n.cat) + n.children.map { it.first } }
+        val targets = tree.filter { it.cat.type == from.type || it.cat.type == CategoryType.BOTH }.flatMap { n -> listOf(n.cat) + n.children.map { it.first } }
             .filter { it.id != from.id && it.parentId != from.id && !it.archived }
         val names = tree.flatMap { n -> listOf(n.cat) + n.children.map { it.first } }.associate { it.id to it.name }
         KSheet(t("Merge \"{0}\" into…", from.name), onDismiss = { merging = null }) {
@@ -189,7 +197,8 @@ private fun CategoryCard(node: CategoryNode, onEdit: (Editing) -> Unit, onAddSub
             IconBadge(KIcons.of(node.cat.icon), color, size = 36.dp)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(node.cat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(entries(node.uses + node.children.sumOf { it.second }), style = MaterialTheme.typography.bodySmall,
+                val n = entries(node.uses + node.children.sumOf { it.second })
+                Text(if (node.cat.type == CategoryType.BOTH) t("{0} · income and spending", n) else n, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = onAddSub) { Icon(Icons.Filled.Add, t("Add subcategory to {0}", node.cat.name)) }
@@ -210,12 +219,13 @@ private fun CategoryCard(node: CategoryNode, onEdit: (Editing) -> Unit, onAddSub
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun CategorySheet(
-    e: Editing, onDismiss: () -> Unit, onSave: (String, String?, Int?) -> Unit,
+    e: Editing, tabType: CategoryType, onDismiss: () -> Unit, onSave: (String, String?, Int?, CategoryType) -> Unit,
     onArchive: () -> Unit, onDelete: () -> Unit, onMerge: () -> Unit,
 ) {
     val existing = (e as? Editing.Existing)?.cat
     val parent = (e as? Editing.New)?.parent
     val isSub = existing?.parentId != null || parent != null
+    var kind by remember { mutableStateOf(existing?.type ?: tabType) }
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var icon by remember { mutableStateOf(existing?.icon) }
     var color by remember { mutableStateOf(existing?.color) }
@@ -225,7 +235,7 @@ private fun CategorySheet(
         onDismiss = onDismiss,
         primaryLabel = if (existing != null) t("Save") else t("Add category"),
         primaryEnabled = name.isNotBlank(),
-        onPrimary = { onSave(name.trim(), icon, color) },
+        onPrimary = { onSave(name.trim(), icon, color, kind) },
     ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!isSub) {
@@ -234,6 +244,10 @@ private fun CategorySheet(
                 }
                 KField(name, { name = it.take(40) }, t("Name"), Modifier.weight(1f))
             }
+            // Money that goes both ways with the same person or thing (a relative, a side business) stays in one category.
+            if (!isSub) KToggleRow(t("For income and spending"), kind == CategoryType.BOTH,
+                { on -> kind = if (on) CategoryType.BOTH else existing?.type?.takeIf { it != CategoryType.BOTH } ?: tabType },
+                subtitle = t("Offered when you add income and when you add an expense"))
             if (!isSub) KMoreOptions(
                 title = t("Icon and colour"),
                 summary = listOfNotNull(t("Icon chosen").takeIf { icon != null }, t("colour chosen").takeIf { color != null })

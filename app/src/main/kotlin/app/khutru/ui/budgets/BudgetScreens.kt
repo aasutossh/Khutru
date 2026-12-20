@@ -294,7 +294,7 @@ fun EditBudgetScreen(onDone: () -> Unit, vm: EditBudgetViewModel = viewModel(fac
             KCard {
                 // Only the chosen categories are listed; the full list opens on request, so the form stays short.
                 var picking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-                val all = categories.filter { it.type == CategoryType.EXPENSE && it.parentId == null && !it.archived }.sortedBy { it.sort }
+                val all = categories.filter { it.type.fits(CategoryType.EXPENSE) && it.parentId == null && !it.archived }.sortedBy { it.sort }
                 KCardTitle(t("What it covers"), if (f.categoryIds.isEmpty()) t("All spending")
                     else tCount(f.categoryIds.size, "{0} category, with its subcategories", "{0} categories, with their subcategories"),
                     action = { androidx.compose.material3.TextButton(onClick = { picking = !picking }) { Text(if (picking) t("Done") else t("Choose")) } })

@@ -109,7 +109,11 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
     KPage(
         title = t("Import from Cashew"), onBack = onBack,
         bottomBar = {
-            if (preview != null) KBottomAction(tCount(toImport, "Import {0} entry", "Import {0} entries"), enabled = !ui.busy && toImport > 0, onClick = vm::import,
+            // Imported before: the same file can still add what earlier versions left out (recurring payments, both-ways categories).
+            if (preview != null) KBottomAction(
+                if (toImport == 0 && (preview.newRules > 0 || preview.toWiden > 0)) t("Add what is missing")
+                else tCount(toImport, "Import {0} entry", "Import {0} entries"),
+                enabled = !ui.busy && (toImport > 0 || preview.newRules > 0 || preview.toWiden > 0), onClick = vm::import,
                 secondary = t("Other file") to chooseFile)
             // Once imported, the way on is out (to Home when it came from setup); another file is the side option.
             else if (ui.result != null) KBottomAction(t("Done"), enabled = !ui.busy, onClick = onBack, secondary = t("Choose another file") to chooseFile)
@@ -143,8 +147,11 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
                         Text(t("Not imported: {0}", reasons.entries.joinToString { "${it.value} ${t(it.key)}" }), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (p.alreadyImported > 0) Text(t("{0} entries were imported before and will be skipped.", p.alreadyImported), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(t("Lent/borrowed entries come in as plain money in/out titled \"Lent:\" / \"Borrowed:\". Cashew subscriptions are not " +
-                        "turned into bills; add those under Bills & subscriptions."), style = MaterialTheme.typography.bodySmall,
+                    if (p.plan.rules.isNotEmpty()) Text(t("{0} repeating payments become recurring payments: {1}", p.plan.rules.size,
+                        p.plan.rules.joinToString { it.name }))
+                    if (p.bothWays.isNotEmpty()) Text(t("{0} categories hold income and spending; they are kept for both.", p.bothWays.size))
+                    Text(t("Lent/borrowed entries come in as plain money in/out titled \"Lent:\" / \"Borrowed:\". Running subscriptions and " +
+                        "repeating payments come in under Bills & subscriptions, with their past payments marked paid."), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -153,7 +160,8 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
         ui.result?.let { r ->
             item(key = "result") {
                 KCard {
-                    KCardTitle(t("Imported {0} entries", r.created), t("{0} new accounts, {1} new categories.", r.newAccounts, r.newCategories))
+                    KCardTitle(t("Imported {0} entries", r.created), t("{0} new accounts, {1} new categories.", r.newAccounts, r.newCategories) +
+                        (if (r.rules > 0) " " + t("{0} recurring payments added.", r.rules) else ""))
                     Text(t("Balance check"), style = MaterialTheme.typography.labelLarge)
                     r.checks.forEach { ch ->
                         val ccy = d.currency(ch.currency)

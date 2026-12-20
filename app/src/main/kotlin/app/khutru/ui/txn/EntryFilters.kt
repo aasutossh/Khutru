@@ -158,11 +158,12 @@ internal fun EntryFilterSheet(
         if (showCategory && catTypes.isNotEmpty()) {
             Section(Icons.Filled.Category, t("Category"))
             val live = choices.categories.values.filter { !it.archived && !it.deleted }
-            catTypes.forEach { type ->
-                val tops = live.filter { it.type == type && it.parentId == null }.sortedBy { it.sort }
-                if (tops.isEmpty()) return@forEach
-                if (catTypes.size > 1) Text(t(if (type == CategoryType.EXPENSE) "Spending" else "Income"), Modifier.padding(start = 4.dp),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Both-ways categories get their own group, so each shows once.
+            val groups = (catTypes + CategoryType.BOTH).map { type -> type to live.filter { it.type == type && it.parentId == null }.sortedBy { it.sort } }
+                .filter { it.second.isNotEmpty() }
+            groups.forEach { (type, tops) ->
+                if (groups.size > 1) Text(t(when (type) { CategoryType.EXPENSE -> "Spending"; CategoryType.INCOME -> "Income"; CategoryType.BOTH -> "In and out" }),
+                    Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Chips {
                     tops.forEach { c -> CategoryChip(c, c.id in f.categories) { onFilter(f.copy(categories = f.categories.toggle(c.id))) } }
                 }
@@ -219,7 +220,7 @@ internal fun EntryFilterSheet(
         }
     }
     if (pickSub) {
-        CategoryPickerSheet(choices.categories.values.filter { !it.archived && !it.deleted && it.type in catTypes }, onDismiss = { pickSub = false }) { id ->
+        CategoryPickerSheet(choices.categories.values.filter { !it.archived && !it.deleted && catTypes.any { k -> it.type.fits(k) } }, onDismiss = { pickSub = false }) { id ->
             pickSub = false; onFilter(f.copy(categories = f.categories + (id ?: NOT_SET)))
         }
     }

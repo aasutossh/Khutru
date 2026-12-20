@@ -2,7 +2,11 @@ package app.khutru.core.importer
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import app.khutru.core.recurrence.Frequency
+import app.khutru.core.recurrence.Recurrence
+import app.khutru.core.recurrence.RecurrenceRule
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -34,6 +38,35 @@ data class CashewTxn(
     val skipPaid: Boolean,
     /** Raw date_time_modified: for a settled credit/debt, roughly when it was settled. */
     val modified: Any? = null,
+    /** Repeat every [periodLength] of [reoccurrence] (BudgetReoccurence index: 0 custom, 1 daily, 2 weekly, 3 monthly, 4 yearly). */
+    val periodLength: Int? = null,
+    val reoccurrence: Int? = null,
+    /** Raw end_date of a repeating row: no payments after it. */
+    val endDate: Any? = null,
+)
+
+/**
+ * A Cashew subscription or repeating payment that is still running, as a Khutru recurring rule. Cashew keeps one row
+ * per payment and the next unpaid one; the paid ones are imported as entries and linked to the rule by [paid].
+ */
+data class PlannedRule(
+    /** Stable across imports of the same backup: the first payment's row pk. */
+    val key: String,
+    val name: String,
+    val kind: PlannedKind,
+    val walletPk: String,
+    val categoryPk: String?,
+    /** Minor units, positive. */
+    val amount: Long,
+    val freq: Frequency,
+    val interval: Int,
+    val anchor: LocalDate,
+    val endDate: LocalDate?,
+    val subscription: Boolean,
+    /** The next payment Cashew is waiting for. */
+    val next: LocalDate,
+    /** Imported payment (sourceRef) → the scheduled payment (epoch day) it paid. */
+    val paid: Map<String, Long>,
 )
 
 enum class PlannedKind { EXPENSE, INCOME, TRANSFER, ADJUSTMENT }
@@ -60,6 +93,8 @@ data class CashewPlan(
     val skipped: List<SkippedRow>,
     /** Cashew's own balance per wallet (sum of counted amounts), minor units, for the after-import check. */
     val expectedBalance: Map<String, Long>,
+    /** Subscriptions and repeating payments still running in Cashew. */
+    val rules: List<PlannedRule> = emptyList(),
 ) {
     val transfers: Int get() = entries.count { it.kind == PlannedKind.TRANSFER }
 }
@@ -176,6 +211,42 @@ object CashewImport {
                     "Settled in Cashew", t.subCategoryPk ?: t.categoryPk)
             }
         }
-        return CashewPlan(entries.sortedBy { it.epochMillis }, skipped, expected)
+        val imported = entries.mapTo(HashSet()) { it.sourceRef }
+        return CashewPlan(entries.sortedBy { it.epochMillis }, skipped, expected, rules(txns, walletBy, decimalsOf, zone, imported))
+    }
+
+    /**
+     * Cashew has no series id: one series is the subscription/repeating rows with the same account, category, title,
+     * amount and repeat. A series becomes a rule only while it runs, i.e. has an unpaid, unskipped next payment that
+     * is not past its end date; custom repeats (no fixed period) are left out.
+     */
+    private fun rules(txns: List<CashewTxn>, walletBy: Map<String, CashewWallet>, decimalsOf: (CashewWallet) -> Int, zone: ZoneId,
+                      imported: Set<String>): List<PlannedRule> {
+        fun day(raw: Any?) = toMillis(raw, zone)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        val series = txns.filter { (it.type == 1 || it.type == 2) && it.reoccurrence in 1..4 && it.walletPk in walletBy && day(it.date) != null }
+            .groupBy { listOf(it.walletPk, it.subCategoryPk ?: it.categoryPk, it.name.trim().lowercase(), it.amount, it.type, it.periodLength, it.reoccurrence) }
+        return series.values.mapNotNull { rows ->
+            val sorted = rows.sortedBy { day(it.date) }
+            val first = sorted.first()
+            val end = day(first.endDate)
+            val next = sorted.filter { !it.paid && !it.skipPaid }.mapNotNull { day(it.date) }.minOrNull() ?: return@mapNotNull null
+            if (end != null && next.isAfter(end)) return@mapNotNull null
+            val freq = when (first.reoccurrence) { 1 -> Frequency.DAILY; 2 -> Frequency.WEEKLY; 3 -> Frequency.MONTHLY; else -> Frequency.YEARLY }
+            val rule = RecurrenceRule(freq, day(first.date)!!, (first.periodLength ?: 1).coerceAtLeast(1), endDate = end)
+            // Each paid row pays the nearest scheduled date not yet taken (Cashew rows drift by hours, even a day).
+            val dates = Recurrence.series(rule).takeWhile { !it.isAfter(next) }.toMutableList()
+            val paid = LinkedHashMap<String, Long>()
+            for (r in sorted.filter { it.paid && !it.skipPaid && "cashew:${it.pk}" in imported }) {
+                val d = day(r.date)!!
+                val at = dates.minByOrNull { kotlin.math.abs(it.toEpochDay() - d.toEpochDay()) } ?: continue
+                dates.remove(at); paid["cashew:${r.pk}"] = at.toEpochDay()
+            }
+            val minor = toMinor(first.amount, decimalsOf(walletBy.getValue(first.walletPk)))
+            if (minor == 0L) return@mapNotNull null
+            PlannedRule("cashew:rule:${first.pk}", first.name.trim().ifBlank { "Repeating payment" },
+                if (minor < 0) PlannedKind.EXPENSE else PlannedKind.INCOME, first.walletPk,
+                (first.subCategoryPk ?: first.categoryPk).takeIf { it != BALANCE_CORRECTION_PK }, kotlin.math.abs(minor),
+                freq, rule.interval, rule.anchor, end, first.type == 1, next, paid)
+        }
     }
 }

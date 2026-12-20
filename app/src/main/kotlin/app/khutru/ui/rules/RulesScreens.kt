@@ -386,7 +386,7 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
         }
     }
     if (pickCategory) CategoryPickerSheet(
-        categories = cats.filter { it.type == (if (f.direction == Direction.CREDIT) CategoryType.INCOME else CategoryType.EXPENSE) && !it.archived },
+        categories = cats.filter { it.type.fits(if (f.direction == Direction.CREDIT) CategoryType.INCOME else CategoryType.EXPENSE) && !it.archived },
         onDismiss = { pickCategory = false },
         onPick = { id -> vm.update { it.copy(categoryId = id) }; pickCategory = false },
     )

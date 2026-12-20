@@ -14,7 +14,13 @@ import androidx.room.PrimaryKey
 
 enum class AccountKind { NORMAL, CREDIT_CARD, LOAN }
 enum class AccountSubtype { CASH, BANK, WALLET, COOPERATIVE, RETIREMENT_FUND, FIXED_DEPOSIT, OTHER }
-enum class CategoryType { EXPENSE, INCOME }
+/** BOTH: one category for money in and out (a relative, a side business), offered for income and for expenses. */
+enum class CategoryType {
+    EXPENSE, INCOME, BOTH;
+
+    /** Whether this category can be picked where [kind] (EXPENSE or INCOME) categories are listed. */
+    fun fits(kind: CategoryType): Boolean = this == BOTH || kind == BOTH || this == kind
+}
 enum class TxnType { EXPENSE, INCOME, TRANSFER, ADJUSTMENT }
 enum class TxnStatus { POSTED, DUE, SKIPPED }
 enum class TxnSource { MANUAL, SMS, NOTIFICATION, IMPORT, RECURRING }

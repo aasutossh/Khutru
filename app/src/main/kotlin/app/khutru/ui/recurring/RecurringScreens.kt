@@ -501,7 +501,7 @@ fun EditRecurringScreen(
     }
 
     if (pickCategory) CategoryPickerSheet(
-        categories = categories.filter { it.type == (if (f.type == TxnType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE) && !it.archived },
+        categories = categories.filter { it.type.fits(if (f.type == TxnType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE) && !it.archived },
         onDismiss = { pickCategory = false },
         onPick = { id -> vm.update { it.copy(categoryId = id) }; pickCategory = false },
     )

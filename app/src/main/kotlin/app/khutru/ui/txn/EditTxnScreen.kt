@@ -565,7 +565,7 @@ fun EditTxnScreen(
 
     pickCategoryFor?.let { target ->
         CategoryPickerSheet(
-            categories = categories.filter { it.type == vm.categoryTypeFor(s.type) && !it.archived },
+            categories = categories.filter { it.type.fits(vm.categoryTypeFor(s.type)) && !it.archived },
             onDismiss = { pickCategoryFor = null },
             onPick = { id ->
                 if (target == "main") vm.setCategory(id)

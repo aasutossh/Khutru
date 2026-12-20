@@ -202,7 +202,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
             }
         }
     }
-    assigning?.let { p -> AssignSheet(p, categories.filter { it.type == CategoryType.EXPENSE && !it.archived },
+    assigning?.let { p -> AssignSheet(p, categories.filter { it.type.fits(CategoryType.EXPENSE) && !it.archived },
         onDismiss = { assigning = null }) { ids, onlyUnset, asDefault -> vm.assign(p.id, ids, onlyUnset, asDefault); assigning = null } }
     linking?.let { p -> LinkDialog(p, me, vm, onDismiss = { linking = null }) }
     val inviting by vm.inviting.collectAsStateWithLifecycle()

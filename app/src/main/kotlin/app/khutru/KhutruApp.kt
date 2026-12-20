@@ -111,7 +111,7 @@ class AppContainer(app: Application) {
     val rules = RuleRepository(db, session)
     val templates = TemplateRepository(db, session)
     val tags = TagRepository(db, session, settings)
-    val cashew = CashewImporter(app, db, accounts, categories, txns, settings, session)
+    val cashew = CashewImporter(app, db, accounts, categories, txns, settings, session, recurring)
     val receipts = ReceiptRepository(app, db, session)
     val sync = SyncRepository(settings, session, db, receipts::fileFor)
     val family = FamilyRepository(db, sync, session)

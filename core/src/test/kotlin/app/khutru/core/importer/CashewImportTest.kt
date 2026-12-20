@@ -85,4 +85,34 @@ class CashewImportTest {
         val net = p.entries.sumOf { if (it.kind == PlannedKind.INCOME) it.amount else -it.amount }
         assertEquals(-200000L, net)
     }
+
+    /** Monthly NIC RD as Cashew keeps it: one paid row per month (times drifting, one past midnight), the next one unpaid. */
+    private fun rd(pk: String, month: Int, paid: Boolean, hour: Int = 21, day: Int = 15) = CashewTxn(pk, null, "NIC RD", -1000.0, "", "bills", null, "w1",
+        LocalDateTime.of(2026, month, day, hour, 0).atZone(zone).toEpochSecond(), false, 2, paid, false,
+        periodLength = 1, reoccurrence = 3, endDate = LocalDateTime.of(2028, 10, 8, 0, 0).atZone(zone).toEpochSecond())
+
+    @Test fun runningRepeatingPaymentBecomesARuleWithItsPaymentsLinked() {
+        val p = plan(rd("a", 1, true), rd("b", 2, true), rd("c", 3, true, hour = 1, day = 16), rd("d", 4, false))
+        assertEquals(3, p.entries.size) // the unpaid one is not an entry
+        val r = p.rules.single()
+        assertEquals("NIC RD", r.name)
+        assertEquals(PlannedKind.EXPENSE, r.kind)
+        assertEquals(100000L, r.amount)
+        assertEquals(app.khutru.core.recurrence.Frequency.MONTHLY, r.freq)
+        assertEquals(java.time.LocalDate.of(2026, 1, 15), r.anchor)
+        assertEquals(java.time.LocalDate.of(2026, 4, 15), r.next)
+        assertEquals(java.time.LocalDate.of(2028, 10, 8), r.endDate)
+        // The row a day late still pays March 15.
+        assertEquals(mapOf("cashew:a" to "2026-01-15", "cashew:b" to "2026-02-15", "cashew:c" to "2026-03-15"),
+            r.paid.mapValues { java.time.LocalDate.ofEpochDay(it.value).toString() })
+        assertEquals("cashew:rule:a", r.key)
+    }
+
+    @Test fun stoppedOrCustomSeriesAreNotRules() {
+        assertTrue(plan(rd("a", 1, true), rd("b", 2, true)).rules.isEmpty()) // nothing pending: stopped in Cashew
+        val custom = rd("c", 3, false).copy(reoccurrence = 0)
+        assertTrue(plan(rd("a", 1, true), custom).rules.isEmpty())
+        val ended = rd("d", 4, false).copy(endDate = LocalDateTime.of(2026, 3, 31, 0, 0).atZone(zone).toEpochSecond())
+        assertTrue(plan(rd("a", 1, true).copy(endDate = ended.endDate), ended).rules.isEmpty())
+    }
 }

@@ -249,10 +249,24 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
             }
         }
 
-    /** Top titles within one category (and its subcategories). */
-    fun topTitlesIn(range: DateRange, categoryId: String, limit: Int = 8): List<PayeeTotal> {
+    /** Money in and out of one category (and its subcategories) per period: for categories used both ways. */
+    fun categoryFlow(range: DateRange, categoryId: String, bucket: PeriodType = PeriodType.MONTH): List<FlowBucket> {
         fun inCat(id: String?) = id == categoryId || ledger.topOf(id) == categoryId || (id != null && ledger.categories[id]?.parentId == categoryId)
-        return ledger.flowsIn(range).filter { e -> e.type == EntryType.EXPENSE && e.title.isNotBlank() && e.lines.any { inCat(it.categoryId) } }
+        return periods.buckets(range, bucket, clip = true).map { p ->
+            var inc = 0L; var exp = 0L
+            ledger.flowsIn(p.range).forEach { e ->
+                val sum = e.lines.filter { inCat(it.categoryId) }.sumOf { it.amount }
+                when (e.type) { EntryType.INCOME -> inc += sum; EntryType.EXPENSE -> exp += sum; else -> Unit }
+            }
+            FlowBucket(p, inc, exp)
+        }
+    }
+
+    /** Top titles within one category (and its subcategories): its expenses, or its income with [income]. */
+    fun topTitlesIn(range: DateRange, categoryId: String, limit: Int = 8, income: Boolean = false): List<PayeeTotal> {
+        fun inCat(id: String?) = id == categoryId || ledger.topOf(id) == categoryId || (id != null && ledger.categories[id]?.parentId == categoryId)
+        val type = if (income) EntryType.INCOME else EntryType.EXPENSE
+        return ledger.flowsIn(range).filter { e -> e.type == type && e.title.isNotBlank() && e.lines.any { inCat(it.categoryId) } }
             .groupBy { it.title.trim().lowercase().replace(Regex("""\s+"""), " ") }
             .map { (_, v) -> PayeeTotal(v.first().title.trim(), v.sumOf { e -> e.lines.filter { inCat(it.categoryId) }.sumOf { it.amount } }, v.size) }
             .sortedByDescending { it.amount }.take(limit)

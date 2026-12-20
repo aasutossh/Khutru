@@ -495,8 +495,6 @@ internal val NeSettings: Map<String, String> = mapOf(
     "future/unpaid scheduled payment" to "आउँदो/नतिरिएको तालिकाको भुक्तानी",
     "zero amount" to "शून्य रकम",
     "{0} entries were imported before and will be skipped." to "{0} इन्ट्री पहिले नै ल्याइएका छन्, छोडिनेछन्।",
-    "Lent/borrowed entries come in as plain money in/out titled \"Lent:\" / \"Borrowed:\". Cashew subscriptions are not turned into bills; add those under Bills & subscriptions." to
-        "दिएको/लिएको इन्ट्री \"Lent:\" / \"Borrowed:\" शीर्षकसहित साधारण आम्दानी/खर्चका रूपमा आउँछन्। Cashew का सदस्यता बिलमा बदलिँदैनन्; ती बिल र सदस्यतामा थप्नुहोस्।",
     "Imported {0} entries" to "{0} इन्ट्री ल्याइयो",
     "{0} new accounts, {1} new categories." to "{0} नयाँ खाता, {1} नयाँ श्रेणी।",
     "Balance check" to "मौज्दात जाँच",
@@ -753,4 +751,14 @@ internal val NeSettings: Map<String, String> = mapOf(
     "I already use Khutru" to "म पहिलेदेखि खुत्रु चलाउँछु",
     "New phone? Sign in with your email" to "नयाँ फोन? इमेलले साइन इन गर्नुहोस्",
     "Skip, set up later" to "छोड्नुहोस्, पछि मिलाउँछु",
+    "In and out" to "आम्दानी र खर्च दुवै",
+    "For income and spending" to "आम्दानी र खर्च दुवैका लागि",
+    "Offered when you add income and when you add an expense" to "आम्दानी थप्दा र खर्च थप्दा दुवैमा देखिन्छ",
+    "{0} · income and spending" to "{0} · आम्दानी र खर्च",
+    "{0} repeating payments become recurring payments: {1}" to "{0} दोहोरिने भुक्तानी नियमित भुक्तानी बन्छन्: {1}",
+    "{0} categories hold income and spending; they are kept for both." to "{0} श्रेणीमा आम्दानी र खर्च दुवै छन्; दुवैका लागि राखिन्छन्।",
+    "Lent/borrowed entries come in as plain money in/out titled \"Lent:\" / \"Borrowed:\". Running subscriptions and repeating payments come in under Bills & subscriptions, with their past payments marked paid." to
+        "दिएको/लिएको इन्ट्री \"Lent:\" / \"Borrowed:\" शीर्षकसहित साधारण आम्दानी/खर्चका रूपमा आउँछ। चलिरहेका सदस्यता र दोहोरिने भुक्तानी बिल र सदस्यतामा आउँछन्, पुराना भुक्तानी तिरिएको देखाइन्छ।",
+    "{0} recurring payments added." to "{0} नियमित भुक्तानी थपियो।",
+    "Add what is missing" to "छुटेको थप्नुहोस्",
 )

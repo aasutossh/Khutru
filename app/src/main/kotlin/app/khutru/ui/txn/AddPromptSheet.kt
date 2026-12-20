@@ -194,7 +194,7 @@ internal fun AddPromptSheet(
                         NextButton()
                     } else {
                         val type = vm.categoryTypeFor(s.type)
-                        val list = remember(categories, type) { categories.filter { it.type == type && !it.archived } }
+                        val list = remember(categories, type) { categories.filter { it.type.fits(type) && !it.archived } }
                         CategoryPickerContent(list, onPick = { id -> vm.setCategory(id); advance() }, showTitle = false)
                     }
                 }

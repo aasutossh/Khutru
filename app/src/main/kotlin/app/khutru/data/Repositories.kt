@@ -95,6 +95,11 @@ class CategoryRepository(private val db: KhutruDatabase, private val session: Se
         }
     }
 
+    /** Sets a top-level category's kind; its subcategories follow, so they are offered in the same pickers. */
+    suspend fun setType(id: String, type: CategoryType) = db.withTransaction {
+        db.categories().all().filter { (it.id == id || it.parentId == id) && it.type != type }.forEach { save(it.copy(type = type)) }
+    }
+
     suspend fun deleteUnused(id: String) {
         val all = db.categories().all()
         val victims = all.filter { it.id == id || it.parentId == id }
@@ -110,7 +115,7 @@ class CategoryRepository(private val db: KhutruDatabase, private val session: Se
         val all = db.categories().all().associateBy { it.id }
         val from = all[fromId] ?: return@withTransaction
         val to = all[toId] ?: return@withTransaction
-        require(from.type == to.type) { t("Cannot merge income and expense categories") }
+        require(from.type == to.type || to.type == CategoryType.BOTH) { t("Cannot merge income and expense categories") }
         val t = now()
         db.categories().reassignLines(fromId, toId, t)
         val children = all.values.filter { it.parentId == fromId }

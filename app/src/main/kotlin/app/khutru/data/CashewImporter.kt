@@ -18,6 +18,7 @@ import app.khutru.data.db.AccountSubtype
 import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.CategoryType
 import app.khutru.data.db.KhutruDatabase
+import app.khutru.data.db.RecurringRuleEntity
 import app.khutru.data.db.TxnSource
 import app.khutru.data.db.TxnType
 import app.khutru.settings.SettingsRepository
@@ -38,11 +39,35 @@ data class CashewBackup(
     val alreadyImported: Int,
     val firstDate: Long?,
     val lastDate: Long?,
-)
+    /** Recurring payments the import will add (not made by an earlier import). */
+    val newRules: Int = 0,
+    /** Existing one-way categories the import will make both-ways. */
+    val toWiden: Int = 0,
+) {
+    /**
+     * Top-level Cashew categories (pks) really used both ways, counting their subcategories: Cashew allows income and
+     * expenses in one category, so these become both-ways categories here. A few refunds in a spending category do not
+     * count: the smaller side needs at least [BOTH_WAYS_MIN] entries and [BOTH_WAYS_SHARE] of the larger side.
+     */
+    val bothWays: Set<String> by lazy {
+        val parentOf = categories.associate { it.pk to it.parentPk }
+        plan.entries.filter { it.categoryPk != null && (it.kind == PlannedKind.EXPENSE || it.kind == PlannedKind.INCOME) }
+            .groupBy { parentOf[it.categoryPk] ?: it.categoryPk!! }.filterValues { v ->
+                val inn = v.count { it.kind == PlannedKind.INCOME }; val out = v.size - inn
+                minOf(inn, out) >= BOTH_WAYS_MIN && minOf(inn, out) >= BOTH_WAYS_SHARE * maxOf(inn, out)
+            }.keys
+    }
+
+    companion object {
+        const val BOTH_WAYS_MIN = 3
+        const val BOTH_WAYS_SHARE = 0.2
+    }
+}
 
 data class BalanceCheck(val account: String, val currency: String, val cashew: Long, val khutru: Long)
 
-data class CashewResult(val created: Int, val failed: List<String>, val newAccounts: Int, val newCategories: Int, val checks: List<BalanceCheck>)
+data class CashewResult(val created: Int, val failed: List<String>, val newAccounts: Int, val newCategories: Int, val checks: List<BalanceCheck>,
+                        val rules: Int = 0)
 
 class CashewImporter(
     private val context: Context,
@@ -52,6 +77,7 @@ class CashewImporter(
     private val txns: TxnRepository,
     private val settings: SettingsRepository,
     private val session: Session,
+    private val recurring: RecurringRepository,
 ) {
     private val zone get() = ZoneId.systemDefault()
 
@@ -87,6 +113,7 @@ class CashewImporter(
             subCategoryPk = c.str("sub_category_fk"), walletPk = c.str("wallet_fk") ?: "0", date = c.raw("date_created"),
             income = c.bool("income"), type = c.int("type"), paid = c.bool("paid"), skipPaid = c.bool("skip_paid"),
             modified = c.raw("date_time_modified"),
+            periodLength = c.int("period_length"), reoccurrence = c.int("reoccurrence"), endDate = c.raw("end_date"),
         )) } }
         val home = settings.display.first().homeCurrency
         val plan = CashewImport.plan(wallets, rows, { decimals(it, home) }, zone)
@@ -95,7 +122,13 @@ class CashewImporter(
             existing.firstOrNull { it.name.equals(w.name.trim(), true) && it.currency == codeOf(w, home) }?.let { w.pk to it }
         }.toMap()
         val already = plan.entries.count { db.txns().findBySourceRef(it.sourceRef) != null }
-        return CashewBackup(wallets, cats, plan, match, already, plan.entries.minOfOrNull { it.epochMillis }, plan.entries.maxOfOrNull { it.epochMillis })
+        val b = CashewBackup(wallets, cats, plan, match, already, plan.entries.minOfOrNull { it.epochMillis }, plan.entries.maxOfOrNull { it.epochMillis })
+        // What a re-import still adds besides entries: recurring payments not made yet, one-way categories to widen.
+        val mine = db.categories().all().filter { !it.deleted && it.parentId == null }
+        return b.copy(
+            newRules = plan.rules.count { recurring.get(ruleId(it.key)) == null },
+            toWiden = cats.count { c -> c.pk in b.bothWays && mine.any { it.name.equals(c.name.trim(), true) && it.type != CategoryType.BOTH && !it.archived } },
+        )
     }
 
     suspend fun import(b: CashewBackup): CashewResult {
@@ -103,6 +136,7 @@ class CashewImporter(
         var newAccounts = 0; var newCats = 0
         val failed = mutableListOf<String>()
         var created = 0
+        var rules = 0
         val accountOf = HashMap<String, String>()
         val categoryOf = HashMap<String, String>()
         db.withTransaction {
@@ -120,9 +154,20 @@ class CashewImporter(
             val mine = db.categories().observeAll().first().toMutableList()
             val fresh = mutableListOf<CategoryEntity>()
             val user = session.userId(); val t = now()
-            fun ensure(c: CashewCategory, parentId: String?): String {
-                val type = if (c.income) CategoryType.INCOME else CategoryType.EXPENSE
-                mine.firstOrNull { it.type == type && it.parentId == parentId && it.name.equals(c.name.trim(), true) && !it.archived }?.let { return it.id }
+            // Cashew lets a category hold income and expenses alike; those (with their subcategories) become both-ways here.
+            val bothWays = b.bothWays
+            suspend fun ensure(c: CashewCategory, parentId: String?): String {
+                val top = c.parentPk ?: c.pk
+                val type = when { top in bothWays -> CategoryType.BOTH; c.income -> CategoryType.INCOME; else -> CategoryType.EXPENSE }
+                mine.firstOrNull { it.type.fits(type) && it.parentId == parentId && it.name.equals(c.name.trim(), true) && !it.archived }?.let { found ->
+                    // An existing one-way top-level category that Cashew used both ways is widened (subcategories follow).
+                    if (type == CategoryType.BOTH && found.type != CategoryType.BOTH && parentId == null) {
+                        categories.setType(found.id, CategoryType.BOTH)
+                        val widen = { e: CategoryEntity -> if (e.id == found.id || e.parentId == found.id) e.copy(type = CategoryType.BOTH) else e }
+                        mine.replaceAll(widen); fresh.replaceAll(widen)
+                    }
+                    return found.id
+                }
                 val e = CategoryEntity(newId(), user, parentId, c.name.trim().ifEmpty { "Category" }, type, null,
                     c.colour?.let(::parseColour), c.order, false, t, t, user, user)
                 newCats++; mine += e; fresh += e
@@ -153,6 +198,29 @@ class CashewImporter(
                     failed += "${e.title.ifBlank { "entry" }}: ${x.message}"
                 }
             }
+
+            // Repeating payments still running in Cashew become recurring payments, with their past payments linked,
+            // so the schedule shows them paid and the next one comes up as due. Made once: a re-import (or a rule
+            // deleted since) is left alone.
+            for (p in b.plan.rules) {
+                val id = ruleId(p.key)
+                if (recurring.get(id) != null) continue
+                val account = accountOf[p.walletPk] ?: continue
+                val cat = p.categoryPk?.let { categoryOf[it] }
+                val noon = { d: java.time.LocalDate -> d.atTime(12, 0).atZone(zone).toInstant().toEpochMilli() }
+                val type = if (p.kind == PlannedKind.INCOME) TxnType.INCOME else TxnType.EXPENSE
+                recurring.save(RecurringRuleEntity(
+                    id = id, ownerId = "", name = p.name,
+                    templateJson = recurring.encode(TxnTemplate(type, account, amount = p.amount, title = p.name,
+                        lines = listOf(TemplateLine(cat, p.amount)), subscription = p.subscription && type == TxnType.EXPENSE)),
+                    freq = p.freq.name, interval = p.interval, anchorDate = noon(p.anchor), endDate = p.endDate?.let(noon),
+                    // Payments before the next one are history (paid in Cashew), not due.
+                    generatedThrough = noon(p.next.minusDays(1)),
+                    createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "",
+                ))
+                rules++
+                for ((ref, day) in p.paid) db.txns().findBySourceRef(ref)?.let { txns.linkRecurring(it.id, id, day) }
+            }
         }
         // Balance check: Cashew's sum vs this account's balance now (equal unless the account already had entries).
         val all = accounts.accounts.first().associateBy { it.id }
@@ -161,13 +229,23 @@ class CashewImporter(
             val acc = all[id] ?: return@mapNotNull null
             BalanceCheck(acc.name, acc.currency, b.plan.expectedBalance[w.pk] ?: 0, db.accounts().balanceAt(id, Long.MAX_VALUE))
         }
-        return CashewResult(created, failed, newAccounts, newCats, checks)
+        return CashewResult(created, failed, newAccounts, newCats, checks, rules)
     }
 
-    /** Removes every entry this importer created (accounts and categories stay). Returns how many. */
+    /** A Cashew series' rule id: a UUID (the server's id type) derived from its key, so a re-import finds it. */
+    private fun ruleId(key: String) = java.util.UUID.nameUUIDFromBytes(key.toByteArray()).toString()
+
+    /**
+     * Removes every entry this importer created, and the recurring payments it made (accounts and categories stay).
+     * A rule's key is its first payment's row, so a rule is this importer's when its id comes from one of the imported rows.
+     * Returns how many entries.
+     */
     suspend fun undo(): Int = db.withTransaction {
         val ids = db.txns().idsBySourcePrefix("cashew:")
+        val rules = ids.mapNotNull { db.txns().get(it)?.txn }.filter { it.recurringId != null && it.sourceRef != null }
+            .filter { ruleId("cashew:rule:" + it.sourceRef!!.removePrefix("cashew:")) == it.recurringId }.mapNotNullTo(HashSet()) { it.recurringId }
         ids.forEach { txns.delete(it) }
+        rules.forEach { recurring.delete(it) }
         ids.size
     }
 
