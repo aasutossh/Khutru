@@ -134,6 +134,7 @@ internal val NeHome: Map<String, String> = mapOf(
     "Nobody set as spender" to "खर्च गर्ने व्यक्ति तोकिएको छैन",
     "Spent by: not set" to "खर्च गर्ने: तोकिएको छैन",
     "Entered twice?" to "दुई पटक राखियो?",
+    "Credit card · {0} available" to "क्रेडिट कार्ड · {0} उपलब्ध",
     "{0} is below zero" to "{0} शून्यभन्दा तल छ",
     "Money in may be missing" to "आम्दानी राख्न छुटेको हुन सक्छ",
     "Removed person" to "हटाइएको व्यक्ति",

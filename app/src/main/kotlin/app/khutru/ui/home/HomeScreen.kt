@@ -551,7 +551,8 @@ private fun AccountsWidget(state: HomeState, o: AccountsOptions, onOpenAccount: 
                     a.excludeFromReports -> t("Held for others")
                     r.shared -> t("Shared with you")
                     a.locked -> t("Locked fund")
-                    a.kind == AccountKind.CREDIT_CARD -> t("Credit card")
+                    // A card shows what is left to spend; its balance (below zero) is what is owed.
+                    a.kind == AccountKind.CREDIT_CARD -> a.creditLimit?.let { lim -> t("Credit card · {0} available", d.money(lim + r.balance, d.currency(a.currency))) } ?: t("Credit card")
                     a.kind == AccountKind.LOAN -> t("Loan")
                     else -> a.institution ?: t(a.subtype.name.lowercase().replaceFirstChar { it.uppercase() })
                 }
