@@ -822,7 +822,7 @@ private fun entriesCount(n: Int): String = tCount(n, "{0} entry", "{0} entries")
 
 @Composable
 private fun Metric(label: String, value: String, color: Color, modifier: Modifier, onClick: (() -> Unit)? = null, note: String? = null) {
-    Column(if (onClick == null) modifier else modifier.heightIn(min = 48.dp).clickable(onClickLabel = t("See the entries"), onClick = onClick)) {
+    Column(if (onClick == null) modifier else modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium).clickable(onClickLabel = t("See the entries"), onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (onClick != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, androidx.compose.ui.Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)

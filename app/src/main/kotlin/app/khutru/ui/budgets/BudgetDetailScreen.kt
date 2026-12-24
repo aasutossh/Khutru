@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -186,7 +187,7 @@ fun BudgetDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onOpenTxn: 
                 val big = 24.dp
                 val shape = RoundedCornerShape(topStart = if (i == 0) big else 0.dp, topEnd = if (i == 0) big else 0.dp,
                     bottomStart = if (i == last) big else 0.dp, bottomEnd = if (i == last) big else 0.dp)
-                Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest, shape)
+                Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLowest)
                     .padding(top = if (i == 0) 4.dp else 0.dp, bottom = if (i == last) 4.dp else 0.dp)) {
                     if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
                     TxnRow(tx, s.categories, s.accountNames, s.accountCurrency, onClick = { onOpenTxn(tx.txn.id) }, showDate = false,

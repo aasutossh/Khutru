@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -333,7 +334,7 @@ fun SecurityScreen(onBack: () -> Unit) {
 /** One way to unlock, as a whole-row radio choice. */
 @Composable
 private fun UnlockOption(title: String, subtitle: String, selected: Boolean, enabled: Boolean, radioEnabled: Boolean = true, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).heightIn(min = 52.dp).selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
         .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)

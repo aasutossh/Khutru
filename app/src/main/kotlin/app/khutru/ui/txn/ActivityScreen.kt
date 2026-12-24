@@ -455,9 +455,11 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                 val net = list.sumOf { when (it.txn.type) { TxnType.INCOME -> it.txn.amount; TxnType.EXPENSE -> -it.txn.amount; else -> 0 } - (s.charges[it.txn.id] ?: 0) }
                 val head = d.dayHeader(day)
                 // Tapping a day's label shows just that day.
-                Row(Modifier.animateItem().fillMaxWidth().clickable(enabled = s.range?.let { it.first == day && it.second == day } != true, onClickLabel = t("Show only this day")) {
+                // Pressed area inset and rounded like the day's card below, not a band across the screen.
+                Row(Modifier.animateItem().fillMaxWidth().padding(horizontal = 16.dp).clip(MaterialTheme.shapes.medium)
+                    .clickable(enabled = s.range?.let { it.first == day && it.second == day } != true, onClickLabel = t("Show only this day")) {
                     vm.setQuery(""); vm.setRange(day, day)
-                }.heightIn(min = 48.dp).padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
+                }.heightIn(min = 48.dp).padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
                     Text(if (day == today || day == today.minusDays(1)) "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (net != 0L) Text((if (net > 0) "+" else "−") + d.money(kotlin.math.abs(net), compact = true), style = MaterialTheme.typography.labelLarge,
@@ -474,7 +476,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                     bottomStart = if (i == last) big else 0.dp, bottomEnd = if (i == last) big else 0.dp)
                 // animateItem: on add, delete or filter, rows glide to their new place and new ones fade in.
                 Column(Modifier.animateItem().padding(horizontal = 16.dp).fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest, shape)
+                    .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLowest)
                     .padding(top = if (i == 0) 4.dp else 0.dp, bottom = if (i == last) 4.dp else 0.dp)) {
                     if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
                     TxnRow(t, s.categories, s.accountNames, s.accountCurrency,

@@ -73,7 +73,7 @@ fun CalculatorPad(onKey: (String) -> Unit, onDone: () -> Unit, modifier: Modifie
 @Composable
 private fun RowScope.Key(height: androidx.compose.ui.unit.Dp, onClick: () -> Unit, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
     // Plain foundation key (no Material Surface): the pad sits under lazy content that can be deactivated.
-    Box(Modifier.weight(1f).height(height).combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLong),
+    Box(Modifier.weight(1f).height(height).clip(MaterialTheme.shapes.medium).combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLong),
         contentAlignment = Alignment.Center) {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSecondaryContainer) { content() }

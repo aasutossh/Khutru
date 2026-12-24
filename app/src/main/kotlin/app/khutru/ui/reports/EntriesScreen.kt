@@ -355,7 +355,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                     topStart = if (i == 0) big else 0.dp, topEnd = if (i == 0) big else 0.dp,
                     bottomStart = if (i == last) big else 0.dp, bottomEnd = if (i == last) big else 0.dp)
                 Column(Modifier.animateItem().padding(horizontal = 16.dp).fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest, shape)
+                    .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLowest)
                     .padding(top = if (i == 0) 4.dp else 0.dp, bottom = if (i == last) 4.dp else 0.dp)) {
                     if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
                     TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
