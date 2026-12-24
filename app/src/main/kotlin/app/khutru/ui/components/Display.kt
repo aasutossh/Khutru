@@ -83,6 +83,9 @@ class Display(val settings: DisplaySettings) {
     fun date(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsLong.format(d.toBsDate()) else adLongF.ad(d)
     fun shortDate(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsShort.format(d.toBsDate()) else adShortF.ad(d)
     fun month(d: LocalDate): String = if (settings.calendar == CalendarMode.BS) bsMonth.format(d.toBsDate()) else adMonthF.ad(d)
+    /** The year [d] falls in ("2082" BS or "2025" AD), in the app's digits. */
+    fun year(d: LocalDate): String = (if (settings.calendar == CalendarMode.BS) d.toBsDate().year else d.year).toString()
+        .let { if (digits) app.khutru.core.calendar.Devanagari.toDevanagariDigits(it) else it }
 
     private val bsDayMonth = BsDateFormatter.ofPattern("d MMMM", lang, digits)
     private val bsDayOnly = BsDateFormatter.ofPattern("d", lang, digits)

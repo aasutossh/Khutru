@@ -112,6 +112,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -119,7 +120,7 @@ import java.time.ZoneId
 
 enum class RangeChoice(private val en: String) {
     THIS_MONTH("This month"), LAST_MONTH("Last month"), LAST_12("Last 12 months"),
-    THIS_FY("This fiscal year"), LAST_FY("Last fiscal year"), CUSTOM("Custom");
+    THIS_FY("This fiscal year"), LAST_FY("Last fiscal year"), ALL_TIME("All time"), CUSTOM("Custom");
 
     /** Shown in the app's language; the English is the key. */
     val label: String get() = t(en)
@@ -141,6 +142,8 @@ data class ReportsState(
     val ready: Boolean = false,
     val range: DateRange? = null,
     val bucket: PeriodType = PeriodType.MONTH,
+    /** "All time": no earlier period to compare with. */
+    val allTime: Boolean = false,
     val totals: FlowTotals = FlowTotals(0, 0, 0),
     val previous: FlowTotals = FlowTotals(0, 0, 0),
     val lastYear: FlowTotals = FlowTotals(0, 0, 0),
@@ -211,7 +214,9 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         val people: List<app.khutru.data.db.PersonEntity>, val person: String?,
         val filter: app.khutru.ui.txn.ActivityFilter = app.khutru.ui.txn.ActivityFilter(),
         val tagged: Set<String> = emptySet(), val withReceipt: Set<String> = emptySet(),
-        val history: HistoryCycle = HistoryCycle())
+        val history: HistoryCycle = HistoryCycle(),
+        /** The first entry's day, for "All time". */
+        val earliest: LocalDate? = null)
 
     /** The History tab's cycle; [HistoryCycle.on] while the tab shows, so its older entries are read only then. */
     val history = MutableStateFlow(HistoryCycle())
@@ -223,7 +228,11 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.khutru.ui.txn.FilterChoices(emptyMap(), emptyList(), emptyList(), emptyList()))
     fun clearFilters() { filter.value = app.khutru.ui.txn.ActivityFilter(); personFilter.value = null }
 
-    private fun rangeFor(ch: RangeChoice, custom: Pair<LocalDate, LocalDate>, p: PeriodCalculator, today: LocalDate): DateRange = when (ch) {
+    /** The first entry's day: where "All time" starts. */
+    private val earliest = c.db.txns().firstDate().map { ms -> ms?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } }.distinctUntilChanged()
+
+    private fun rangeFor(ch: RangeChoice, custom: Pair<LocalDate, LocalDate>, p: PeriodCalculator, today: LocalDate, earliest: LocalDate? = null): DateRange = when (ch) {
+        RangeChoice.ALL_TIME -> DateRange(minOf(earliest ?: today, today), today)
         RangeChoice.THIS_MONTH -> p.resolve(RangePreset.THIS_MONTH, today)
         RangeChoice.LAST_MONTH -> p.resolve(RangePreset.LAST_MONTH, today)
         RangeChoice.THIS_FY -> p.resolve(RangePreset.THIS_FISCAL_YEAR, today)
@@ -238,8 +247,8 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
 
     private val inputs = combine(
         combine(choice, custom, drill, c.people.people, personFilter) { a, b, d, p, f -> Inputs(a, b, d, p, f) },
-        filter, app.khutru.ui.txn.filterLookups(c, filter), history,
-    ) { inp, f, look, h -> inp.copy(filter = f, tagged = look.first, withReceipt = look.second, history = h) }
+        filter, app.khutru.ui.txn.filterLookups(c, filter), history, earliest,
+    ) { inp, f, look, h, first -> inp.copy(filter = f, tagged = look.first, withReceipt = look.second, history = h, earliest = first) }
 
     /**
      * Reports read only the entries they can show: the range, the period before it, the same period last year and
@@ -249,7 +258,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
     private fun windowStart(inp: Inputs, disp: app.khutru.settings.DisplaySettings): LocalDate {
         val today = LocalDate.now(zone)
         val p = PeriodCalculator(disp.calendar)
-        val range = rangeFor(inp.choice, inp.custom, p, today)
+        val range = rangeFor(inp.choice, inp.custom, p, today, inp.earliest)
         return listOfNotNull(range.start.minusDays(range.days.toLong() + 1), range.start.minusYears(1).minusDays(35),
             today.withDayOfMonth(1).minusMonths(13), inp.history.takeIf { it.on }?.let { historyStart(it, p, today) }).min()
     }
@@ -279,7 +288,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
     /** Tags with entries in the range (trips, events), most spent first. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val tags: StateFlow<List<app.khutru.data.db.TagSummary>> = combine(inputs, c.settings.display) { inp, disp ->
-        rangeFor(inp.choice, inp.custom, PeriodCalculator(disp.calendar), LocalDate.now(zone))
+        rangeFor(inp.choice, inp.custom, PeriodCalculator(disp.calendar), LocalDate.now(zone), inp.earliest)
     }.distinctUntilChanged().flatMapLatest { r ->
         c.tags.totalsIn(r.start.atStartOfDay(zone).toInstant().toEpochMilli(), r.endInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -316,7 +325,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         val periods = PeriodCalculator(disp.calendar)
         val r = Reports(ledger, periods)
         val today = LocalDate.now(zone)
-        val range = rangeFor(inp.choice, inp.custom, periods, today)
+        val range = rangeFor(inp.choice, inp.custom, periods, today, inp.earliest)
         val bucket = when {
             range.days <= 1 -> PeriodType.DAY
             range.days <= 35 -> PeriodType.WEEK
@@ -328,14 +337,16 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         fun toDate(p: DateRange) = if (elapsed == null) p else DateRange(p.start, minOf(p.endInclusive, p.start.plusDays(elapsed - 1L)))
         val prevRange = toDate(periods.previousPeriod(range))
         val nowRange = toDate(range)
-        val before = r.categoryBreakdown(prevRange, income = false, parentId = null).associateBy { it.categoryId }
-        val now = r.categoryBreakdown(nowRange, income = false, parentId = null).associateBy { it.categoryId }
+        // All time has no earlier period: no "biggest changes" and no year-ago comparison (each a pass over everything).
+        val allTime = inp.choice == RangeChoice.ALL_TIME
+        val before = if (allTime) emptyMap() else r.categoryBreakdown(prevRange, income = false, parentId = null).associateBy { it.categoryId }
+        val now = if (allTime) emptyMap() else r.categoryBreakdown(nowRange, income = false, parentId = null).associateBy { it.categoryId }
         val movers = (before.keys + now.keys).map { k -> Mover(k, (now[k] ?: before[k])!!.name, now[k]?.amount ?: 0, before[k]?.amount ?: 0) }
             .filter { kotlin.math.abs(it.change) >= 50_00 && it.name != "Other" }.sortedByDescending { kotlin.math.abs(it.change) }.take(5)
         val monthNow = periods.periodContaining(range.endInclusive, PeriodType.MONTH)
         var trendStart = monthNow; repeat(5) { trendStart = periods.previous(trendStart) }
         val trendRange = if (range.days >= 150) range else DateRange(trendStart.start, minOf(range.endInclusive, today))
-        val summary = r.yearSummary(range)
+        val summary = app.khutru.perf("rp summary") { r.yearSummary(range) }
         val feesParent = cats.firstOrNull { it.parentId == null && it.name.equals("Fees & Charges", true) && !it.deleted }?.id
         val chargeNames = app.khutru.data.CHARGE_NAMES.values.map { it.lowercase() }.toSet()
         fun chargesIn(rg: DateRange) = feesParent?.let { id -> r.categoryBreakdown(rg, income = false, parentId = id).filter { it.name.lowercase() in chargeNames && it.amount > 0 } }.orEmpty()
@@ -360,26 +371,27 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
         }
         ReportsState(
             owed = owed,
-            cashFlow = r.runningNet(range, until = today),
+            cashFlow = app.khutru.perf("rp runningNet") { r.runningNet(range, until = today) },
             history = if (inp.history.on) r.periodHistory(inp.history.type, today, inp.history.count, from = win.from) else emptyList(),
-            ready = true, range = range, bucket = bucket,
-            totals = r.totals(range), previous = r.totals(prevRange), lastYear = r.totals(toDate(periods.samePeriodLastYear(range))),
+            ready = true, range = range, bucket = bucket, allTime = allTime,
+            totals = r.totals(range), previous = if (allTime) FlowTotals(0, 0, 0) else r.totals(prevRange),
+            lastYear = if (allTime) FlowTotals(0, 0, 0) else r.totals(toDate(periods.samePeriodLastYear(range))),
             toDateDays = elapsed, movers = movers,
-            trend = r.categoryTrend(trendRange, PeriodType.MONTH, topN = 5).takeIf { it.periods.size >= 2 && it.series.isNotEmpty() },
+            trend = app.khutru.perf("rp trend") { r.categoryTrend(trendRange, PeriodType.MONTH, topN = 5) }.takeIf { it.periods.size >= 2 && it.series.isNotEmpty() },
             largest = summary.largestExpenses, year = summary.takeIf { range.days >= 85 },
             charges = chargesIn(range),
-            byAccount = r.spendByAccount(range), byWeekday = r.spendByWeekday(range).takeIf { range.days >= 14 }.orEmpty(),
+            byAccount = app.khutru.perf("rp byAccount") { r.spendByAccount(range) }, byWeekday = r.spendByWeekday(range).takeIf { range.days >= 14 }.orEmpty(),
             chargesYear = if (inp.choice == RangeChoice.THIS_FY) emptyList() else chargesIn(periods.resolve(RangePreset.THIS_FISCAL_YEAR, today)),
-            flow = r.incomeExpense(range, bucket),
+            flow = app.khutru.perf("rp flow") { r.incomeExpense(range, bucket) },
             expenseSlices = r.categoryBreakdown(range, income = false, parentId = inp.drill?.first),
             incomeSlices = r.categoryBreakdown(range, income = true, parentId = inp.drill?.first),
             drillParent = inp.drill?.first, drillName = inp.drill?.second,
             withChildren = cats.filter { !it.deleted }.mapNotNullTo(HashSet()) { it.parentId },
-            worth = r.netWorth(worthRange, PeriodType.MONTH),
-            daily = r.dailySpend(range),
-            payees = r.topPayees(range, 10),
-            quality = r.dataQuality(range),
-            cashbook = r.cashbook(null, range),
+            worth = app.khutru.perf("rp worth") { r.netWorth(worthRange, PeriodType.MONTH) },
+            daily = app.khutru.perf("rp daily") { r.dailySpend(range) },
+            payees = app.khutru.perf("rp payees") { r.topPayees(range, 10) },
+            quality = app.khutru.perf("rp quality") { r.dataQuality(range) },
+            cashbook = app.khutru.perf("rp cashbook") { r.cashbook(null, range) },
             accountNames = accs.associate { it.id to it.name },
             currency = disp.homeCurrency,
             people = inp.people, personFilter = inp.person, filter = af,
@@ -542,11 +554,12 @@ private fun LazyListScope.overviewTab(s: ReportsState, act: ReportActions) {
     if (s.flow.any { it.income != 0L || it.expense != 0L }) item(key = "flow") {
         val d = LocalDisplay.current
         val byWeek = s.bucket == PeriodType.WEEK || s.bucket == PeriodType.DAY
+        val byYear = s.bucket == PeriodType.YEAR || s.bucket == PeriodType.FISCAL_YEAR
         KCard {
-            KCardTitle(t("Money in and out"), if (byWeek) t("By week") else t("By month"))
-            IncomeExpenseBars(s.flow, s.flow.map { b -> if (byWeek) d.shortDate(b.period.start) else d.month(b.period.start).take(3) }) { i, income ->
+            KCardTitle(t("Money in and out"), if (byWeek) t("By week") else if (byYear) t("By year") else t("By month"))
+            IncomeExpenseBars(s.flow, s.flow.map { b -> if (byWeek) d.shortDate(b.period.start) else if (byYear) d.year(b.period.start) else d.month(b.period.start).take(3) }) { i, income ->
                 val b = s.flow[i]
-                val period = if (byWeek) d.shortDate(b.period.start) + " – " + d.shortDate(b.period.endInclusive) else d.month(b.period.start)
+                val period = if (byWeek || byYear) d.range(b.period.start, b.period.endInclusive) else d.month(b.period.start)
                 act.onOpenEntries(entriesRoute(if (income) t("Income · {0}", period) else t("Spent · {0}", period), b.period.range,
                     if (income) TxnType.INCOME else TxnType.EXPENSE, person = s.personFilter))
             }
@@ -788,9 +801,12 @@ private fun SummaryCard(s: ReportsState, act: ReportActions) {
             }
         }
         s.totals.savingsRate?.let { Text(t("You kept {0} of your income", d.percent(it)), style = MaterialTheme.typography.bodyMedium) }
-        val vsPrevious = change(d, s.totals.expense, s.previous.expense)
-        ChartCaption((s.toDateDays?.let { t("Spending vs the previous first {0} days: {1}", it, vsPrevious) } ?: t("Spending vs the previous period: {0}", vsPrevious)) +
-            (if (s.lastYear.expense > 0) " · " + t("vs a year ago: {0}", change(d, s.totals.expense, s.lastYear.expense)) else ""))
+        // All time has nothing before it to compare with.
+        if (!s.allTime) {
+            val vsPrevious = change(d, s.totals.expense, s.previous.expense)
+            ChartCaption((s.toDateDays?.let { t("Spending vs the previous first {0} days: {1}", it, vsPrevious) } ?: t("Spending vs the previous period: {0}", vsPrevious)) +
+                (if (s.lastYear.expense > 0) " · " + t("vs a year ago: {0}", change(d, s.totals.expense, s.lastYear.expense)) else ""))
+        }
         if (s.totals.adjustments != 0L) ChartCaption(t("Balance corrections: {0} (not counted as income or expense)", d.money(s.totals.adjustments)))
     }
 }

@@ -186,11 +186,11 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
         val ranked = categoryBreakdown(range, income).map { it.categoryId }
         val top = ranked.take(topN).toSet()
         val keys: List<String?> = ranked.take(topN) + if (ranked.size > topN) listOf(OTHER) else emptyList()
+        // Each period's breakdown once (not once per series): a five-year range is 60 months.
+        val perPeriod = ps.map { p -> categoryBreakdown(p.range, income) }
         val series = keys.map { key ->
-            TrendSeries(key, if (key == OTHER) "Other" else ledger.name(key), ps.map { p ->
-                categoryBreakdown(p.range, income).filter { s ->
-                    if (key == OTHER) s.categoryId !in top else s.categoryId == key
-                }.sumOf { it.amount }
+            TrendSeries(key, if (key == OTHER) "Other" else ledger.name(key), perPeriod.map { slices ->
+                slices.filter { s -> if (key == OTHER) s.categoryId !in top else s.categoryId == key }.sumOf { it.amount }
             })
         }
         return Trend(ps, series)
@@ -267,7 +267,7 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
         fun inCat(id: String?) = id == categoryId || ledger.topOf(id) == categoryId || (id != null && ledger.categories[id]?.parentId == categoryId)
         val type = if (income) EntryType.INCOME else EntryType.EXPENSE
         return ledger.flowsIn(range).filter { e -> e.type == type && e.title.isNotBlank() && e.lines.any { inCat(it.categoryId) } }
-            .groupBy { it.title.trim().lowercase().replace(Regex("""\s+"""), " ") }
+            .groupBy { it.title.trim().lowercase().replace(SPACES, " ") }
             .map { (_, v) -> PayeeTotal(v.first().title.trim(), v.sumOf { e -> e.lines.filter { inCat(it.categoryId) }.sumOf { it.amount } }, v.size) }
             .sortedByDescending { it.amount }.take(limit)
     }
@@ -276,7 +276,7 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
     fun topPayees(range: DateRange, limit: Int = 20, income: Boolean = false): List<PayeeTotal> {
         val type = if (income) EntryType.INCOME else EntryType.EXPENSE
         return ledger.flowsIn(range).filter { it.type == type && it.title.isNotBlank() }
-            .groupBy { it.title.trim().lowercase().replace(Regex("""\s+"""), " ") }
+            .groupBy { it.title.trim().lowercase().replace(SPACES, " ") }
             .map { (_, v) -> PayeeTotal(v.first().title.trim(), v.sumOf { it.amount }, v.size) }
             .sortedByDescending { it.amount }.take(limit)
     }
@@ -344,6 +344,8 @@ class Reports(private val ledger: Ledger, private val periods: PeriodCalculator)
     companion object {
         /** Key of the "Other" series in a trend. */
         const val OTHER = "\u0000other"
+        /** Built once: a Regex per entry made a long range slow. */
+        private val SPACES = Regex("""\s+""")
         const val SAVED = "\u0000saved"
         const val FROM_SAVINGS = "\u0000fromSavings"
     }

@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -66,7 +67,7 @@ import java.time.ZoneId
 /** Ranges for a focus report. */
 enum class FocusRange(private val en: String) {
     THIS_MONTH("This month"), LAST_MONTH("Last month"), LAST_12("Last 12 months"),
-    THIS_FY("This fiscal year"), LAST_FY("Last fiscal year"), CUSTOM("Pick dates…");
+    THIS_FY("This fiscal year"), LAST_FY("Last fiscal year"), ALL_TIME("All time"), CUSTOM("Pick dates…");
 
     /** Shown in the app's language; the English is the key. */
     val label: String get() = t(en)
@@ -110,7 +111,8 @@ class FocusReportViewModel(private val c: AppContainer, handle: SavedStateHandle
 
     fun pick(start: LocalDate, end: LocalDate) { custom.value = DateRange(start, end); choice.value = FocusRange.CUSTOM }
 
-    private fun rangeFor(ch: FocusRange, p: PeriodCalculator, today: LocalDate, picked: DateRange?): DateRange = when (ch) {
+    private fun rangeFor(ch: FocusRange, p: PeriodCalculator, today: LocalDate, picked: DateRange?, earliest: LocalDate?): DateRange = when (ch) {
+        FocusRange.ALL_TIME -> DateRange(minOf(earliest ?: today, today), today)
         FocusRange.THIS_MONTH -> p.periodContaining(today, PeriodType.MONTH).let { DateRange(it.start, today) }
         FocusRange.LAST_MONTH -> p.previous(p.periodContaining(today, PeriodType.MONTH)).range
         FocusRange.CUSTOM -> picked ?: p.periodContaining(today, PeriodType.MONTH).let { DateRange(it.start, today) }
@@ -123,9 +125,11 @@ class FocusReportViewModel(private val c: AppContainer, handle: SavedStateHandle
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val state: StateFlow<FocusReport?> = combine(choice, custom, c.settings.display) { ch, picked, d -> Triple(ch, picked, d) }.flatMapLatest { (ch, picked, disp) ->
+    val state: StateFlow<FocusReport?> = combine(choice, custom, c.settings.display, c.db.txns().firstDate()) { ch, picked, d, first ->
+        Pair(Triple(ch, picked, d), first?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate() })
+    }.distinctUntilChanged().flatMapLatest { (inp, earliest) -> val (ch, picked, disp) = inp
         val periods = PeriodCalculator(disp.calendar)
-        val range = rangeFor(ch, periods, LocalDate.now(zone), picked)
+        val range = rangeFor(ch, periods, LocalDate.now(zone), picked, earliest)
         val from = range.start.atStartOfDay(zone).toInstant().toEpochMilli()
         combine(c.db.txns().observePostedFrom(from), c.accounts.accounts, c.categories.categories, c.people.people) { txns, accs, cats, people ->
             val entries = txns.map { LedgerMapper.entry(it, zone) }

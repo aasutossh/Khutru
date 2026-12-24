@@ -63,6 +63,7 @@ internal val NeReports: Map<String, String> = mapOf(
     "Balance corrections: {0} (not counted as income or expense)" to "ब्यालेन्स सच्याइ: {0} (आम्दानी वा खर्चमा गनिएको छैन)",
     "Money in and out" to "आम्दानी र खर्च",
     "By week" to "हप्ता अनुसार",
+    "By year" to "वर्ष अनुसार",
     "By month" to "महिना अनुसार",
     "Income · {0}" to "आम्दानी · {0}",
     "Spent · {0}" to "खर्च · {0}",
