@@ -151,7 +151,7 @@ fun HomeScreen(
     val shown = layout.shown(features)
 
     // The status bar gets the page colour behind it, so cards scrolling up do not run under the clock and icons.
-    Box(Modifier.fillMaxSize()) {
+    app.khutru.ui.components.KRefreshBox(Modifier.fillMaxSize(), belowStatusBar = true) {
     LazyColumn(Modifier.fillMaxSize().padding(contentPadding), contentPadding = PaddingValues(bottom = 112.dp)) {
         item(key = "header") {
             // With the greeting the icons line up with its top line; without it the date is the heading, centred on them.

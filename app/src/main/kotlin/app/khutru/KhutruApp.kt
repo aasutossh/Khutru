@@ -77,7 +77,8 @@ class KhutruApp : Application() {
         SyncWorker.schedule(this)
         // Local edits schedule a sync shortly after; writes made by sync itself are ignored.
         container.db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(
-            arrayOf("account", "category", "txn", "txn_line", "budget", "recurring_rule", "loan", "template", "rule", "tag", "payee"),
+            // Every synced table: a change to any of them (a share, a person, a goal) reaches the server soon.
+            app.khutru.sync.SyncEngine.TABLES.map { it.name }.toTypedArray(),
         ) {
             override fun onInvalidated(tables: Set<String>) {
                 if ("txn" in tables || "account" in tables) refreshWidget()

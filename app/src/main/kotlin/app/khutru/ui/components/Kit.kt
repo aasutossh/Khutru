@@ -121,18 +121,23 @@ fun KPage(
     ) { inner ->
         // No imePadding here: the Scaffold already keeps content above the keyboard (contentWindowInsets below, or the
         // bottom bar, which rises with the keyboard). Adding it again left an empty keyboard-sized block over the form.
-        LazyColumn(Modifier.fillMaxSize().padding(inner), state = listState ?: rememberLazyListState(), contentPadding = PaddingValues(bottom = 96.dp)) {
-            item(key = "k-title") {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.headlineLarge)
-                        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // Top-level tabs sync when pulled down; pages opened from them do not.
+        val list = @Composable {
+            LazyColumn(Modifier.fillMaxSize(), state = listState ?: rememberLazyListState(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                item(key = "k-title") {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(title, style = MaterialTheme.typography.headlineLarge)
+                            subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                        if (onBack == null) actions()
                     }
-                    if (onBack == null) actions()
                 }
+                content()
             }
-            content()
         }
+        if (onBack == null) KRefreshBox(Modifier.fillMaxSize().padding(inner)) { list() }
+        else Box(Modifier.fillMaxSize().padding(inner)) { list() }
     }
 }
 

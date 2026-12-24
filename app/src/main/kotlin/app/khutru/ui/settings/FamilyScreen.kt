@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.heightIn
 import app.khutru.ui.components.KBottomAction
 import app.khutru.ui.components.KCard
 import app.khutru.ui.components.KCardTitle
+import app.khutru.ui.components.KChoiceChips
 import app.khutru.ui.components.KDivider
 import app.khutru.ui.components.KField
 import app.khutru.ui.components.KNavRow
@@ -117,7 +118,8 @@ class FamilyViewModel(private val c: AppContainer) : ViewModel() {
     fun newCode(f: Family) = act(t("New code made; the old one no longer works.")) { c.family.newCode(f.id) }
     fun rename(f: Family, name: String) = act { c.family.rename(f.id, name) }
     fun setName(name: String) = act(t("Saved.")) { c.family.setMyName(name) }
-    fun share(accountId: String, userId: String, role: ShareRole?) = viewModelScope.launch { c.family.share(accountId, userId, role) }
+    fun shareWith(userId: String, mine: Collection<String>, accountIds: Set<String>, role: ShareRole) =
+        viewModelScope.launch { c.family.shareWith(userId, mine, accountIds, role) }
     /** Makes the member's account and link; the members list then shows them. */
     suspend fun invite(f: Family, name: String, email: String) = c.family.createInvite(f, name, email)
 
@@ -134,7 +136,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
     val (myAccounts, shares) = vm.shares.collectAsStateWithLifecycle().value
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var sharing by remember { mutableStateOf<AccountEntity?>(null) }
+    var sharing by remember { mutableStateOf<Member?>(null) }
     var editingName by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<Pair<Family, Member>?>(null) }
     LaunchedEffect(sync.signedIn) { vm.refresh() }
@@ -198,17 +200,22 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
         if (ui.families.isNotEmpty()) {
             item(key = "share-label") { KSectionLabel(t("Share your accounts")) }
             item(key = "share") {
-                val names = ui.members.values.flatten().associate { it.userId to it.name }
+                val people = ui.members.values.flatten().filter { it.userId != sync.userId }.distinctBy { it.userId }
                 KCard {
                     Text(t("Private by default. View: sees its entries. Edit: can also add them."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    myAccounts.forEach { a ->
-                        val with = shares[a.id].orEmpty().filter { !it.deleted }
+                    if (people.isEmpty()) Text(t("No one else is in your family yet. Send them the invite first."),
+                        style = MaterialTheme.typography.bodyMedium)
+                    people.forEach { p ->
+                        val theirs = myAccounts.mapNotNull { a -> shares[a.id].orEmpty().firstOrNull { !it.deleted && it.userId == p.userId } }
+                        val roles = theirs.map { it.role }.toSet()
                         KDivider()
-                        KNavRow(a.name, if (with.isEmpty()) t("Private") else with.joinToString(", ") {
-                            val who = names[it.userId] ?: t("Family member")
-                            if (it.role == ShareRole.EDITOR) t("{0} (edit)", who) else t("{0} (view)", who)
-                        }) { sharing = a }
+                        KNavRow(p.name, when {
+                            theirs.isEmpty() -> t("Nothing shared")
+                            roles == setOf(ShareRole.EDITOR) -> t("{0} of {1} accounts · can edit", theirs.size, myAccounts.size)
+                            roles == setOf(ShareRole.VIEWER) -> t("{0} of {1} accounts · can view", theirs.size, myAccounts.size)
+                            else -> t("{0} of {1} accounts", theirs.size, myAccounts.size)
+                        }) { sharing = p }
                     }
                     Text(t("Changes reach the others at the next sync."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -217,21 +224,28 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
     }
 
     inviting?.let { f -> InviteSheet(f, { name, email -> vm.invite(f, name, email) }) { vm.inviting.value = null } }
-    sharing?.let { a ->
-        val people = ui.members.values.flatten().filter { it.userId != sync.userId }.distinctBy { it.userId }
-        val current = shares[a.id].orEmpty().filter { !it.deleted }.associate { it.userId to it.role }
-        app.khutru.ui.components.KSheet(t("Share {0}", a.name), onDismiss = { sharing = null }, primaryLabel = t("Done"), onPrimary = { sharing = null }) {
-            if (people.isEmpty()) Text(t("No one else is in your family yet. Send them the invite first."), Modifier.padding(start = 4.dp))
-            people.forEach { p ->
-                Column(Modifier.padding(start = 4.dp)) {
-                    Text(p.name, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(current[p.userId] == null, { vm.share(a.id, p.userId, null) }, label = { Text(t("Private")) })
-                        FilterChip(current[p.userId] == ShareRole.VIEWER, { vm.share(a.id, p.userId, ShareRole.VIEWER) }, label = { Text(t("View")) })
-                        FilterChip(current[p.userId] == ShareRole.EDITOR, { vm.share(a.id, p.userId, ShareRole.EDITOR) }, label = { Text(t("Edit")) })
-                    }
+    sharing?.let { p ->
+        // One person: tick any or all of your accounts, and whether they can view or also edit them.
+        val start = remember(p.userId) {
+            val theirs = myAccounts.mapNotNull { a -> shares[a.id].orEmpty().firstOrNull { !it.deleted && it.userId == p.userId } }
+            theirs.map { it.accountId }.toSet() to (if (theirs.any { it.role == ShareRole.EDITOR }) ShareRole.EDITOR else ShareRole.VIEWER)
+        }
+        var picked by remember(p.userId) { mutableStateOf(start.first) }
+        var role by remember(p.userId) { mutableStateOf(start.second) }
+        val ids = myAccounts.map { it.id }
+        app.khutru.ui.components.KSheet(t("Share with {0}", p.name), onDismiss = { sharing = null }, primaryLabel = t("Save"),
+            unsaved = (picked to role) != start && !(picked.isEmpty() && start.first.isEmpty()),
+            onPrimary = { vm.shareWith(p.userId, ids, picked, role); sharing = null }) {
+            KChoiceChips(listOf(ShareRole.VIEWER to t("Can view"), ShareRole.EDITOR to t("Can edit")), role, { role = it })
+            app.khutru.ui.components.KSheetOptions {
+                val all = ids.isNotEmpty() && picked.containsAll(ids)
+                app.khutru.ui.components.KSheetOption(t("All accounts"), all, { picked = if (all) emptySet() else ids.toSet() })
+                myAccounts.forEach { a ->
+                    app.khutru.ui.components.KSheetOption(a.name, a.id in picked, { picked = if (a.id in picked) picked - a.id else picked + a.id })
                 }
             }
+            Text(t("Changes reach them at the next sync."), Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (editingName) {

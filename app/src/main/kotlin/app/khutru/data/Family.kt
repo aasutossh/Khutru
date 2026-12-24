@@ -5,6 +5,7 @@ import app.khutru.ui.i18n.t
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.data.db.ShareRole
 import app.khutru.sync.SyncRepository
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -293,6 +294,15 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
         when {
             role == null && existing != null -> db.shares().upsert(existing.copy(deleted = true, updatedAt = t, updatedBy = user, dirty = true))
             role != null -> db.shares().upsert(AccountShareEntity(accountId, userId, role, existing?.createdAt ?: t, t, existing?.createdBy ?: user, user))
+        }
+    }
+
+    /** Shares exactly [accountIds] with [userId] as [role] and stops sharing the rest of [mine], in one go. */
+    suspend fun shareWith(userId: String, mine: Collection<String>, accountIds: Set<String>, role: ShareRole) = db.withTransaction {
+        val current = db.shares().observeAll().first().filter { it.userId == userId }.associateBy { it.accountId }
+        for (id in mine) {
+            val want = if (id in accountIds) role else null
+            if (current[id]?.role != want) share(id, userId, want)
         }
     }
 }

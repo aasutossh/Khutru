@@ -121,6 +121,11 @@ class SyncEngine(private val db: KhutruDatabase) {
 
     // ---------- pull ----------
 
+    /** Accounts other people share with [userId], as this phone knows them. */
+    fun sharedWithMe(userId: String): Set<String> =
+        sql().query("SELECT accountId FROM account_share WHERE userId = ? AND deleted = 0", arrayOf<Any>(userId))
+            .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+
     /** Pulls every table; returns rows written and the new cursors. */
     suspend fun pull(api: SupabaseApi, token: String, schema: Map<String, TableColumns>, cursors: Map<String, Long>,
                      only: Set<String>? = null): Pair<Int, Map<String, Long>> {

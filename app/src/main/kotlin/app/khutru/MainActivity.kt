@@ -31,6 +31,7 @@ import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.settings.LockScreen
 import app.khutru.ui.theme.KhutruTheme
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Unlock state lives in a ViewModel: kept across rotation, never across process death (no saved-state restore). */
@@ -181,7 +182,18 @@ class MainActivity : FragmentActivity() {
                     setupCover = false
                 }
                 val features by container.settings.features.collectAsStateWithLifecycle(app.khutru.settings.Features())
-                CompositionLocalProvider(LocalDisplay provides display, app.khutru.settings.LocalFeatures provides features) {
+                val signedIn by remember { container.sync.state.map { it.signedIn }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
+                // Pull down on a tab: send and fetch changes now, then say what happened.
+                val refresh: (suspend () -> Unit)? = if (!signedIn) null else remember {
+                    {
+                        runCatching { container.sync.syncNow() }
+                            .onSuccess { r -> app.khutru.ui.components.Notices.post(app.khutru.ui.i18n.t("Sent {0}, received {1}.", r.pushed, r.pulled)) }
+                            .onFailure { e -> app.khutru.ui.components.Notices.post(e.message ?: app.khutru.ui.i18n.t("Something went wrong")) }
+                        container.updater.check(everyMs = 0)
+                    }
+                }
+                CompositionLocalProvider(LocalDisplay provides display, app.khutru.settings.LocalFeatures provides features,
+                    app.khutru.ui.components.LocalRefresh provides refresh) {
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                         if (!showSetup) {
                             androidx.compose.runtime.SideEffect { startupMark("gates passed, nav composing") }

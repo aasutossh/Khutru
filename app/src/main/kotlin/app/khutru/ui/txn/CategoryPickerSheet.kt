@@ -39,6 +39,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.ImeAction
 import app.khutru.ui.components.IconBadge
 import app.khutru.ui.components.KIcons
 import app.khutru.ui.components.colorOf
@@ -69,6 +75,7 @@ private fun CategoryCell(name: String, icon: androidx.compose.ui.graphics.vector
 @Composable
 fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) -> Unit, showTitle: Boolean = true) {
     var parent by remember { mutableStateOf<CategoryEntity?>(null) }
+    var query by remember { mutableStateOf("") }
     val tops = remember(categories) { categories.filter { it.parentId == null }.sortedBy { it.sort } }
     val children = remember(categories) { categories.groupBy { it.parentId } }
     Column {
@@ -76,12 +83,41 @@ fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) ->
         if (p == null) {
             if (showTitle) Text(t("Category"),Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.headlineSmall,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            // Search: matches any category or subcategory by name (or its parent's); a tap picks it straight away.
+            val q = query.trim()
+            val byId = remember(categories) { categories.associateBy { it.id } }
+            val found = remember(q, categories) {
+                if (q.isEmpty()) emptyList() else categories.filter { c ->
+                    c.name.contains(q, ignoreCase = true) || c.parentId?.let { byId[it]?.name?.contains(q, ignoreCase = true) } == true
+                }.sortedWith(compareBy({ !it.name.startsWith(q, ignoreCase = true) }, { it.parentId != null }, { it.name.lowercase() }))
+            }
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text(t("Search categories")) },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, t("Clear")) } },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { found.firstOrNull()?.let { onPick(it.id) } }),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            )
             LazyVerticalGrid(
                 modifier = Modifier.weight(1f, fill = false),
                 columns = GridCells.Adaptive(88.dp), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(tops, key = { it.id }) { c ->
+                if (q.isNotEmpty()) {
+                    items(found, key = { "s-" + it.id }) { c ->
+                        val top = c.parentId?.let { byId[it] }
+                        val color = colorOf((top ?: c).color, MaterialTheme.colorScheme.primary)
+                        CategoryCell(if (top == null) c.name else t("{0} · {1}", top.name, c.name), KIcons.of(c.icon ?: top?.icon),
+                            if (top == null) color else color.copy(alpha = 0.75f)) { onPick(c.id) }
+                    }
+                    if (found.isEmpty()) item(key = "none", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Text(t("No category matches \"{0}\"", q), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else items(tops, key = { it.id }) { c ->
                     CategoryCell(c.name, KIcons.of(c.icon), colorOf(c.color, MaterialTheme.colorScheme.primary)) {
                         if (children[c.id].isNullOrEmpty()) onPick(c.id) else parent = c
                     }

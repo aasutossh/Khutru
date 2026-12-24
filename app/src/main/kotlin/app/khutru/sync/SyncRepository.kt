@@ -258,8 +258,14 @@ class SyncRepository(
                 // Receipt images go up after their entries exist on the server (Storage checks account access), then
                 // the rows are pushed again with their remote path.
                 if (uploadReceipts(api, tok) > 0) pushed += engine.push(api, tok, schema, userId)
-                val (n, c) = engine.pull(api, tok, schema, cursors)
+                val before = engine.sharedWithMe(userId)
+                var (n, c) = engine.pull(api, tok, schema, cursors)
                 pulled += n
+                // A newly shared account brings entries older than this phone's cursors: read everything once more.
+                if (!before.containsAll(engine.sharedWithMe(userId))) {
+                    val (n2, c2) = engine.pull(api, tok, schema, emptyMap())
+                    pulled += n2; c = c2
+                }
                 save(current().copy(lastPull = c, lastSyncAt = System.currentTimeMillis(), lastError = null))
                 SyncReport(pushed, pulled)
             } catch (e: Exception) {
