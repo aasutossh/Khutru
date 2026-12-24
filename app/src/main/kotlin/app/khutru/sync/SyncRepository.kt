@@ -24,6 +24,8 @@ class SyncRepository(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val engine = SyncEngine(db)
     private val mutex = Mutex()
+    /** Held while the session's tokens are refreshed or cleared. */
+    private val sessionLock = Mutex()
 
     /** True while a sync writes to the database (so those writes do not schedule another sync). */
     @Volatile var running = false
@@ -175,28 +177,37 @@ class SyncRepository(
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
-        val s = current()
-        if (s.configured && s.accessToken != null) apiFactory(s.url, s.anonKey).signOut(s.accessToken)
-        save(s.copy(accessToken = null, refreshToken = null, expiresAt = 0, lastPull = emptyMap(), anonymous = false, pendingEmail = null))
+        sessionLock.withLock {
+            val s = current()
+            if (s.configured && s.accessToken != null) runCatching { apiFactory(s.url, s.anonKey).signOut(s.accessToken) }
+            save(s.copy(accessToken = null, refreshToken = null, expiresAt = 0, lastPull = emptyMap(), anonymous = false, pendingEmail = null))
+        }
     }
 
     /** Forgets the project entirely (local data stays). */
     suspend fun disconnect() { signOut(); settings.setSyncJson(null) }
 
     /** A valid access token, refreshing it when it is about to expire. */
-    suspend fun token(): Pair<SupabaseApi, String> {
+    suspend fun token(): Pair<SupabaseApi, String> = sessionLock.withLock {
+        // One lock with sign-out: a refresh that finishes after signing out must not write the session back.
         var s = current()
         if (!s.signedIn) throw SyncException(t("Not signed in"))
         val api = apiFactory(s.url, s.anonKey)
         if (s.accessToken == null || s.expiresAt - System.currentTimeMillis() < 60_000) {
             val a = try { api.refresh(s.refreshToken!!) } catch (e: SyncException) {
-                if (e.status in 400..499) { save(s.copy(accessToken = null, refreshToken = null, lastError = t("Signed out: please sign in again"))) }
+                if (e.status in 400..499) {
+                    val now = current()
+                    if (now.refreshToken == s.refreshToken) save(now.copy(accessToken = null, refreshToken = null, lastError = t("Signed out: please sign in again")))
+                }
                 throw e
             }
-            s = s.copy(accessToken = a.accessToken, refreshToken = a.refreshToken, expiresAt = a.expiresAt)
+            // Only the token fields change, and only if the session is still the one refreshed.
+            val now = current()
+            if (now.refreshToken != s.refreshToken || now.userId != s.userId || now.url != s.url) throw SyncException(t("Not signed in"))
+            s = now.copy(accessToken = a.accessToken, refreshToken = a.refreshToken, expiresAt = a.expiresAt)
             save(s)
         }
-        return api to s.accessToken!!
+        api to s.accessToken!!
     }
 
     private suspend fun uploadReceipts(api: SupabaseApi, tok: String): Int {
@@ -283,7 +294,8 @@ class SyncRepository(
                 var (n, c) = engine.pull(api, tok, schema, cursors)
                 pulled += n
                 // A newly shared account brings entries older than this phone's cursors: read everything once more.
-                if (!before.containsAll(engine.sharedWithMe(userId))) {
+                // Also when a share came in before this check existed, so its account never reached this phone.
+                if (!before.containsAll(engine.sharedWithMe(userId)) || engine.sharedAccountMissing(userId)) {
                     val (n2, c2) = engine.pull(api, tok, schema, emptyMap())
                     pulled += n2; c = c2
                 }

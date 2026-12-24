@@ -127,6 +127,11 @@ class SyncEngine(private val db: KhutruDatabase) {
             .getOrDefault(0)
     }
 
+    /** True when an account shared with [userId] is not on this phone. */
+    fun sharedAccountMissing(userId: String): Boolean =
+        sql().query("SELECT 1 FROM account_share s WHERE s.userId = ? AND s.deleted = 0 AND NOT EXISTS (SELECT 1 FROM account a WHERE a.id = s.accountId) LIMIT 1",
+            arrayOf<Any>(userId)).use { it.moveToFirst() }
+
     /** Accounts other people share with [userId], as this phone knows them. */
     fun sharedWithMe(userId: String): Set<String> =
         sql().query("SELECT accountId FROM account_share WHERE userId = ? AND deleted = 0", arrayOf<Any>(userId))
