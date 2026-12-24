@@ -22,7 +22,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val sync = (applicationContext as KhutruApp).container.sync
         if (!sync.state.first().signedIn) return Result.success()
         return try {
-            sync.syncNow(); Result.success()
+            sync.syncNow()
+            // What arrived may hold a second person for this user (e.g. after joining a family): keep one "Me".
+            runCatching { (applicationContext as KhutruApp).container.people.ensureMe() }
+            Result.success()
         } catch (e: SyncException) {
             // Auth and permission errors need the user; network/server errors are retried.
             if (e.status in 400..499) Result.failure() else Result.retry()

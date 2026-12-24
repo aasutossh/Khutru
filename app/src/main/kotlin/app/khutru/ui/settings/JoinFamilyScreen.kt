@@ -381,13 +381,19 @@ fun QrCode(text: String, modifier: Modifier = Modifier) {
     Image(bitmap, t("Invite QR code"), modifier.background(Color.White), filterQuality = FilterQuality.None)
 }
 
-/** The inviter's sheet: their name and email, then a QR code to scan in person and the link to send. */
+/**
+ * The inviter's sheet: who they are (one of [people] already in Khutru, or a typed name) and their email, then a QR
+ * code to scan in person and the link to send.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun InviteSheet(family: app.khutru.data.Family, makeLink: suspend (name: String, email: String) -> app.khutru.data.JoinLink,
-                initialName: String = "", allowAnother: Boolean = true, onDismiss: () -> Unit) {
+fun InviteSheet(family: app.khutru.data.Family, makeLink: suspend (name: String, email: String, personId: String?) -> app.khutru.data.JoinLink,
+                initialName: String = "", allowAnother: Boolean = true, people: List<app.khutru.data.db.PersonEntity> = emptyList(),
+                onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var name by rememberSaveable { mutableStateOf(initialName) }
+    var personId by rememberSaveable { mutableStateOf<String?>(null) }
     var email by rememberSaveable { mutableStateOf("") }
     var link by remember { mutableStateOf<app.khutru.data.JoinLink?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -400,11 +406,22 @@ fun InviteSheet(family: app.khutru.data.Family, makeLink: suspend (name: String,
             onPrimary = {
                 busy = true; error = null
                 scope.launch {
-                    try { link = makeLink(name, email) } catch (e: Exception) { error = e.message ?: t("Something went wrong") }
+                    try { link = makeLink(name, email, personId) } catch (e: Exception) { error = e.message ?: t("Something went wrong") }
                     busy = false
                 }
             }) {
-            OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
+            // Someone already in Spent by: pick them, so they stay one person once they join.
+            if (people.isNotEmpty()) {
+                Text(t("Who is it?"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    people.forEach { p ->
+                        androidx.compose.material3.FilterChip(personId == p.id, enabled = !busy, onClick = {
+                            if (personId == p.id) { personId = null } else { personId = p.id; name = p.name }
+                        }, label = { Text(p.name) })
+                    }
+                }
+            }
+            OutlinedTextField(name, { name = it.take(40); personId = null }, Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
                 label = { Text(t("Their name")) }, placeholder = { Text(t("e.g. Aama, Ram")) }, shape = MaterialTheme.shapes.small,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
             OutlinedTextField(email, { email = it.trim().take(254) }, Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
@@ -422,7 +439,7 @@ fun InviteSheet(family: app.khutru.data.Family, makeLink: suspend (name: String,
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, made.message()),
                     t("Invite to {0}", family.name)))
             },
-            secondaryLabel = t("Invite someone else").takeIf { allowAnother }, onSecondary = { link = null; name = ""; email = "" }) {
+            secondaryLabel = t("Invite someone else").takeIf { allowAnother }, onSecondary = { link = null; name = ""; email = ""; personId = null }) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 QrCode(made.link, Modifier.size(240.dp))
                 Text(t("In person: they scan this with their phone's camera."), style = MaterialTheme.typography.bodyMedium)

@@ -372,6 +372,7 @@ internal val NeSettings: Map<String, String> = mapOf(
     "Share {0}" to "{0} साझा गर्नुहोस्",
     "Nothing shared" to "केही साझा गरिएको छैन",
     "Search categories" to "वर्ग खोज्नुहोस्",
+    "Who is it?" to "को हो?",
     "Some can view and some can edit: each keeps its own. Pick one to set all ticked accounts." to "कुनै हेर्न र कुनै सम्पादन गर्न मिल्छ: हरेकको आफ्नै रहन्छ। छानिएका सबै खातामा लागू गर्न एउटा छान्नुहोस्।",
     "New changes from your family" to "परिवारबाट नयाँ परिवर्तन",
     "{0} change to send" to "पठाउन {0} परिवर्तन",

@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -101,6 +102,9 @@ class FamilyViewModel(private val c: AppContainer) : ViewModel() {
             ui.value = FamilyUi(false, fams, fams.associate { it.id to c.family.members(it.id) }, c.family.myName())
             // People invited from the People page who have joined since: link them to their accounts.
             runCatching { c.family.takeInviteLinks(c.people) }
+            runCatching { c.people.ensureMe() }
+            // Each member's own "Me" shows here under their family name (one person per human in Spent by).
+            runCatching { c.people.nameMembers(ui.value.members.values.flatten().filter { it.name != t("Family member") }.associate { it.userId to it.name }) }
         } catch (e: Exception) {
             ui.value = ui.value.copy(loading = false); message.value = e.message
         }
@@ -120,8 +124,20 @@ class FamilyViewModel(private val c: AppContainer) : ViewModel() {
     fun setName(name: String) = act(t("Saved.")) { c.family.setMyName(name) }
     fun shareWith(userId: String, mine: Collection<String>, accountIds: Set<String>, role: ShareRole?) =
         viewModelScope.launch { c.family.shareWith(userId, mine, accountIds, role) }
-    /** Makes the member's account and link; the members list then shows them. */
-    suspend fun invite(f: Family, name: String, email: String) = c.family.createInvite(f, name, email)
+    /** People who could be the one invited: not linked to anyone yet, so not Me either. */
+    val invitable = c.people.people.map { l -> l.filter { !it.deleted && it.userId == null && !it.name.equals("Me", ignoreCase = true) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Makes the member's link, tied to a person so that once they join, Spent by has one person for them (no second
+     * "Me"): the [personId] picked, else an existing unlinked person of that name, else a new one.
+     */
+    suspend fun invite(f: Family, name: String, email: String, personId: String?): app.khutru.data.JoinLink {
+        val pid = personId ?: invitable.value.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.id ?: c.people.add(name)
+        // The server links the invite to this person's row, so it must be there before they join.
+        runCatching { c.sync.syncNow() }
+        return c.family.createInvite(f, name, email, pid)
+    }
 
     companion object { val Factory: ViewModelProvider.Factory = viewModelFactory { initializer { FamilyViewModel(container()) } } }
 }
@@ -223,7 +239,8 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
         }
     }
 
-    inviting?.let { f -> InviteSheet(f, { name, email -> vm.invite(f, name, email) }) { vm.inviting.value = null } }
+    val invitable by vm.invitable.collectAsStateWithLifecycle()
+    inviting?.let { f -> InviteSheet(f, { name, email, person -> vm.invite(f, name, email, person) }, people = invitable) { vm.inviting.value = null } }
     sharing?.let { p ->
         // One person: tick any or all of your accounts, and whether they can view or also edit them.
         val start = remember(p.userId) {

@@ -209,7 +209,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
     val inviting by vm.inviting.collectAsStateWithLifecycle()
     inviting?.let { (p, f) ->
         // One person per sheet: the next invite would otherwise be linked to this same person.
-        InviteSheet(f, { name, email -> vm.invite(p, f, name, email) }, initialName = p.name, allowAnother = false) { vm.inviting.value = null }
+        InviteSheet(f, { name, email, _ -> vm.invite(p, f, name, email) }, initialName = p.name, allowAnother = false) { vm.inviting.value = null }
     }
     merging?.let { p ->
         KSheet(t("Merge {0} into…", p.name), onDismiss = { merging = null }) {

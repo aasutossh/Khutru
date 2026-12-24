@@ -62,6 +62,31 @@ class PeopleTest {
         assertEquals(id, by(t))
     }
 
+    @Test fun joiningAFamilyThatHasAPersonForMeKeepsOneMe() = runBlocking {
+        // This phone made "Me" before joining; the family already had "Sita" for this user, which then synced in.
+        val mine = people.ensureMe()
+        val user = people.me()!!.userId!!
+        db.people().upsert(PersonEntity("family-sita", "owner", "Sita", 0, user, 0, 0, "owner", "owner"))
+        val t = spend(null, by = mine)
+        assertEquals("family-sita", people.ensureMe())
+        assertEquals(listOf("family-sita"), db.people().observeAll().first().map { it.id })
+        assertEquals("family-sita", by(t))
+        // On this phone the family's person for this user is still called Me.
+        assertEquals(listOf("Me"), people.people.first().map { it.name })
+    }
+
+    @Test fun aMemberOwnMeTakesTheirFamilyNameOrMergesIntoTheSameName() = runBlocking {
+        people.ensureMe()
+        val ram = people.add("Ram")
+        db.people().upsert(PersonEntity("ram-me", "u-ram", "Me", 0, "u-ram", 0, 0, "u-ram", "u-ram"))
+        db.people().upsert(PersonEntity("hari-me", "u-hari", "Me", 0, "u-hari", 0, 0, "u-hari", "u-hari"))
+        people.nameMembers(mapOf("u-ram" to "Ram", "u-hari" to "Hari"))
+        assertEquals(ram, db.people().forUser("u-ram")!!.id)
+        assertTrue(db.people().get("ram-me")!!.deleted)
+        assertEquals("Hari", db.people().get("hari-me")!!.name)
+        assertEquals(listOf("Hari", "Me", "Ram"), people.people.first().map { it.name }.sorted())
+    }
+
     @Test fun assignByCategoryIncludesSubcategoriesAndRespectsOnlyUnset() = runBlocking {
         val school = cats.create("School", CategoryType.EXPENSE, null, null, null)
         val fees = cats.create("Fees", CategoryType.EXPENSE, school, null, null)
@@ -98,8 +123,11 @@ class PeopleTest {
 
     @Test fun linkingIsUniquePerUserAndRemoveClearsEntries() = runBlocking {
         val a = people.add("A"); val b = people.add("B")
+        val ta = spend(null, by = a)
         people.link(a, "u1"); people.link(b, "u1")
-        assertNull(db.people().get(a)!!.userId)
+        // The person already linked to u1 is the same human: merged into b, entries and all.
+        assertTrue(db.people().get(a)!!.deleted)
+        assertEquals(b, by(ta))
         assertEquals(b, db.people().forUser("u1")!!.id)
 
         val t = spend(null, by = b)

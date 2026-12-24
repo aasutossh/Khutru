@@ -198,6 +198,7 @@ class MainActivity : FragmentActivity() {
                         runCatching { container.sync.syncNow() }
                             .onSuccess { r -> app.khutru.ui.components.Notices.post(app.khutru.ui.i18n.t("Sent {0}, received {1}.", r.pushed, r.pulled)) }
                             .onFailure { e -> app.khutru.ui.components.Notices.post(e.message ?: app.khutru.ui.i18n.t("Something went wrong")) }
+                        runCatching { container.people.ensureMe() }
                         container.updater.check(everyMs = 0)
                     }
                 }

@@ -1,6 +1,7 @@
 package app.khutru.data
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import androidx.room.withTransaction
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.data.db.PersonEntity
@@ -10,7 +11,14 @@ import app.khutru.data.db.PersonEntity
  * are linked by [PersonEntity.userId], so their own entries default to them and both phones share one person.
  */
 class PeopleRepository(private val db: KhutruDatabase, private val session: Session, private val txns: TxnRepository) {
-    val people = db.people().observeAll()
+    /**
+     * Everyone, with the person linked to this phone's user shown as "Me": in a family that person carries the user's
+     * name for the others, so each phone calls only its own user "Me".
+     */
+    val people = db.people().observeAll().map { l ->
+        val me = session.userId()
+        l.map { if (it.userId == me && !it.name.equals("Me", ignoreCase = true)) it.copy(name = app.khutru.ui.i18n.t("Me")) else it }
+    }
 
     suspend fun add(name: String, userId: String? = null): String {
         val n = name.trim()
@@ -29,11 +37,18 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
      */
     suspend fun ensureMe(): String {
         val user = session.userId()
-        val all = db.people().observeAll().first()
-        // Older sample data added a second "Me" for this phone: fold any such copy into one, keeping the non-sample one.
-        val mine = all.filter { !it.deleted && it.userId == user && it.name.equals("Me", ignoreCase = true) }.sortedBy { it.id.startsWith("sample-") }
-        if (mine.size > 1) mine.drop(1).forEach { merge(it.id, mine.first().id) }
-        me()?.let { return it.id }
+        val all = db.people().observeAll().first().filter { !it.deleted }
+        // Only ever one person for this phone's user. Copies come from older sample data, from a "Me" made here before
+        // joining a family that already had a person for this user, or from linking leaving this phone's "Me" behind.
+        // Keep the family's person (it has their name) over this phone's "Me", and real over sample; fold the rest in.
+        val linked = all.filter { it.userId == user }
+        val keep = linked.sortedWith(compareBy({ it.name.equals("Me", ignoreCase = true) }, { it.id.startsWith("sample-") })).firstOrNull()
+        if (keep != null) {
+            val extra = linked.filter { it.id != keep.id } +
+                all.filter { it.userId == null && it.ownerId == user && it.name.equals("Me", ignoreCase = true) && it.id != keep.id }
+            extra.distinctBy { it.id }.forEach { merge(it.id, keep.id) }
+            return keep.id
+        }
         val existing = all.firstOrNull { !it.deleted && it.userId == null && it.name.equals("Me", ignoreCase = true) }
         if (existing != null) { touch(existing.id) { it.copy(userId = user) }; return existing.id }
         return add("Me", user)
@@ -42,10 +57,28 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
     /** The person linked to the signed-in user (or to this phone before sync), if any. */
     suspend fun me(): PersonEntity? = db.people().forUser(session.userId())
 
-    /** Links [id] to a family member (or this phone's user); any other person linked to them is unlinked. Null unlinks. */
+    /**
+     * Links [id] to a family member (or this phone's user). Another person already linked to them is the same human
+     * (often the "Me" their own phone made): it is merged into [id], entries and all. Null unlinks.
+     */
     suspend fun link(id: String, userId: String?) = db.withTransaction {
-        if (userId != null) db.people().forUser(userId)?.takeIf { it.id != id }?.let { other -> touch(other.id) { it.copy(userId = null) } }
+        if (userId != null) db.people().forUser(userId)?.takeIf { it.id != id }?.let { other -> merge(other.id, id) }
         touch(id) { it.copy(userId = userId) }
+    }
+
+    /**
+     * Each other family member's own person ("Me" on their phone) carries their family name here, or is merged into a
+     * person of that name made on this phone before they joined. [members]: user id to family name.
+     */
+    suspend fun nameMembers(members: Map<String, String>) {
+        val me = session.userId()
+        for ((uid, name) in members) {
+            if (uid == me || name.isBlank()) continue
+            val theirs = db.people().forUser(uid) ?: continue
+            if (!theirs.name.equals("Me", ignoreCase = true)) continue
+            val same = db.people().observeAll().first().firstOrNull { !it.deleted && it.userId == null && it.name.equals(name.trim(), ignoreCase = true) }
+            if (same != null) link(same.id, uid) else rename(theirs.id, name)
+        }
     }
 
     /**
