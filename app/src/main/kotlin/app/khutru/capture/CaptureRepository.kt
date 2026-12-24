@@ -70,7 +70,7 @@ class CaptureRepository(
     suspend fun ingest(sender: String, body: String, receivedAt: Long, using: SmsParser? = null): Pair<String, ParsedTxn>? {
         val id = smsId(sender, body)
         if (db.inbox().get(id) != null) return null
-        if (db.txns().findBySourceRef(id) != null) return null
+        if (db.txns().findAnyBySourceRef(id) != null) return null // deleted entries too: a deleted message stays gone
         val parsed = (using ?: parser()).parse(sender, body, receivedAt) ?: return null
         val dup = sameAsRecent(parsed, receivedAt, TxnSource.SMS)
         val ignored = !dup && ignoredByRule(parsed, sender, body)
@@ -89,7 +89,7 @@ class CaptureRepository(
     suspend fun ingestNotification(packageName: String, title: String?, text: String, postedAt: Long): Pair<String, ParsedTxn>? {
         val parsed = parser().parseNotification(packageName, title, text, postedAt) ?: return null
         val id = "ntf:" + sha256("$packageName\u0000$title\u0000$text")
-        if (db.inbox().get(id) != null || db.txns().findBySourceRef(id) != null) return null
+        if (db.inbox().get(id) != null || db.txns().findAnyBySourceRef(id) != null) return null
         val raw = listOfNotNull(title?.takeIf { it.isNotBlank() }, text).joinToString("\n")
         val dup = sameAsRecent(parsed, postedAt, TxnSource.NOTIFICATION)
         val ignored = !dup && ignoredByRule(parsed, packageName, raw)

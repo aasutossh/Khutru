@@ -111,9 +111,9 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
         bottomBar = {
             // Imported before: the same file can still add what earlier versions left out (recurring payments, both-ways categories).
             if (preview != null) KBottomAction(
-                if (toImport == 0 && (preview.newRules > 0 || preview.toWiden > 0)) t("Add what is missing")
+                if (toImport == 0 && preview.hasWork) t("Bring changes across")
                 else tCount(toImport, "Import {0} entry", "Import {0} entries"),
-                enabled = !ui.busy && (toImport > 0 || preview.newRules > 0 || preview.toWiden > 0), onClick = vm::import,
+                enabled = !ui.busy && preview.hasWork, onClick = vm::import,
                 secondary = t("Other file") to chooseFile)
             // Once imported, the way on is out (to Home when it came from setup); another file is the side option.
             else if (ui.result != null) KBottomAction(t("Done"), enabled = !ui.busy, onClick = onBack, secondary = t("Choose another file") to chooseFile)
@@ -129,7 +129,7 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
                 KCardTitle(t("How"))
                 Text(t("1. In Cashew, open Settings → Backup → Export data file.\n2. Choose that .sql file here."),
                     style = MaterialTheme.typography.bodyMedium)
-                Text(t("Accounts with the same name and currency are merged. Importing again skips entries already imported."),
+                Text(t("Accounts with the same name and currency are merged. Importing again adds new entries and brings across entries you changed in Cashew; what you changed or deleted in Khutru since stays as it is."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -146,7 +146,10 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
                         val reasons = p.plan.skipped.groupingBy { it.reason }.eachCount()
                         Text(t("Not imported: {0}", reasons.entries.joinToString { "${it.value} ${t(it.key)}" }), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (p.alreadyImported > 0) Text(t("{0} entries were imported before and will be skipped.", p.alreadyImported), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (p.alreadyImported > 0) Text(t("{0} entries were imported before.", p.alreadyImported), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (p.toUpdate > 0) Text(tCount(p.toUpdate, "{0} entry was changed in Cashew since and will be updated.", "{0} entries were changed in Cashew since and will be updated."))
+                    if (p.keptHere > 0) Text(tCount(p.keptHere, "{0} entry was changed in Khutru later; Khutru's version is kept.", "{0} entries were changed in Khutru later; Khutru's version is kept."),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (p.plan.rules.isNotEmpty()) Text(t("{0} repeating payments become recurring payments: {1}", p.plan.rules.size,
                         p.plan.rules.joinToString { it.name }))
                     if (p.bothWays.isNotEmpty()) Text(t("{0} categories hold income and spending; they are kept for both.", p.bothWays.size))
@@ -161,7 +164,8 @@ fun CashewImportScreen(onBack: () -> Unit, vm: CashewImportViewModel = viewModel
             item(key = "result") {
                 KCard {
                     KCardTitle(t("Imported {0} entries", r.created), t("{0} new accounts, {1} new categories.", r.newAccounts, r.newCategories) +
-                        (if (r.rules > 0) " " + t("{0} recurring payments added.", r.rules) else ""))
+                        (if (r.rules > 0) " " + t("{0} recurring payments added.", r.rules) else "") +
+                        (if (r.updated > 0) " " + tCount(r.updated, "{0} entry updated.", "{0} entries updated.") else ""))
                     Text(t("Balance check"), style = MaterialTheme.typography.labelLarge)
                     r.checks.forEach { ch ->
                         val ccy = d.currency(ch.currency)

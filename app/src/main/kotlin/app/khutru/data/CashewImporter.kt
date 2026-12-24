@@ -11,6 +11,7 @@ import app.khutru.core.importer.CashewImport
 import app.khutru.core.importer.CashewPlan
 import app.khutru.core.importer.CashewTxn
 import app.khutru.core.importer.CashewWallet
+import app.khutru.core.importer.PlannedEntry
 import app.khutru.core.importer.PlannedKind
 import app.khutru.core.money.Currencies
 import app.khutru.data.db.AccountEntity
@@ -19,6 +20,7 @@ import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.CategoryType
 import app.khutru.data.db.KhutruDatabase
 import app.khutru.data.db.RecurringRuleEntity
+import app.khutru.data.db.TxnEntity
 import app.khutru.data.db.TxnSource
 import app.khutru.data.db.TxnType
 import app.khutru.settings.SettingsRepository
@@ -43,7 +45,14 @@ data class CashewBackup(
     val newRules: Int = 0,
     /** Existing one-way categories the import will make both-ways. */
     val toWiden: Int = 0,
+    /** Entries imported before and changed in Cashew since: the import brings the change across. */
+    val toUpdate: Int = 0,
+    /** Entries changed in Cashew that were also changed here later: this app's version is kept. */
+    val keptHere: Int = 0,
 ) {
+    /** Anything for the import to do. */
+    val hasWork: Boolean get() = plan.entries.size > alreadyImported || newRules > 0 || toWiden > 0 || toUpdate > 0
+
     /**
      * Top-level Cashew categories (pks) really used both ways, counting their subcategories: Cashew allows income and
      * expenses in one category, so these become both-ways categories here. A few refunds in a spending category do not
@@ -67,7 +76,10 @@ data class CashewBackup(
 data class BalanceCheck(val account: String, val currency: String, val cashew: Long, val khutru: Long)
 
 data class CashewResult(val created: Int, val failed: List<String>, val newAccounts: Int, val newCategories: Int, val checks: List<BalanceCheck>,
-                        val rules: Int = 0)
+                        val rules: Int = 0, val updated: Int = 0)
+
+/** What a re-import does with an entry it made before. */
+private enum class Edit { SAME, TAKE, KEEP }
 
 class CashewImporter(
     private val context: Context,
@@ -121,14 +133,43 @@ class CashewImporter(
         val match = wallets.mapNotNull { w ->
             existing.firstOrNull { it.name.equals(w.name.trim(), true) && it.currency == codeOf(w, home) }?.let { w.pk to it }
         }.toMap()
-        val already = plan.entries.count { db.txns().findBySourceRef(it.sourceRef) != null }
+        var already = 0; var toUpdate = 0; var keptHere = 0
+        for (e in plan.entries) {
+            val ex = db.txns().findAnyBySourceRef(e.sourceRef) ?: continue
+            already++
+            when (edit(e, ex, match[e.walletPk]?.id, e.toWalletPk?.let { match[it]?.id })) {
+                Edit.TAKE -> toUpdate++; Edit.KEEP -> keptHere++; Edit.SAME -> Unit
+            }
+        }
         val b = CashewBackup(wallets, cats, plan, match, already, plan.entries.minOfOrNull { it.epochMillis }, plan.entries.maxOfOrNull { it.epochMillis })
         // What a re-import still adds besides entries: recurring payments not made yet, one-way categories to widen.
         val mine = db.categories().all().filter { !it.deleted && it.parentId == null }
         return b.copy(
             newRules = plan.rules.count { recurring.get(ruleId(it.key)) == null },
             toWiden = cats.count { c -> c.pk in b.bothWays && mine.any { it.name.equals(c.name.trim(), true) && it.type != CategoryType.BOTH && !it.archived } },
+            toUpdate = toUpdate, keptHere = keptHere,
         )
+    }
+
+    private fun typeOf(k: PlannedKind) = when (k) {
+        PlannedKind.EXPENSE -> TxnType.EXPENSE; PlannedKind.INCOME -> TxnType.INCOME
+        PlannedKind.TRANSFER -> TxnType.TRANSFER; PlannedKind.ADJUSTMENT -> TxnType.ADJUSTMENT
+    }
+
+    /**
+     * Entry [x], made from Cashew row [e] by an earlier import: unchanged ([Edit.SAME]), changed in Cashew after it last
+     * changed here ([Edit.TAKE]), or changed here later ([Edit.KEEP], this app's version wins). An entry deleted here
+     * stays deleted, and an entry split here over several categories is kept as it is.
+     */
+    private suspend fun edit(e: PlannedEntry, x: TxnEntity, account: String?, toAccount: String?): Edit {
+        if (x.deleted) return Edit.SAME
+        val same = x.type == typeOf(e.kind) && x.amount == e.amount && x.toAmount == e.toAmount && x.date == e.epochMillis &&
+            x.title == e.title.trim() && x.note == e.note?.trim()?.ifEmpty { null } &&
+            (account == null || x.accountId == account) && (toAccount == null || x.toAccountId == toAccount)
+        if (same) return Edit.SAME
+        val changedThere = e.modifiedMillis ?: return Edit.SAME // a row with no edit time: nothing to go by
+        val split = (db.txns().get(x.id)?.lines?.count { !it.deleted } ?: 0) > 1
+        return if (changedThere > x.updatedAt && !split) Edit.TAKE else Edit.KEEP
     }
 
     suspend fun import(b: CashewBackup): CashewResult {
@@ -137,6 +178,7 @@ class CashewImporter(
         val failed = mutableListOf<String>()
         var created = 0
         var rules = 0
+        var updated = 0
         val accountOf = HashMap<String, String>()
         val categoryOf = HashMap<String, String>()
         db.withTransaction {
@@ -182,13 +224,28 @@ class CashewImporter(
             fresh.forEach { categories.save(it) }
 
             for (e in b.plan.entries) {
-                if (db.txns().findBySourceRef(e.sourceRef) != null) continue
                 val from = accountOf[e.walletPk] ?: continue
+                val to = e.toWalletPk?.let { accountOf[it] }
+                db.txns().findAnyBySourceRef(e.sourceRef)?.let { x ->
+                    // Imported before: bring across a change made in Cashew since; keep what was changed here later.
+                    if (edit(e, x, from, to) == Edit.TAKE) try {
+                        val line = db.txns().get(x.id)?.lines?.firstOrNull { !it.deleted }
+                        val type = typeOf(e.kind)
+                        txns.save(TxnDraft(id = x.id, type = type, accountId = from, toAccountId = to.takeIf { type == TxnType.TRANSFER },
+                            amount = e.amount, toAmount = e.toAmount, date = e.epochMillis, title = e.title, payeeId = x.payeeId,
+                            note = e.note, spentBy = x.spentBy, status = x.status,
+                            lines = if (type == TxnType.TRANSFER) emptyList()
+                                else listOf(LineDraft(line?.categoryId ?: e.categoryPk?.let { categoryOf[it] }, e.amount, line?.note, id = line?.id ?: newId()))))
+                        updated++
+                    } catch (v: TxnValidationException) {
+                        failed += "${e.title.ifBlank { "entry" }}: ${v.message}"
+                    }
+                    continue
+                }
                 try {
                     txns.save(TxnDraft(
-                        type = when (e.kind) { PlannedKind.EXPENSE -> TxnType.EXPENSE; PlannedKind.INCOME -> TxnType.INCOME
-                            PlannedKind.TRANSFER -> TxnType.TRANSFER; PlannedKind.ADJUSTMENT -> TxnType.ADJUSTMENT },
-                        accountId = from, toAccountId = e.toWalletPk?.let { accountOf[it] },
+                        type = typeOf(e.kind),
+                        accountId = from, toAccountId = to,
                         amount = e.amount, toAmount = e.toAmount, date = e.epochMillis, title = e.title, note = e.note,
                         lines = e.categoryPk?.let { categoryOf[it] }?.let { listOf(LineDraft(it, e.amount)) } ?: emptyList(),
                         source = TxnSource.IMPORT, sourceRef = e.sourceRef,
@@ -229,7 +286,7 @@ class CashewImporter(
             val acc = all[id] ?: return@mapNotNull null
             BalanceCheck(acc.name, acc.currency, b.plan.expectedBalance[w.pk] ?: 0, db.accounts().balanceAt(id, Long.MAX_VALUE))
         }
-        return CashewResult(created, failed, newAccounts, newCats, checks, rules)
+        return CashewResult(created, failed, newAccounts, newCats, checks, rules, updated)
     }
 
     /** A Cashew series' rule id: a UUID (the server's id type) derived from its key, so a re-import finds it. */
@@ -244,7 +301,10 @@ class CashewImporter(
         val ids = db.txns().idsBySourcePrefix("cashew:")
         val rules = ids.mapNotNull { db.txns().get(it)?.txn }.filter { it.recurringId != null && it.sourceRef != null }
             .filter { ruleId("cashew:rule:" + it.sourceRef!!.removePrefix("cashew:")) == it.recurringId }.mapNotNullTo(HashSet()) { it.recurringId }
+        // Undone entries lose their Cashew id, so importing the file again adds them back (a deleted entry otherwise stays deleted).
+        val t = now()
         ids.forEach { txns.delete(it) }
+        db.txns().releaseDeletedSourceRefs("cashew:", "undone:", t)
         rules.forEach { recurring.delete(it) }
         ids.size
     }

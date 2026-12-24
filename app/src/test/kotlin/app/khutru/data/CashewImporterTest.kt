@@ -179,4 +179,63 @@ class CashewImporterTest {
         val f = File(app.cacheDir, "x.csv").apply { writeText("Date,Amount\n2026-01-01,5\n") }
         try { importer.read(Uri.fromFile(f)); fail() } catch (e: BackupException) { assertTrue(e.message!!.contains("Cashew")) }
     }
+
+    /** The fixture with row [pk] edited in Cashew at [modifiedSec]: new amount, and its transfer twin too. */
+    private fun editedFile(pk: String, amount: Double, modifiedSec: Long, twin: String? = null, twinAmount: Double? = null): File = cashewFile().also { f ->
+        SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READWRITE).use { s ->
+            s.execSQL("UPDATE transactions SET amount = ?, date_time_modified = ? WHERE transaction_pk = ?", arrayOf<Any?>(amount, modifiedSec, pk))
+            if (twin != null) s.execSQL("UPDATE transactions SET amount = ? WHERE transaction_pk = ?", arrayOf<Any?>(twinAmount, twin))
+        }
+    }
+
+    private val later = 4102444800L // 2100: edited in Cashew after anything here
+
+    /** An entry changed in Cashew after the import is updated by importing again; its category and line stay. */
+    @Test fun changedInCashewIsUpdated() = runBlocking {
+        importer.import(importer.read(Uri.fromFile(cashewFile())))
+        val before = db.txns().findBySourceRef("cashew:t2")!!
+        val cat = db.txns().get(before.id)!!.lines.single().categoryId
+        val again = importer.read(Uri.fromFile(editedFile("t2", -266.5, later)))
+        assertEquals(1, again.toUpdate); assertEquals(0, again.keptHere); assertTrue(again.hasWork)
+        val r = importer.import(again)
+        assertEquals(0, r.created); assertEquals(1, r.updated)
+        val after = db.txns().get(before.id)!!
+        assertEquals(266_50L, after.txn.amount)
+        assertEquals(266_50L, after.lines.single { !it.deleted }.amount)
+        assertEquals(cat, after.lines.single { !it.deleted }.categoryId)
+        r.checks.forEach { assertEquals(it.account, it.cashew, it.khutru) }
+        // A transfer edited on both sides.
+        val t = importer.read(Uri.fromFile(editedFile("t3", -5016.0, later, "t4", 5000.0)))
+        assertEquals(1, t.toUpdate)
+        importer.import(t)
+        val atm = db.txns().findBySourceRef("cashew:t3")!!
+        assertEquals(5016_00L, atm.amount); assertEquals(5000_00L, atm.toAmount)
+        // Nothing left to bring across.
+        assertEquals(0, importer.read(Uri.fromFile(editedFile("t3", -5016.0, later, "t4", 5000.0))).toUpdate)
+    }
+
+    /** Changed here after it was changed in Cashew: this app's version wins. */
+    @Test fun changedHereLaterIsKept() = runBlocking {
+        importer.import(importer.read(Uri.fromFile(cashewFile())))
+        val again = importer.read(Uri.fromFile(editedFile("t2", -266.5, 1781000000)))
+        assertEquals(0, again.toUpdate); assertEquals(1, again.keptHere); assertTrue(!again.hasWork)
+        importer.import(again)
+        assertEquals(250_50L, db.txns().findBySourceRef("cashew:t2")!!.amount)
+    }
+
+    /** Deleted here: importing again does not bring it back; after an undo, importing again does. */
+    @Test fun deletedHereStaysDeletedUntilUndo() = runBlocking {
+        val txns = TxnRepository(db, Session(SettingsRepository(app)))
+        importer.import(importer.read(Uri.fromFile(cashewFile())))
+        txns.delete(db.txns().findBySourceRef("cashew:t2")!!.id)
+        val again = importer.read(Uri.fromFile(editedFile("t2", -266.5, later)))
+        assertEquals(3, again.alreadyImported); assertEquals(0, again.toUpdate)
+        assertEquals(0, importer.import(again).created)
+        assertEquals(null, db.txns().findBySourceRef("cashew:t2"))
+
+        importer.undo()
+        val fresh = importer.read(Uri.fromFile(cashewFile()))
+        assertEquals(0, fresh.alreadyImported)
+        assertEquals(3, importer.import(fresh).created)
+    }
 }

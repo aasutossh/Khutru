@@ -84,6 +84,8 @@ data class PlannedEntry(
     val note: String?,
     /** Cashew category pk to file the entry under (subcategory when set), null for transfers/adjustments. */
     val categoryPk: String?,
+    /** When the row was last changed in Cashew (the later of a transfer's two rows), to bring edits across on a re-import. */
+    val modifiedMillis: Long? = null,
 )
 
 data class SkippedRow(val pk: String, val reason: String)
@@ -164,7 +166,8 @@ object CashewImport {
             val wo = walletBy.getValue(o.walletPk); val wi = walletBy.getValue(i.walletPk)
             val amt = -toMinor(o.amount, decimalsOf(wo)); val toAmt = toMinor(i.amount, decimalsOf(wi))
             entries += PlannedEntry("cashew:${o.pk}", PlannedKind.TRANSFER, o.walletPk, i.walletPk, amt, toAmt.takeIf { it != amt }, ms,
-                o.name.ifBlank { i.name }.ifBlank { "Transfer" }, o.note.ifBlank { i.note }.ifBlank { null }, null)
+                o.name.ifBlank { i.name }.ifBlank { "Transfer" }, o.note.ifBlank { i.note }.ifBlank { null }, null,
+                listOfNotNull(toMillis(o.modified, zone), toMillis(i.modified, zone)).maxOrNull())
             used += o.pk; used += i.pk
         }
 
@@ -198,12 +201,14 @@ object CashewImport {
                 else -> t.name
             }
             entries += if (t.categoryPk == BALANCE_CORRECTION_PK) {
-                PlannedEntry("cashew:${t.pk}", PlannedKind.ADJUSTMENT, t.walletPk, null, minor, null, ms, title.ifBlank { "Balance correction" }, t.note.ifBlank { null }, null)
+                PlannedEntry("cashew:${t.pk}", PlannedKind.ADJUSTMENT, t.walletPk, null, minor, null, ms, title.ifBlank { "Balance correction" }, t.note.ifBlank { null }, null,
+                    toMillis(t.modified, zone))
             } else {
                 PlannedEntry("cashew:${t.pk}", if (minor < 0) PlannedKind.EXPENSE else PlannedKind.INCOME, t.walletPk, null, kotlin.math.abs(minor), null, ms,
-                    title, t.note.ifBlank { null }, t.subCategoryPk ?: t.categoryPk)
+                    title, t.note.ifBlank { null }, t.subCategoryPk ?: t.categoryPk, toMillis(t.modified, zone))
             }
             // A settled loan: add the money coming back (lent) or going out (borrowed) so the balance matches Cashew.
+            // Its date is when it was settled (Cashew's last change), so it has no modifiedMillis: a re-import leaves it.
             if (settledLoan(t) && t.categoryPk != BALANCE_CORRECTION_PK) {
                 val at = maxOf(ms, toMillis(t.modified, zone) ?: ms)
                 entries += PlannedEntry("cashew:${t.pk}:settled", if (minor < 0) PlannedKind.INCOME else PlannedKind.EXPENSE, t.walletPk, null,

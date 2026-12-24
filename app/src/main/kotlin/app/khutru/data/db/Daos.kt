@@ -368,6 +368,14 @@ interface TxnDao {
     @Query("SELECT * FROM txn WHERE deleted = 0 AND sourceRef = :ref LIMIT 1")
     suspend fun findBySourceRef(ref: String): TxnEntity?
 
+    /** Also a deleted entry: an import must not bring back what was deleted here. */
+    @Query("SELECT * FROM txn WHERE sourceRef = :ref ORDER BY deleted LIMIT 1")
+    suspend fun findAnyBySourceRef(ref: String): TxnEntity?
+
+    /** Deleted entries from [prefix] give up their source id, so the same source can bring them in again. */
+    @Query("UPDATE txn SET sourceRef = :mark || sourceRef, dirty = 1, updatedAt = :now WHERE deleted = 1 AND sourceRef LIKE :prefix || '%'")
+    suspend fun releaseDeletedSourceRefs(prefix: String, mark: String, now: Long)
+
     @Query("SELECT * FROM txn WHERE deleted = 0 AND sourceRef LIKE :prefix || '%' AND date BETWEEN :from AND :to")
     suspend fun bySourcePrefixBetween(prefix: String, from: Long, to: Long): List<TxnEntity>
 

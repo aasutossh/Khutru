@@ -480,8 +480,8 @@ internal val NeSettings: Map<String, String> = mapOf(
     "How" to "कसरी",
     "1. In Cashew, open Settings → Backup → Export data file.\n2. Choose that .sql file here." to
         "१. Cashew मा Settings → Backup → Export data file खोल्नुहोस्।\n२. त्यो .sql फाइल यहाँ छान्नुहोस्।",
-    "Accounts with the same name and currency are merged. Importing again skips entries already imported." to
-        "एउटै नाम र मुद्राका खाता मर्ज हुन्छन्। फेरि ल्याउँदा पहिले ल्याइएका इन्ट्री छोडिन्छन्।",
+    "Accounts with the same name and currency are merged. Importing again adds new entries and brings across entries you changed in Cashew; what you changed or deleted in Khutru since stays as it is." to
+        "एउटै नाम र मुद्राका खाता मर्ज हुन्छन्। फेरि ल्याउँदा नयाँ इन्ट्री थपिन्छन् र Cashew मा बदलिएका इन्ट्री यहाँ पनि बदलिन्छन्; त्यसपछि Khutru मा बदलेको वा मेटाएको जस्ताको तस्तै रहन्छ।",
     "Found in the file" to "फाइलमा भेटिएको",
     "{0} entries ({1} transfers)" to "{0} इन्ट्री ({1} ट्रान्सफर)",
     "{0} accounts: {1}" to "{0} खाता: {1}",
@@ -494,7 +494,14 @@ internal val NeSettings: Map<String, String> = mapOf(
     "skipped scheduled payment" to "छोडिएको तालिकाको भुक्तानी",
     "future/unpaid scheduled payment" to "आउँदो/नतिरिएको तालिकाको भुक्तानी",
     "zero amount" to "शून्य रकम",
-    "{0} entries were imported before and will be skipped." to "{0} इन्ट्री पहिले नै ल्याइएका छन्, छोडिनेछन्।",
+    "{0} entries were imported before." to "{0} इन्ट्री पहिले नै ल्याइएका छन्।",
+    "{0} entry was changed in Cashew since and will be updated." to "{0} इन्ट्री त्यसपछि Cashew मा बदलियो, यहाँ पनि बदलिनेछ।",
+    "{0} entries were changed in Cashew since and will be updated." to "{0} इन्ट्री त्यसपछि Cashew मा बदलिए, यहाँ पनि बदलिनेछन्।",
+    "{0} entry was changed in Khutru later; Khutru's version is kept." to "{0} इन्ट्री पछि Khutru मा बदलियो; Khutru कै राखिन्छ।",
+    "{0} entries were changed in Khutru later; Khutru's version is kept." to "{0} इन्ट्री पछि Khutru मा बदलिए; Khutru कै राखिन्छ।",
+    "{0} entry updated." to "{0} इन्ट्री बदलियो।",
+    "{0} entries updated." to "{0} इन्ट्री बदलिए।",
+    "Bring changes across" to "परिवर्तन ल्याउनुहोस्",
     "Imported {0} entries" to "{0} इन्ट्री ल्याइयो",
     "{0} new accounts, {1} new categories." to "{0} नयाँ खाता, {1} नयाँ श्रेणी।",
     "Balance check" to "मौज्दात जाँच",
@@ -760,5 +767,4 @@ internal val NeSettings: Map<String, String> = mapOf(
     "Lent/borrowed entries come in as plain money in/out titled \"Lent:\" / \"Borrowed:\". Running subscriptions and repeating payments come in under Bills & subscriptions, with their past payments marked paid." to
         "दिएको/लिएको इन्ट्री \"Lent:\" / \"Borrowed:\" शीर्षकसहित साधारण आम्दानी/खर्चका रूपमा आउँछ। चलिरहेका सदस्यता र दोहोरिने भुक्तानी बिल र सदस्यतामा आउँछन्, पुराना भुक्तानी तिरिएको देखाइन्छ।",
     "{0} recurring payments added." to "{0} नियमित भुक्तानी थपियो।",
-    "Add what is missing" to "छुटेको थप्नुहोस्",
 )
