@@ -130,12 +130,20 @@ class SyncEngine(private val db: KhutruDatabase) {
             if (schema[t.name] == null || (only != null && t.name !in only)) continue
             val s = sql()
             val local = localColumns(s, t.name)
+            // Pages by (updated_at, key). Rows at the cursor's time are read again from the start (one statement can
+            // stamp thousands of rows alike), and within one time the page goes on by offset, so none is skipped.
+            var skip = 0
+            val start = next[t.name] ?: 0L
             while (true) {
                 val since = next[t.name] ?: 0L
-                val rows = api.changedSince(token, t.name, since, PAGE)
+                val rows = api.changedSince(token, t.name, since, PAGE, skip, t.key)
                 if (rows.isEmpty()) break
-                db.withTransaction { rows.forEach { if (apply(s, t.name, local, it)) total++ } }
-                next[t.name] = rows.maxOf { (it["updated_at"] as? JsonPrimitive)?.longOrNull ?: since }
+                val stamps = rows.map { (it["updated_at"] as? JsonPrimitive)?.longOrNull ?: since }
+                // Rows read again at the starting time are not news: only later ones count as received.
+                db.withTransaction { rows.forEachIndexed { i, row -> if (apply(s, t.name, local, row) && (stamps[i] > start || start == 0L)) total++ } }
+                val last = stamps.max()
+                skip = (if (last == since) skip else 0) + stamps.count { it == last }
+                next[t.name] = last
                 if (rows.size < PAGE) break
             }
         }

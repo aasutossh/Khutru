@@ -205,8 +205,13 @@ class SupabaseApi(
     }
 
     /** Rows changed after [since] (server updated_at), oldest first. */
-    fun changedSince(token: String, table: String, since: Long, limit: Int): List<JsonObject> {
-        val body = call(request("/rest/v1/$table?select=*&updated_at=gt.$since&order=updated_at.asc&limit=$limit", token).get().build())
+    /**
+     * Rows changed at or after [since], oldest first, ties in [keys] order, skipping the first [skip] (rows at [since]
+     * already read): many rows can share one updated_at (one statement), so paging by time alone would lose some.
+     */
+    fun changedSince(token: String, table: String, since: Long, limit: Int, skip: Int = 0, keys: List<String> = listOf("id")): List<JsonObject> {
+        val order = (listOf("updated_at") + keys).joinToString(",") { "$it.asc" }
+        val body = call(request("/rest/v1/$table?select=*&updated_at=gte.$since&order=$order&limit=$limit&offset=$skip", token).get().build())
         return json.parseToJsonElement(body).let { (it as JsonArray).map { e -> e.jsonObject } }
     }
 

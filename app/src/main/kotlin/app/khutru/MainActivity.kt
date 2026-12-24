@@ -113,13 +113,15 @@ class MainActivity : FragmentActivity() {
                 kotlinx.coroutines.delay(1_500)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppShortcuts.publish(this@MainActivity) }
             }
-            // A newer Khutru on GitHub: checked after start-up settles, at most every few hours; Home then offers it.
-            LaunchedEffect(Unit) {
-                if (!container.updater.enabled) return@LaunchedEffect
-                kotlinx.coroutines.delay(5_000)
-                container.updater.check()
-            }
             val scope = rememberCoroutineScope()
+            // A newer Khutru on GitHub: checked quietly each time the app is opened or comes back to the front (after
+            // start-up settles, at most every 10 minutes); Home then offers it.
+            androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
+                if (container.updater.enabled) scope.launch {
+                    kotlinx.coroutines.delay(3_000)
+                    container.updater.check(everyMs = 10 * 60_000L)
+                }
+            }
             LaunchedEffect(security?.hideInRecents) {
                 if (security?.hideInRecents == true) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
