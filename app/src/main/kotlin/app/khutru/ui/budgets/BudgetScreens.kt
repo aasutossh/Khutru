@@ -206,6 +206,8 @@ class EditBudgetViewModel(private val c: AppContainer, handle: SavedStateHandle)
     private var original: BudgetEntity? = null
     private val _form = MutableStateFlow(BudgetForm())
     val form = _form.asStateFlow()
+    /** The form as it opened: anything else is an unsaved change (a shown error is not). */
+    private var baseline: BudgetForm? = null
     val categories = c.categories.categories.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private var homeCurrency = "NPR"
 
@@ -226,8 +228,11 @@ class EditBudgetViewModel(private val c: AppContainer, handle: SavedStateHandle)
                 end = b.end?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: LocalDate.now(zone).plusDays(14),
                 categoryIds = c.budgets.categoryIds(b).toSet(),
             )
+            baseline = _form.value
         }
     }
+
+    fun unsaved(f: BudgetForm) = baseline.let { it != null && !f.saved && f.copy(error = null) != it }
 
     fun update(f: (BudgetForm) -> BudgetForm) = _form.update { f(it).copy(error = null) }
     fun toggleCategory(id: String) = update { it.copy(categoryIds = if (id in it.categoryIds) it.categoryIds - id else it.categoryIds + id) }
@@ -277,6 +282,7 @@ fun EditBudgetScreen(onDone: () -> Unit, vm: EditBudgetViewModel = viewModel(fac
     KPage(
         title = if (f.isNew) t("New budget") else t("Edit budget"),
         onBack = onDone,
+        unsaved = vm.unsaved(f),
         actions = { if (!f.isNew) DeleteMenu(t("Delete budget"), vm::delete) },
         bottomBar = { KBottomAction(t("Save budget"), vm::save) },
     ) {

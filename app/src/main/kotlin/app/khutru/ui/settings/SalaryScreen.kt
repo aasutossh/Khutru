@@ -476,7 +476,7 @@ private fun NewFundDialog(
     onDismiss: () -> Unit, onCreate: (String) -> Unit,
 ) {
     var name by remember { mutableStateOf(kind) }
-    app.khutru.ui.components.KSheet(title, onDismiss = onDismiss, primaryLabel = t("Create"), onPrimary = { onCreate(name) }) {
+    app.khutru.ui.components.KSheet(title, onDismiss = onDismiss, primaryLabel = t("Create"), unsaved = name != kind, onPrimary = { onCreate(name) }) {
         KField(name, { name = it }, t("Name"), hint = note)
     }
 }

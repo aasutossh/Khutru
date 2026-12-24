@@ -232,7 +232,8 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
 @Composable
 private fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
-    KSheet(title, onDismiss = onDismiss, primaryLabel = confirm, primaryEnabled = name.isNotBlank(), onPrimary = { onSave(name.trim()) }) {
+    KSheet(title, onDismiss = onDismiss, primaryLabel = confirm, primaryEnabled = name.isNotBlank(), unsaved = name != initial,
+        onPrimary = { onSave(name.trim()) }) {
         KField(name, { name = it }, t("Name"), placeholder = t("e.g. Aama"))
     }
 }
@@ -241,12 +242,13 @@ private fun NameDialog(title: String, initial: String, confirm: String, onDismis
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AssignSheet(p: PersonEntity, cats: List<CategoryEntity>, onDismiss: () -> Unit, onAssign: (Set<String>, Boolean, Boolean) -> Unit) {
-    var picked by remember { mutableStateOf(cats.filter { it.defaultSpentBy == p.id }.map { it.id }.toSet()) }
+    val start = remember { cats.filter { it.defaultSpentBy == p.id }.map { it.id }.toSet() }
+    var picked by remember { mutableStateOf(start) }
     var onlyUnset by remember { mutableStateOf(true) }
     var asDefault by remember { mutableStateOf(true) }
     val parents = cats.filter { it.parentId == null }
     KSheet(t("Spent by {0}", p.name), onDismiss = onDismiss, primaryLabel = t("Assign"), primaryEnabled = picked.isNotEmpty(),
-        onPrimary = { onAssign(picked, onlyUnset, asDefault) }) {
+        unsaved = picked != start || !onlyUnset || !asDefault, onPrimary = { onAssign(picked, onlyUnset, asDefault) }) {
             Text(t("Pick the categories {0} usually spends in.", p.name), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {

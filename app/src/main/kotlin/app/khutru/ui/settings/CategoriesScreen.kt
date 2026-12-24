@@ -235,6 +235,7 @@ private fun CategorySheet(
         onDismiss = onDismiss,
         primaryLabel = if (existing != null) t("Save") else t("Add category"),
         primaryEnabled = name.isNotBlank(),
+        unsaved = kind != (existing?.type ?: tabType) || name != existing?.name.orEmpty() || icon != existing?.icon || color != existing?.color,
         onPrimary = { onSave(name.trim(), icon, color, kind) },
     ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

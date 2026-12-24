@@ -235,9 +235,10 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
         }
     }
     if (editingName) {
-        var name by remember { mutableStateOf(ui.myName) }
+        val start = remember { ui.myName }
+        var name by remember { mutableStateOf(start) }
         app.khutru.ui.components.KSheet(t("Your name in the family"), onDismiss = { editingName = false }, primaryLabel = t("Save"),
-            primaryEnabled = name.isNotBlank(), onPrimary = { vm.setName(name); editingName = false }) {
+            primaryEnabled = name.isNotBlank(), unsaved = name != start, onPrimary = { vm.setName(name); editingName = false }) {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(t("e.g. Aama, Ram")) })
         }
     }

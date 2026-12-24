@@ -293,6 +293,9 @@ class EditRecurringViewModel(private val c: AppContainer, handle: SavedStateHand
     private var original: RecurringRuleEntity? = null
     private val _form = MutableStateFlow(RecurringForm())
     val form = _form.asStateFlow()
+    /** The form as it opened: anything else is an unsaved change (a shown error is not). */
+    private var baseline: RecurringForm? = null
+    fun unsaved(f: RecurringForm) = baseline.let { it != null && !f.saved && f.copy(error = null) != it }
     val accounts = c.accounts.accounts.map { l -> l.filter { !it.archived } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val categories = c.categories.categories.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -317,6 +320,7 @@ class EditRecurringViewModel(private val c: AppContainer, handle: SavedStateHand
                     remindDays = r.remindDaysBefore, active = r.active, subscription = t.subscription,
                 )
             }
+            baseline = _form.value
         }
     }
 
@@ -438,6 +442,7 @@ fun EditRecurringScreen(
         title = if (f.isNew) t("New bill") else t("Edit bill"),
         subtitle = if (f.isNew) t("Khutru reminds you when it's due; nothing is paid automatically") else null,
         onBack = onDone,
+        unsaved = vm.unsaved(f),
         actions = { if (!f.isNew) DeleteMenu(t("Delete bill"), vm::delete) },
         bottomBar = { KBottomAction(t("Save bill"), vm::save) },
     ) {

@@ -219,6 +219,9 @@ class RuleEditViewModel(private val c: AppContainer, handle: SavedStateHandle) :
     private val prefill: String? = handle.get<String>("contains")
     private val _form = MutableStateFlow(RuleForm())
     val form: StateFlow<RuleForm> = _form
+    /** The form as it opened: anything else is an unsaved change (a shown error is not). */
+    private var baseline: RuleForm? = null
+    fun unsaved(f: RuleForm) = baseline.let { it != null && !f.done && f.copy(error = null) != it }
     val categories = c.categories.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val accounts = c.accounts.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     /** Open loans you borrowed: what a "This pays a loan" rule can point at. */
@@ -238,12 +241,13 @@ class RuleEditViewModel(private val c: AppContainer, handle: SavedStateHandle) :
     init {
         viewModelScope.launch {
             val e = id?.let { c.rules.get(it) }
-            if (e == null) { _form.value = RuleForm(loaded = true, contains = prefill.orEmpty()); return@launch }
+            if (e == null) { _form.value = RuleForm(loaded = true, contains = prefill.orEmpty()); baseline = _form.value; return@launch }
             val r = c.rules.rules.first().firstOrNull { it.first.id == e.id }?.second ?: return@launch
             fun fmt(x: Long?) = x?.toMajorUnits(Currencies.NPR)?.stripTrailingZeros()?.toPlainString().orEmpty()
             _form.value = RuleForm(true, e.id, e.name, r.conditions.textContains.orEmpty(), r.conditions.direction, r.conditions.accountId,
                 fmt(r.conditions.amountMin), fmt(r.conditions.amountMax), r.actions.setCategory, r.actions.setTitle.orEmpty(),
                 r.actions.markTransferTo, r.actions.ignore == true, r.actions.loanPayment, r.actions.loanId)
+            baseline = _form.value
         }
     }
 
@@ -304,6 +308,7 @@ fun EditRuleScreen(onDone: () -> Unit, vm: RuleEditViewModel = viewModel(factory
     KPage(
         title = if (f.id == null) t("New rule") else t("Edit rule"),
         onBack = onDone,
+        unsaved = vm.unsaved(f),
         actions = {
             if (f.id != null) Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, t("More actions")) }

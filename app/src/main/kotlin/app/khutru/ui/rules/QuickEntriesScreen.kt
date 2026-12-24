@@ -117,7 +117,7 @@ fun QuickEntriesScreen(onBack: () -> Unit, onUse: () -> Unit, vm: QuickEntriesVi
     renaming?.let { q ->
         var name by remember(q.id) { mutableStateOf(q.name) }
         KSheet(t("Rename"), onDismiss = { renaming = null }, primaryLabel = t("Rename"), primaryEnabled = name.isNotBlank(),
-            onPrimary = { vm.rename(q.id, name); renaming = null }) {
+            unsaved = name != q.name, onPrimary = { vm.rename(q.id, name); renaming = null }) {
             KField(name, { name = it }, t("Name"))
         }
     }

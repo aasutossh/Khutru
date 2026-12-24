@@ -255,7 +255,7 @@ fun GoalDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onOpenAccount
         var amount by remember { mutableStateOf("") }
         var error by remember { mutableStateOf<String?>(null) }
         KSheet(if (which == "add") t("Add money to {0}", g.goal.name) else t("Take out of {0}", g.goal.name), onDismiss = { moving = null },
-            primaryLabel = if (which == "add") t("Add money") else t("Take out"), primaryEnabled = amount.isNotBlank(),
+            primaryLabel = if (which == "add") t("Add money") else t("Take out"), primaryEnabled = amount.isNotBlank(), unsaved = amount.isNotEmpty(),
             onPrimary = { if (vm.add(amount, g.currency, takeOut = which == "out")) moving = null else error = t("Enter an amount") }) {
             KField(amount, { amount = it; error = null }, t("Amount ({0})", g.currency), number = true, error = error,
                 hint = if (which == "add") t("Money you put aside for this goal") else null)
@@ -286,6 +286,9 @@ class EditGoalViewModel(private val c: AppContainer, handle: SavedStateHandle) :
     private val editId: String? = handle["id"]
     private val _form = MutableStateFlow(GoalForm())
     val form: StateFlow<GoalForm> = _form.asStateFlow()
+    /** The form as it opened: anything else is an unsaved change (a shown error is not). */
+    private var baseline: GoalForm? = null
+    fun unsaved(f: GoalForm) = baseline.let { it != null && !f.saved && f.copy(error = null) != it }
     /** Accounts money can be kept in (not cards or loans). */
     val accounts: StateFlow<List<AccountEntity>> = c.accounts.accounts.map { l ->
         l.filter { !it.archived && !it.deleted && it.kind == AccountKind.NORMAL && it.subtype != app.khutru.data.db.AccountSubtype.RETIREMENT_FUND }
@@ -301,6 +304,7 @@ class EditGoalViewModel(private val c: AppContainer, handle: SavedStateHandle) :
                 loaded = true, id = g.id, name = g.name, target = g.target.toMajorUnits(home).stripTrailingZeros().toPlainString(),
                 date = g.targetDate?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() },
                 accountId = g.accountId)
+            baseline = _form.value
         }
     }
 
@@ -333,6 +337,7 @@ fun EditGoalScreen(onDone: () -> Unit, vm: EditGoalViewModel = viewModel(factory
     KPage(
         title = if (f.isNew) t("New goal") else t("Edit goal"),
         onBack = onDone,
+        unsaved = vm.unsaved(f),
         bottomBar = { KBottomAction(t("Save goal"), vm::save) },
     ) {
         item(key = "main") {

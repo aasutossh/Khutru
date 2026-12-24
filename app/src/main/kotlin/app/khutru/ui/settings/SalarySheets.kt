@@ -112,6 +112,8 @@ fun RecordSalarySheet(
         onDismiss = onDismiss,
         primaryLabel = if (dup) t("Record again") else t("Record"),
         primaryEnabled = !busy && pv != null && pv.takeHome >= 0 && p?.bankAccountId != null,
+        // Only what is typed here for this month; the setup fields above save to the profile at once.
+        unsaved = date != initialDate || grossText != null || lineTexts.isNotEmpty() || taxText != null || extraText.isNotEmpty(),
         onPrimary = {
             busy = true; error = null
             vm.record(date, extra, edits) { err -> busy = false; if (err == null) onRecorded() else error = err }
@@ -187,6 +189,9 @@ fun RecordBonusSheet(
         onDismiss = onDismiss,
         primaryLabel = t("Record"),
         primaryEnabled = !busy && bonusReady(amount, tax, account),
+        // The account filled in by itself above is not a change.
+        unsaved = amountText.isNotEmpty() || title != t("Dashain bonus") || taxText != null ||
+            account != (p?.bankAccountId ?: accounts.firstOrNull()?.id),
         onPrimary = {
             val a = account ?: return@KSheet
             busy = true; error = null

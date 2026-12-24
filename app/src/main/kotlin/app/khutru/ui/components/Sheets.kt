@@ -31,7 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.launch
@@ -69,9 +71,16 @@ fun KSheet(
     primaryEnabled: Boolean = true,
     secondaryLabel: String? = null,
     onSecondary: () -> Unit = {},
+    /** Unsaved changes: closing (swipe, tap outside, back) asks first instead of throwing them away. */
+    unsaved: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var askDiscard by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val unsavedNow by androidx.compose.runtime.rememberUpdatedState(unsaved)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { v ->
+        if (v == androidx.compose.material3.SheetValue.Hidden && unsavedNow) { askDiscard = true; false } else true
+    })
+    if (askDiscard) DiscardChangesSheet(onDiscard = { askDiscard = false; onDismiss() }, onCancel = { askDiscard = false })
     // As in KPromptSheet: let go of a focused field, then act a frame later, so a text field is never swapped out
     // while focused (Compose crashes on that).
     val scope = rememberCoroutineScope()
@@ -81,7 +90,8 @@ fun KSheet(
         scope.launch { withFrameNanos { }; action() }
     }
     // Only the status bar inset on the sheet: its bottom bar runs under the gesture bar and pads itself (keyboard included).
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, dragHandle = null, contentWindowInsets = { WindowInsets.statusBars }) {
+    ModalBottomSheet(onDismissRequest = { if (unsaved) askDiscard = true else onDismiss() }, sheetState = sheet, dragHandle = null,
+        contentWindowInsets = { WindowInsets.statusBars }) {
         // The content scrolls; the bar stays in view under it.
         Column(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
@@ -97,6 +107,12 @@ fun KSheet(
         }
     }
 }
+
+/** "Discard changes?": Discard leaves and loses the changes; Cancel (or closing this) stays where it was. */
+@Composable
+fun DiscardChangesSheet(onDiscard: () -> Unit, onCancel: () -> Unit) =
+    KConfirmSheet(t("Discard changes?"), t("Discard"), onConfirm = onDiscard, onDismiss = onCancel,
+        body = t("What you changed here has not been saved and will be lost."))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

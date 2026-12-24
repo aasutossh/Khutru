@@ -112,6 +112,8 @@ data class ActivityState(
     val limited: Boolean = false,
     val accounts: List<app.khutru.data.db.AccountEntity> = emptyList(),
     val tags: List<app.khutru.data.db.TagEntity> = emptyList(),
+    /** Bank charges by the entry they were saved with (shown on its row, not as rows of their own). */
+    val charges: Map<String, Long> = emptyMap(),
 )
 
 const val NOT_SET = "-"
@@ -293,9 +295,10 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
                 .any { it.contains(q, ignoreCase = true) }
         }
         val others = othersIds(accs)
+        val (rows, charges) = withCharges(filtered)
         ActivityState(
-            monthAnchor = a, range = r, query = q,
-            days = EntrySort.arrange(filtered, order, zone, { it.txn.date }, { amounts[it.txn.id] ?: it.txn.amount }), sort = order,
+            monthAnchor = a, range = r, query = q, charges = charges,
+            days = EntrySort.arrange(rows, order, zone, { it.txn.date }, { amounts[it.txn.id] ?: it.txn.amount }), sort = order,
             // Totals leave out accounts held for others; their entries are still listed.
             income = filtered.filter { it.txn.type == TxnType.INCOME && it.txn.accountId !in others }.sumOf { amounts[it.txn.id] ?: it.txn.amount },
             expense = filtered.filter { it.txn.type == TxnType.EXPENSE && it.txn.accountId !in others }.sumOf { amounts[it.txn.id] ?: it.txn.amount },
@@ -449,7 +452,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                     Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 6.dp), style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else item(key = "h-$day") {
-                val net = list.sumOf { when (it.txn.type) { TxnType.INCOME -> it.txn.amount; TxnType.EXPENSE -> -it.txn.amount; else -> 0 } }
+                val net = list.sumOf { when (it.txn.type) { TxnType.INCOME -> it.txn.amount; TxnType.EXPENSE -> -it.txn.amount; else -> 0 } - (s.charges[it.txn.id] ?: 0) }
                 val head = d.dayHeader(day)
                 // Tapping a day's label shows just that day.
                 Row(Modifier.animateItem().fillMaxWidth().clickable(enabled = s.range?.let { it.first == day && it.second == day } != true, onClickLabel = t("Show only this day")) {
@@ -476,7 +479,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                     if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
                     TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
                         onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = day == null,
-                        personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected)
+                        personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected, charge = s.charges[t.txn.id])
                 }
             }
         }

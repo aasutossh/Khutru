@@ -130,7 +130,8 @@ fun TagsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, vm: TagsViewModel =
         var name by remember { mutableStateOf("") }
         var addToNew by remember { mutableStateOf(true) }
         app.khutru.ui.components.KSheet(t("New tag"), onDismiss = { creating = false }, primaryLabel = t("Add tag"),
-            primaryEnabled = name.isNotBlank(), onPrimary = { vm.create(name, addToNew); creating = false }) {
+            primaryEnabled = name.isNotBlank(), unsaved = name.isNotEmpty() || !addToNew,
+            onPrimary = { vm.create(name, addToNew); creating = false }) {
             KField(name, { name = it }, t("Name"), placeholder = t("Pokhara trip"))
             KToggleRow(t("Add to new entries"), addToNew, { addToNew = it }, subtitle = t("Until you switch it off"))
         }
@@ -245,9 +246,10 @@ fun TagDetailScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: TagDeta
         }
     }
     if (renaming) {
-        var name by remember { mutableStateOf(sum?.name.orEmpty()) }
+        val start = remember { sum?.name.orEmpty() }
+        var name by remember { mutableStateOf(start) }
         app.khutru.ui.components.KSheet(t("Rename tag"), onDismiss = { renaming = false }, primaryLabel = t("Rename"),
-            primaryEnabled = name.isNotBlank(), onPrimary = { vm.rename(name); renaming = false }) {
+            primaryEnabled = name.isNotBlank(), unsaved = name != start, onPrimary = { vm.rename(name); renaming = false }) {
             KField(name, { name = it }, t("Name"))
         }
     }

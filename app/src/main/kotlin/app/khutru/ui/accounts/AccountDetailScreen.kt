@@ -358,7 +358,8 @@ private fun CorrectBalanceDialog(currentLabel: String, currencyCode: String, onD
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     app.khutru.ui.components.KSheet(t("Correct balance"), onDismiss = onDismiss, primaryLabel = t("Correct"),
-        primaryEnabled = text.isNotBlank(), onPrimary = { onConfirm(text, note.ifBlank { null }) }) {
+        primaryEnabled = text.isNotBlank(), unsaved = text.isNotEmpty() || note.isNotEmpty(),
+        onPrimary = { onConfirm(text, note.ifBlank { null }) }) {
         Text(t("Khutru shows {0}. Enter the real balance; the difference is recorded as a correction, not as income or expense.", currentLabel),
             Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(t("Actual balance ({0})", currencyCode)) }, singleLine = true,

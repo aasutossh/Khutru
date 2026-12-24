@@ -196,11 +196,12 @@ fun OwedDetailScreen(onBack: () -> Unit, onOpenEntry: (String) -> Unit, vm: Owed
     if (settling) {
         val view = v
         if (view == null) { settling = false; return }
-        var amount by remember { mutableStateOf(vm.majorText(view.balance)) }
-        var into by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+        val start = remember { vm.majorText(view.balance) to accounts.firstOrNull()?.id }
+        var amount by remember { mutableStateOf(start.first) }
+        var into by remember { mutableStateOf(start.second) }
         var error by remember { mutableStateOf<String?>(null) }
         KSheet(t("{0} paid you back", view.party.name), onDismiss = { settling = false }, primaryLabel = t("Save"),
-            primaryEnabled = amount.isNotBlank() && into != null,
+            primaryEnabled = amount.isNotBlank() && into != null, unsaved = (amount to into) != start,
             onPrimary = { if (vm.settle(amount, into)) settling = false else error = t("Enter an amount") }) {
             KField(amount, { amount = it; error = null }, t("Amount ({0})", money.code), number = true, error = error,
                 hint = t("Owes you {0} in all", d.money(view.balance, money)))

@@ -113,6 +113,11 @@ class TeachSmsViewModel(private val c: AppContainer, private val app: android.ap
         else _ui.update { it.copy(sender = sender, body = body, pasted = true) }
     }
 
+    /** The flow as it opened: a step taken or a part typed or tapped since is work that leaving would lose. */
+    private val opened = _ui.value
+    private fun TeachUi.marks() = listOf(step, sender, body, amount, account, balance, date, useArrivalTime, direction, word)
+    fun unsaved(u: TeachUi) = !u.saved && u.marks() != opened.marks()
+
     fun setSender(s: String) = _ui.update { it.copy(sender = s) }
     fun setBody(s: String) = _ui.update { it.copy(body = s) }
 
@@ -276,6 +281,7 @@ fun TeachSmsScreen(onBack: () -> Unit, onTeachAnother: (String, String) -> Unit,
         title = t("Teach this SMS"),
         subtitle = t("Step {0} of {1}", u.step.ordinal - first + 1, TeachStep.entries.size - first),
         onBack = onBack,
+        unsaved = vm.unsaved(u),
         bottomBar = {
             val back = t("Back") to vm::back
             when (u.step) {

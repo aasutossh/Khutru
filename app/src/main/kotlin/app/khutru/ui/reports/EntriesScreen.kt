@@ -153,6 +153,8 @@ data class EntriesState(
     val accountNames: Map<String, String> = emptyMap(),
     val accountCurrency: Map<String, String> = emptyMap(),
     val people: List<PersonEntity> = emptyList(),
+    /** Bank charges by the entry they were saved with, counted in [total] but shown on that entry's row. */
+    val charges: Map<String, Long> = emptyMap(),
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -217,9 +219,16 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             q.isEmpty() || (listOf(e.t.txn.title, e.t.txn.note ?: "", names[e.t.txn.accountId] ?: "", e.t.txn.spentBy?.let { personNames[it] } ?: "") +
                 e.t.lines.mapNotNull { l -> l.categoryId?.let { catMap[it]?.name } }).any { it.contains(q, ignoreCase = true) }
         }
+        // A charge rides on its entry's row when both are here; the totals still count it.
+        val byId = rows.associateBy { it.t.txn.id }
+        val charges = HashMap<String, Long>()
+        val shown = rows.filter { e ->
+            val of = e.t.txn.sourceRef?.takeIf { it.startsWith(app.khutru.data.CHARGE_REF) }?.removePrefix(app.khutru.data.CHARGE_REF)
+            if (of != null && of in byId) { charges[of] = (charges[of] ?: 0) + e.counted; false } else true
+        }
         EntriesState(
-            ready = true,
-            days = app.khutru.ui.txn.EntrySort.arrange(rows, order, zone, { it.t.txn.date }, { it.counted }),
+            ready = true, charges = charges,
+            days = app.khutru.ui.txn.EntrySort.arrange(shown, order, zone, { it.t.txn.date }, { it.counted }),
             query = tl[0] as String, filter = f, personFilter = p, sort = order, accounts = accs.filter { !it.archived },
             count = rows.size, total = rows.sumOf { it.counted },
             categories = catMap, accountNames = names,
@@ -332,7 +341,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                     verticalAlignment = Alignment.Bottom) {
                     Text(if (day == today || day == today.minusDays(1)) "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val sum = list.sumOf { it.counted }
+                    val sum = list.sumOf { it.counted + (s.charges[it.t.txn.id] ?: 0) }
                     if (sum != 0L) Text(d.money(sum, compact = true), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -351,7 +360,8 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                     if (i > 0) Box(Modifier.padding(start = 68.dp, end = 16.dp)) { KDivider() }
                     TxnRow(t, s.categories, s.accountNames, s.accountCurrency,
                         onClick = { if (selecting) vm.toggleSelect(t.txn.id) else onOpenTxn(t.txn.id) }, showDate = day == null,
-                        personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected)
+                        personNames = personNames, onLongClick = { vm.toggleSelect(t.txn.id) }, selected = t.txn.id in selected,
+                        charge = s.charges[t.txn.id])
                     if (e.counted != t.txn.amount && (t.txn.type == TxnType.EXPENSE || t.txn.type == TxnType.INCOME)) Text(app.khutru.ui.i18n.t("Counted here: {0}", d.money(e.counted)),
                         Modifier.padding(start = 68.dp, end = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -5,6 +5,10 @@ internal val NeCommon: Map<String, String> = mapOf(
     // Buttons and actions
     "Save" to "सेभ गर्नुहोस्",
     "Cancel" to "रद्द गर्नुहोस्",
+    "Discard changes?" to "परिवर्तन हटाउने?",
+    "Discard" to "हटाउनुहोस्",
+    "What you changed here has not been saved and will be lost." to "यहाँ गरेको परिवर्तन सेभ भएको छैन, हराउनेछ।",
+    "+{0} charge" to "+{0} शुल्क",
     "Done" to "भयो",
     "OK" to "ठीक छ",
     "Delete" to "मेटाउनुहोस्",

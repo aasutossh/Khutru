@@ -92,8 +92,14 @@ fun KPage(
     contentPadding: PaddingValues = PaddingValues(),
     /** The page list's state, for pages that drag rows to reorder them. */
     listState: LazyListState? = null,
+    /** Unsaved changes: the back arrow and system back ask "Discard changes?" before leaving. */
+    unsaved: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
+    var askDiscard by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (onBack != null) androidx.activity.compose.BackHandler(enabled = unsaved) { askDiscard = true }
+    if (askDiscard && onBack != null) DiscardChangesSheet(onDiscard = { askDiscard = false; onBack() }, onCancel = { askDiscard = false })
+    val back: (() -> Unit)? = onBack?.let { b -> { if (unsaved) askDiscard = true else b() } }
     Scaffold(
         // contentPadding (on tabs: the bottom bar and the gesture bar) already covers the system bar: consume it, or
         // the gesture bar's height was left again as an empty strip above the bottom bar.
@@ -105,7 +111,7 @@ fun KPage(
             // Pages with a back arrow get a bar for it (and the actions); top-level tabs put their actions beside the title.
             if (onBack != null) Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 4.dp, start = 4.dp, end = 4.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("Back")) }
+                IconButton(onClick = back!!) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t("Back")) }
                 Spacer(Modifier.weight(1f))
                 actions()
             } else Spacer(Modifier.statusBarsPadding().height(12.dp))

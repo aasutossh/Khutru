@@ -189,6 +189,9 @@ class EditLoanViewModel(private val c: AppContainer, handle: SavedStateHandle) :
     private val zone = ZoneId.systemDefault()
     private val _form = MutableStateFlow(LoanForm())
     val form = _form.asStateFlow()
+    /** The form as it opened: anything else is an unsaved change (a shown error is not). */
+    private var baseline: LoanForm? = null
+    fun unsaved(f: LoanForm) = baseline.let { it != null && !f.saved && f.copy(error = null) != it }
     val accounts = c.accounts.accounts.map { l -> l.filter { !it.archived && it.kind != AccountKind.LOAN } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -214,6 +217,7 @@ class EditLoanViewModel(private val c: AppContainer, handle: SavedStateHandle) :
                     linkedAccountId = l.linkedAccountId, recordDisbursement = false,
                 )
             }
+            baseline = _form.value
         }
     }
 
@@ -294,6 +298,7 @@ fun EditLoanScreen(onDone: () -> Unit, vm: EditLoanViewModel = viewModel(factory
     KPage(
         title = if (f.isNew) t("New loan") else t("Edit loan"),
         onBack = onDone,
+        unsaved = vm.unsaved(f),
         bottomBar = { KBottomAction(t("Save loan"), vm::save) },
     ) {
         // One list item: the prompt's answers change this form while it is behind the sheet, and an M3 Surface in a lazy

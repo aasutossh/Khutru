@@ -32,6 +32,21 @@ import app.khutru.ui.components.colorOf
 import app.khutru.ui.i18n.t
 import app.khutru.ui.i18n.tCount
 
+/**
+ * Bank charges saved with an entry (its own expense, for the charge reports) ride on that entry's row: a charge whose
+ * entry is in [list] is left out, and its amount comes back by entry id for [TxnRow]'s `charge`. A charge whose entry is
+ * not in the list (e.g. filtered to "Transfer charges") stays as a row of its own.
+ */
+fun withCharges(list: List<TxnWithLines>): Pair<List<TxnWithLines>, Map<String, Long>> {
+    val ids = list.mapTo(HashSet()) { it.txn.id }
+    val charges = HashMap<String, Long>()
+    val rows = list.filter { t ->
+        val of = t.txn.sourceRef?.takeIf { it.startsWith(app.khutru.data.CHARGE_REF) }?.removePrefix(app.khutru.data.CHARGE_REF)
+        if (of != null && of in ids) { charges[of] = (charges[of] ?: 0) + t.txn.amount; false } else true
+    }
+    return rows to charges
+}
+
 /** One transaction in a list. [perspectiveAccountId] flips transfer sign when viewing the destination account. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -47,6 +62,8 @@ fun TxnRow(
     personNames: Map<String, String> = emptyMap(),
     onLongClick: (() -> Unit)? = null,
     selected: Boolean = false,
+    /** The bank charge saved with this entry (see [withCharges]), shown under its amount. */
+    charge: Long? = null,
 ) {
     val d = LocalDisplay.current
     val x = t.txn
@@ -105,6 +122,8 @@ fun TxnRow(
         // Time under the amount: the subtitle is already full, and it explains the order within a day.
         Column(horizontalAlignment = Alignment.End) {
             AmountText(shownAmount, x.type, ccy, style = MaterialTheme.typography.titleSmall, perspectiveAccountIsDestination = isDest)
+            charge?.takeIf { it > 0 }?.let { Text(t("+{0} charge", d.money(it, ccy)), style = MaterialTheme.typography.labelSmall,
+                color = app.khutru.ui.components.MoneyColors.expense()) }
             Text(d.time(x.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

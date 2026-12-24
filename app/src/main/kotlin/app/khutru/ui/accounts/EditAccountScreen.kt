@@ -93,6 +93,9 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
     private var original: AccountEntity? = null
     private val _form = MutableStateFlow(AccountForm())
     val form = _form.asStateFlow()
+    /** The form as it opened: anything else is an unsaved change (a shown error is not). */
+    private var baseline: AccountForm? = null
+    fun unsaved(f: AccountForm) = baseline.let { it != null && !f.saved && f.copy(error = null) != it }
 
     init {
         viewModelScope.launch {
@@ -105,6 +108,7 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
                     a.institution ?: "", a.accountHint ?: "", fmt(a.creditLimit), a.statementDay?.toString() ?: "",
                     a.dueDay?.toString() ?: "", a.archived, notMine = a.excludeFromReports)
             }
+            baseline = _form.value
         }
     }
 
@@ -160,6 +164,7 @@ fun EditAccountScreen(onDone: () -> Unit, vm: EditAccountViewModel = viewModel(f
     KPage(
         title = if (f.isNew) t("New account") else t("Edit account"),
         onBack = onDone,
+        unsaved = vm.unsaved(f),
         bottomBar = { KBottomAction(if (f.isNew) t("Add account") else t("Save account"), vm::save) },
     ) {
         item(key = "main") {

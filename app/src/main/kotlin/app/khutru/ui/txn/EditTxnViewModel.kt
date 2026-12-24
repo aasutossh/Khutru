@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -234,6 +235,19 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     private val _ui = MutableStateFlow(EditTxnUi())
     val ui: StateFlow<EditTxnUi> = _ui.asStateFlow()
 
+    /** The form as it opened, once loaded: leaving with anything different asks first. */
+    private val baseline = MutableStateFlow<EditTxnUi?>(null)
+    /** What the user can change, without the editor's own bookkeeping. */
+    private fun EditTxnUi.form() = copy(loaded = false, error = null, saved = false, suggestedCategoryId = null, chargeFromTotal = null)
+    val unsaved: StateFlow<Boolean> = combine(_ui, baseline) { u, b -> b != null && !u.saved && u.form() != b.form() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    /** A change the editor makes by itself after opening (a default, a suggestion) is not the user's: it moves the baseline too. */
+    private inline fun quietly(block: () -> Unit) {
+        val clean = baseline.value?.let { it.form() == _ui.value.form() } ?: false
+        block()
+        if (clean) baseline.value = _ui.value
+    }
+
     val accounts: StateFlow<List<AccountEntity>> =
         c.accounts.accounts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val categories: StateFlow<List<CategoryEntity>> =
@@ -264,25 +278,32 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         // A trip or event tag that is switched on goes onto every new entry.
         viewModelScope.launch {
             val st = _ui.first { it.loaded }
-            if (st.isNew && c.settings.features.first()[app.khutru.settings.Feature.TAGS]) c.tags.activeTagId.first()?.let { id -> if (c.tags.get(id)?.deleted == false) _ui.update { if (id in it.tagIds) it else it.copy(tagIds = it.tagIds + id) } }
+            if (st.isNew && c.settings.features.first()[app.khutru.settings.Feature.TAGS]) c.tags.activeTagId.first()?.let { id -> if (c.tags.get(id)?.deleted == false) quietly { _ui.update { if (id in it.tagIds) it else it.copy(tagIds = it.tagIds + id) } } }
         }
         viewModelScope.launch { _ui.first { it.loaded }; app.khutru.perf("editor ready ${(System.nanoTime() - born) / 1_000_000} ms after open") {} }
         viewModelScope.launch {
             myUserId.value = c.session.userId()
             mePersonId = c.people.me()?.id
-            if (editId == null) _ui.update { if (it.spentBy == null) it.copy(spentBy = mePersonId) else it }
+            if (editId == null) quietly { _ui.update { if (it.spentBy == null) it.copy(spentBy = mePersonId) else it } }
         }
         // The suggester loads separately: the form shows at once and suggestions start when it is ready.
         viewModelScope.launch {
             learner = c.txns.learner()
-            _ui.value.title.takeIf { it.isNotBlank() && _ui.value.isNew }?.let(::setTitle)
+            _ui.value.title.takeIf { it.isNotBlank() && _ui.value.isNew }?.let { quietly { setTitle(it) } }
         }
         viewModelScope.launch {
             val accs = c.accounts.accounts.first().filter { !it.archived }
             // A share of a bill paid for others opens the bill itself, where the shares are edited together.
+            // A bank charge opens the entry it was saved with too: the charge is edited there, with it.
             val existing = editId?.let { c.txns.get(it) }?.let { e ->
-                e.txn.sourceRef?.takeIf { it.startsWith(app.khutru.data.OwedRepository.REF) }
-                    ?.let { c.txns.get(it.removePrefix(app.khutru.data.OwedRepository.REF)) }?.takeIf { !it.txn.deleted } ?: e
+                val ref = e.txn.sourceRef
+                val parent = when {
+                    ref == null -> null
+                    ref.startsWith(app.khutru.data.OwedRepository.REF) -> ref.removePrefix(app.khutru.data.OwedRepository.REF)
+                    ref.startsWith(app.khutru.data.CHARGE_REF) -> ref.removePrefix(app.khutru.data.CHARGE_REF)
+                    else -> null
+                }
+                parent?.let { c.txns.get(it) }?.takeIf { !it.txn.deleted } ?: e
             }
             if (existing != null && existing.txn.type == TxnType.TRANSFER) keptParty = existing.txn.spentBy to existing.txn.payeeId
             val fromInbox = if (existing == null) inboxId?.let { prefillFromInbox(it, accs) } else null
@@ -337,6 +358,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                         chargeKind = kinds[fee.lines.firstOrNull { l -> !l.deleted }?.categoryId] ?: app.khutru.core.sms.ChargeKind.OTHER) }
                 }
             }
+            baseline.value = _ui.value
         }
     }
 

@@ -227,9 +227,11 @@ fun EditTxnScreen(
     var lastTarget by remember { mutableStateOf(keypadFor ?: MAIN) }
     keypadFor?.let { lastTarget = it }
 
+    val unsaved by vm.unsaved.collectAsStateWithLifecycle()
     KPage(
         title = t(if (s.isNew) "New entry" else "Edit entry"),
         onBack = onDone,
+        unsaved = unsaved,
         actions = {
             if (!s.isNew) IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.History, t("History")) }
             // Deletes at once; "Deleted · Undo" shows after (and the trash keeps it for 30 days).

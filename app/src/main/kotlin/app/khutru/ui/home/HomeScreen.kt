@@ -739,12 +739,13 @@ private fun RecentWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String
             KCardTitle(t("Recent"), if (recent?.isEmpty() == true) t("No entries yet") else null,
                 action = { TextButton(onClick = onSeeAll) { Text(t("See all")) } })
         }
-        recent.orEmpty().forEach { t ->
+        val (recentRows, recentCharges) = remember(recent) { app.khutru.ui.txn.withCharges(recent.orEmpty()) }
+        recentRows.forEach { t ->
             // Long-press: add it again now (tea, bus fare, the same top-up), or delete it — as in Cashew and YNAB.
             var menu by remember { mutableStateOf(false) }
             Box {
                 TxnRow(t, state.categories, state.accountNames, state.accountCurrency, onClick = { onOpenTxn(t.txn.id) },
-                    onLongClick = { menu = true })
+                    onLongClick = { menu = true }, charge = recentCharges[t.txn.id])
                 androidx.compose.material3.DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(72.dp, 0.dp)) {
                     androidx.compose.material3.DropdownMenuItem(text = { Text(app.khutru.ui.i18n.t("Add again")) },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
