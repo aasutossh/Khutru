@@ -20,6 +20,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.khutru.capture.CaptureNotifier
 import app.khutru.settings.AppearanceSettings
@@ -121,6 +122,14 @@ class MainActivity : FragmentActivity() {
                 if (container.updater.enabled) scope.launch {
                     kotlinx.coroutines.delay(3_000)
                     container.updater.check(everyMs = 10 * 60_000L)
+                }
+            }
+            // While Khutru is on screen: every 2 minutes, a quiet look at what a sync would send and fetch; Home offers it.
+            val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+            LaunchedEffect(lifecycle) {
+                lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                    kotlinx.coroutines.delay(5_000)
+                    while (true) { container.sync.checkPending(); kotlinx.coroutines.delay(2 * 60_000L) }
                 }
             }
             LaunchedEffect(security?.hideInRecents) {

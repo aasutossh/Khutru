@@ -297,11 +297,14 @@ class FamilyRepository(private val db: KhutruDatabase, private val sync: SyncRep
         }
     }
 
-    /** Shares exactly [accountIds] with [userId] as [role] and stops sharing the rest of [mine], in one go. */
-    suspend fun shareWith(userId: String, mine: Collection<String>, accountIds: Set<String>, role: ShareRole) = db.withTransaction {
+    /**
+     * Shares exactly [accountIds] with [userId] and stops sharing the rest of [mine], in one go. With a [role] every
+     * ticked account gets it; with none (mixed roles left as they were) each keeps its own, and a newly ticked one is view-only.
+     */
+    suspend fun shareWith(userId: String, mine: Collection<String>, accountIds: Set<String>, role: ShareRole?) = db.withTransaction {
         val current = db.shares().observeAll().first().filter { it.userId == userId }.associateBy { it.accountId }
         for (id in mine) {
-            val want = if (id in accountIds) role else null
+            val want = if (id in accountIds) role ?: current[id]?.role ?: ShareRole.VIEWER else null
             if (current[id]?.role != want) share(id, userId, want)
         }
     }

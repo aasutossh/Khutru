@@ -121,6 +121,12 @@ class SyncEngine(private val db: KhutruDatabase) {
 
     // ---------- pull ----------
 
+    /** Rows changed on this phone and not sent yet. */
+    fun unsent(): Int = TABLES.sumOf { t ->
+        runCatching { sql().query("SELECT COUNT(*) FROM `${t.name}` WHERE dirty = 1").use { c -> if (c.moveToFirst()) c.getInt(0) else 0 } }
+            .getOrDefault(0)
+    }
+
     /** Accounts other people share with [userId], as this phone knows them. */
     fun sharedWithMe(userId: String): Set<String> =
         sql().query("SELECT accountId FROM account_share WHERE userId = ? AND deleted = 0", arrayOf<Any>(userId))

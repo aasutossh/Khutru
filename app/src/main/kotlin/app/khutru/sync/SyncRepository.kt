@@ -29,6 +29,27 @@ class SyncRepository(
     @Volatile var running = false
         private set
 
+    private val _pending = kotlinx.coroutines.flow.MutableStateFlow(SyncPending())
+    /** What a sync would do now, as the last [checkPending] saw it. */
+    val pending: kotlinx.coroutines.flow.StateFlow<SyncPending> = _pending
+
+    /**
+     * A cheap look, without syncing: how many rows this phone has not sent, and whether the server has anything newer
+     * than this phone has read (one row asked for from each of the tables people change most). Quiet when offline.
+     */
+    suspend fun checkPending() = withContext(Dispatchers.IO) {
+        val s = current()
+        if (!s.signedIn || running || s.lastPull.isEmpty()) return@withContext
+        val toSend = engine.unsent()
+        val toReceive = runCatching {
+            val (api, tok) = token()
+            SyncEngine.TABLES.filter { it.name in PEEK }.any { t ->
+                api.changedSince(tok, t.name, (s.lastPull[t.name] ?: 0L) + 1, 1, 0, t.key).isNotEmpty()
+            }
+        }.getOrElse { _pending.value.toReceive }
+        _pending.value = SyncPending(toSend, toReceive)
+    }
+
     val state: Flow<SyncState> = settings.syncJson.map { s ->
         s?.let { runCatching { json.decodeFromString(SyncState.serializer(), it) }.getOrNull() } ?: SyncState()
     }
@@ -267,6 +288,7 @@ class SyncRepository(
                     pulled += n2; c = c2
                 }
                 save(current().copy(lastPull = c, lastSyncAt = System.currentTimeMillis(), lastError = null))
+                _pending.value = SyncPending(engine.unsent(), false)
                 SyncReport(pushed, pulled)
             } catch (e: Exception) {
                 save(current().copy(lastError = e.message ?: e.javaClass.simpleName))
@@ -279,5 +301,13 @@ class SyncRepository(
 }
 
 data class FamilyMember(val userId: String, val name: String)
+
+/** Rows waiting to be sent, and whether the server has changes this phone has not read. */
+data class SyncPending(val toSend: Int = 0, val toReceive: Boolean = false) {
+    val any: Boolean get() = toSend > 0 || toReceive
+}
+
+/** Tables checked for news from other phones: entries and what they hang on. */
+private val PEEK = setOf("account", "account_share", "category", "txn", "txn_line", "loan", "budget", "recurring_rule", "goal", "person")
 
 private val RECEIPT_PATH = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.webp$")

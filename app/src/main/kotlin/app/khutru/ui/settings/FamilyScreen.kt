@@ -87,10 +87,10 @@ class FamilyViewModel(private val c: AppContainer) : ViewModel() {
     val ui = MutableStateFlow(FamilyUi())
     val message = MutableStateFlow<String?>(null)
 
-    /** Your own accounts (only these can be shared) with who can see each. */
+    /** Your own accounts (only these can be shared), archived ones too so their shares can be ended, with who can see each. */
     val shares = combine(c.accounts.accounts, c.db.shares().observeAll(), c.sync.state) { accs, sh, st ->
         val me = st.userId
-        accs.filter { !it.archived && it.ownerId == me } to sh.groupBy { it.accountId }
+        accs.filter { it.ownerId == me } to sh.groupBy { it.accountId }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList<AccountEntity>() to emptyMap())
 
     fun refresh() = viewModelScope.launch {
@@ -118,7 +118,7 @@ class FamilyViewModel(private val c: AppContainer) : ViewModel() {
     fun newCode(f: Family) = act(t("New code made; the old one no longer works.")) { c.family.newCode(f.id) }
     fun rename(f: Family, name: String) = act { c.family.rename(f.id, name) }
     fun setName(name: String) = act(t("Saved.")) { c.family.setMyName(name) }
-    fun shareWith(userId: String, mine: Collection<String>, accountIds: Set<String>, role: ShareRole) =
+    fun shareWith(userId: String, mine: Collection<String>, accountIds: Set<String>, role: ShareRole?) =
         viewModelScope.launch { c.family.shareWith(userId, mine, accountIds, role) }
     /** Makes the member's account and link; the members list then shows them. */
     suspend fun invite(f: Family, name: String, email: String) = c.family.createInvite(f, name, email)
@@ -228,20 +228,25 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
         // One person: tick any or all of your accounts, and whether they can view or also edit them.
         val start = remember(p.userId) {
             val theirs = myAccounts.mapNotNull { a -> shares[a.id].orEmpty().firstOrNull { !it.deleted && it.userId == p.userId } }
-            theirs.map { it.accountId }.toSet() to (if (theirs.any { it.role == ShareRole.EDITOR }) ShareRole.EDITOR else ShareRole.VIEWER)
+            // One role for all when they agree; mixed roles start unpicked, so each account keeps its own unless one is chosen.
+            val roles = theirs.map { it.role }.toSet()
+            theirs.map { it.accountId }.toSet() to (if (roles.isEmpty()) ShareRole.VIEWER else roles.singleOrNull())
         }
         var picked by remember(p.userId) { mutableStateOf(start.first) }
-        var role by remember(p.userId) { mutableStateOf(start.second) }
+        var role by remember(p.userId) { mutableStateOf<ShareRole?>(start.second) }
         val ids = myAccounts.map { it.id }
         app.khutru.ui.components.KSheet(t("Share with {0}", p.name), onDismiss = { sharing = null }, primaryLabel = t("Save"),
             unsaved = (picked to role) != start && !(picked.isEmpty() && start.first.isEmpty()),
             onPrimary = { vm.shareWith(p.userId, ids, picked, role); sharing = null }) {
             KChoiceChips(listOf(ShareRole.VIEWER to t("Can view"), ShareRole.EDITOR to t("Can edit")), role, { role = it })
+            if (role == null) Text(t("Some can view and some can edit: each keeps its own. Pick one to set all ticked accounts."),
+                Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             app.khutru.ui.components.KSheetOptions {
                 val all = ids.isNotEmpty() && picked.containsAll(ids)
                 app.khutru.ui.components.KSheetOption(t("All accounts"), all, { picked = if (all) emptySet() else ids.toSet() })
                 myAccounts.forEach { a ->
-                    app.khutru.ui.components.KSheetOption(a.name, a.id in picked, { picked = if (a.id in picked) picked - a.id else picked + a.id })
+                    app.khutru.ui.components.KSheetOption(a.name, a.id in picked, { picked = if (a.id in picked) picked - a.id else picked + a.id },
+                        detail = if (a.archived) t("Archived") else null)
                 }
             }
             Text(t("Changes reach them at the next sync."), Modifier.padding(start = 4.dp),

@@ -180,6 +180,7 @@ fun HomeScreen(
         }
         item(key = "no-email") { app.khutru.ui.settings.NoEmailWarning(onAddEmail = onOpenSync) }
         item(key = "update") { app.khutru.ui.settings.UpdateCard(onOpen = onOpenUpdates) }
+        item(key = "sync") { SyncCard() }
         item(key = "start") { GettingStarted(vm, state, onAddAccount, onOpenInbox, onAddEntry, onOpenBudgets, onOpenSalary) }
         shown.forEach { w ->
             item(key = w.name) {
