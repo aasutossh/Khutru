@@ -153,7 +153,7 @@ fun KCard(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {
-        Column(click.padding(padding), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Column(Modifier.fillMaxWidth().then(click).padding(padding), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 

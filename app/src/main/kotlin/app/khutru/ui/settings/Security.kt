@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.heightIn
 import app.khutru.settings.SecuritySettings
 import app.khutru.KhutruApp
 import app.khutru.ui.components.KCard
+import app.khutru.ui.components.cardRow
 import app.khutru.ui.components.KDivider
 import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
@@ -334,8 +335,9 @@ fun SecurityScreen(onBack: () -> Unit) {
 /** One way to unlock, as a whole-row radio choice. */
 @Composable
 private fun UnlockOption(title: String, subtitle: String, selected: Boolean, enabled: Boolean, radioEnabled: Boolean = true, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).heightIn(min = 52.dp).selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    // A card row: the pressed area runs to the card's edges, the content stays aligned with the card.
+    Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 52.dp).selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

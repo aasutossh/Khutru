@@ -202,8 +202,9 @@ fun HomeScreen(
                         HomeWidget.PEOPLE -> PeopleWidget(vm, onOpenFocus, onOpenEntries, edit)
                         HomeWidget.RECENT -> RecentWidget(vm, state, onOpenTxn, onSeeAllActivity, edit)
                         HomeWidget.TAG -> TagWidget(vm, onOpenTag, edit)
-                        HomeWidget.TREND -> if (state.trend.isNotEmpty()) Box(Modifier.combinedClickable(onClick = onOpenReports, onLongClick = edit)) {
-                            app.khutru.ui.reports.CashFlowTrendCard(state.trend, d.home, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { b, income ->
+                        HomeWidget.TREND -> if (state.trend.isNotEmpty()) Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).clip(MaterialTheme.shapes.large)
+                            .combinedClickable(onClick = onOpenReports, onLongClick = edit)) {
+                            app.khutru.ui.reports.CashFlowTrendCard(state.trend, d.home) { b, income ->
                                 onOpenEntries(app.khutru.ui.reports.entriesRoute(if (income) t("Money in · {0}", d.month(b.period.start)) else t("Spending · {0}", d.month(b.period.start)),
                                     b.period.range, if (income) app.khutru.data.db.TxnType.INCOME else app.khutru.data.db.TxnType.EXPENSE))
                             }
