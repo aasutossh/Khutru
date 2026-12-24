@@ -25,6 +25,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
+/** One day's repayment as recorded: [principal] moved against the loan, [interest] paid (borrowed) or received (lent). */
+data class PaidSplit(val date: LocalDate, val principal: Long, val interest: Long) {
+    val total: Long get() = principal + interest
+}
+
 /** A loan with its live state. [state] is null for loans without a repayment plan (no EMI and no tenure). */
 data class LoanView(
     val loan: LoanEntity,
@@ -34,6 +39,8 @@ data class LoanView(
     val payments: List<Payment>,
     val outstanding: Long,
     val currency: String,
+    /** The same payments split into principal and interest, oldest first. */
+    val paid: List<PaidSplit> = emptyList(),
 ) {
     val direction: LoanDirection get() = if (loan.direction == "LENT") LoanDirection.LENT else LoanDirection.BORROWED
 }
@@ -59,7 +66,7 @@ class LoanRepository(
         // A closed loan is settled: nothing is left, even when part of the repayment was never recorded.
         val outstanding = if (loan.closed) 0L
             else state?.let { it.outstandingPrincipal } ?: (loan.principal - principalRepaid(loan, loanTxns)).coerceAtLeast(0)
-        return LoanView(loan, terms, state, state?.let { LoanSummary.of(it) }, payments, outstanding, currency)
+        return LoanView(loan, terms, state, state?.let { LoanSummary.of(it) }, payments, outstanding, currency, paidSplits(loan, loanTxns, zone))
     }
 
     fun terms(l: LoanEntity): LoanTerms? {
@@ -183,6 +190,20 @@ class LoanRepository(
                 }
             }.groupBy { Instant.ofEpochMilli(it.date).atZone(zone).toLocalDate() }
                 .map { (d, list) -> Payment(d, list.sumOf { it.amount }) }
+                .sortedBy { it.date }
+        }
+
+        /**
+         * Payments per day split as recorded: principal is the transfer toward the loan (into its account when
+         * borrowed, out of it when lent), interest the expense (borrowed) or income (lent) linked to it.
+         */
+        fun paidSplits(loan: LoanEntity, loanTxns: List<TxnEntity>, zone: ZoneId): List<PaidSplit> {
+            val lent = loan.direction == "LENT"
+            val principal = { t: TxnEntity -> t.type == TxnType.TRANSFER && (if (lent) t.accountId == loan.accountId else t.toAccountId == loan.accountId) }
+            val interest = { t: TxnEntity -> t.type == (if (lent) TxnType.INCOME else TxnType.EXPENSE) }
+            return loanTxns.filter { principal(it) || interest(it) }
+                .groupBy { Instant.ofEpochMilli(it.date).atZone(zone).toLocalDate() }
+                .map { (d, list) -> PaidSplit(d, list.filter(principal).sumOf { it.amount }, list.filter(interest).sumOf { it.amount }) }
                 .sortedBy { it.date }
         }
 

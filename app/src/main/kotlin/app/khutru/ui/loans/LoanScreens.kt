@@ -533,7 +533,9 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
                     else if (!closed) s.nextDue?.let { Text(t("Next: {0} on {1}", d.money(s.nextDueAmount, ccy), d.date(it.dueDate)), fontWeight = FontWeight.SemiBold) }
                 }
                 loan.summary?.let { s ->
-                    Text(t("Interest paid {0} · about {1} still to come", d.money(s.paidInterest, ccy), d.money(s.remainingInterest, ccy)) +
+                    // Interest as recorded with the payments when there is any; the schedule's figure otherwise.
+                    val paidInterest = loan.paid.sumOf { it.interest }.takeIf { it > 0 } ?: s.paidInterest
+                    Text(t("Interest paid {0} · about {1} still to come", d.money(paidInterest, ccy), d.money(s.remainingInterest, ccy)) +
                         (s.payoffDate?.let { " · " + t("ends {0}", d.date(it)) } ?: ""),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -548,14 +550,21 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
                         else t("When the bank's EMI SMS arrives, record it here without asking"))
             }
         }
-        if (loan.payments.isNotEmpty()) item(key = "payments") {
+        if (loan.paid.isNotEmpty()) item(key = "payments") {
             KCard {
-                KCardTitle(t("Payments"), t("{0} so far · {1}", loan.payments.size, d.money(loan.payments.sumOf { it.amount }, ccy)))
-                loan.payments.reversed().forEach { p ->
+                val interest = loan.paid.sumOf { it.interest }
+                KCardTitle(t("Payments"), t("{0} so far · {1}", loan.paid.size, d.money(loan.paid.sumOf { it.total }, ccy)) +
+                    (if (interest > 0) " · " + t("interest {0}", d.money(interest, ccy)) else ""))
+                loan.paid.reversed().forEach { p ->
                     KDivider()
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(d.date(p.date), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Text(d.money(p.amount, ccy), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(d.money(p.total, ccy), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            // Principal lowers what is owed; interest is the cost (an expense, or income when lent).
+                            if (p.interest > 0) Text(t("Principal {0} · Interest {1}", d.money(p.principal, ccy), d.money(p.interest, ccy)),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }

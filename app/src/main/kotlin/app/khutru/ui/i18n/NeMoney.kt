@@ -356,6 +356,8 @@ internal val NeMoney: Map<String, String> = mapOf(
     "Interest paid {0} · about {1} still to come" to "ब्याज तिरियो {0} · अझै करिब {1} बाँकी",
     "ends {0}" to "{0} मा सकिन्छ",
     "{0} so far · {1}" to "अहिलेसम्म {0} पटक · {1}",
+    "interest {0}" to "ब्याज {0}",
+    "Principal {0} · Interest {1}" to "साँवा {0} · ब्याज {1}",
     "EMI schedule" to "किस्ता (EMI) तालिका",
     "{0} of {1} paid" to "{1} मध्ये {0} तिरियो",
     "EMI" to "किस्ता",

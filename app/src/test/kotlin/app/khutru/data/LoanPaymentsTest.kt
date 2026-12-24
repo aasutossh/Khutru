@@ -27,6 +27,9 @@ class LoanPaymentsTest {
         val p = LoanRepository.payments(loan("BORROWED"), ts, zone)
         assertEquals(listOf(LocalDate.of(2026, 2, 1) to 22_000_00L, LocalDate.of(2026, 3, 1) to 12_100_00L), p.map { it.date to it.amount })
         assertEquals(24_100_00, LoanRepository.principalRepaid(loan("BORROWED"), ts))
+        // The same payments split: principal lowers the loan, interest is the expense; the disbursement is no payment.
+        assertEquals(listOf(PaidSplit(LocalDate.of(2026, 2, 1), 12_000_00, 10_000_00), PaidSplit(LocalDate.of(2026, 3, 1), 12_100_00, 0)),
+            LoanRepository.paidSplits(loan("BORROWED"), ts, zone))
     }
 
     @Test fun lentLoanCountsMoneyComingBack() {
@@ -38,5 +41,6 @@ class LoanPaymentsTest {
         val p = LoanRepository.payments(loan("LENT"), ts, zone)
         assertEquals(listOf(LocalDate.of(2026, 2, 10) to 5_500_00L), p.map { it.date to it.amount })
         assertEquals(5_000_00, LoanRepository.principalRepaid(loan("LENT"), ts))
+        assertEquals(listOf(PaidSplit(LocalDate.of(2026, 2, 10), 5_000_00, 500_00)), LoanRepository.paidSplits(loan("LENT"), ts, zone))
     }
 }
