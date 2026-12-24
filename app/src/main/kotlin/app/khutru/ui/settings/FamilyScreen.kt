@@ -12,7 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -154,6 +156,7 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var sharing by remember { mutableStateOf<Member?>(null) }
     var editingName by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<Family?>(null) }
     var confirm by remember { mutableStateOf<Pair<Family, Member>?>(null) }
     LaunchedEffect(sync.signedIn) { vm.refresh() }
 
@@ -185,7 +188,13 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
                 val members = ui.members[f.id].orEmpty()
                 val isOwner = f.ownerId == sync.userId
                 KCard {
-                    Text(f.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    // The owner names the family: tap the name to change it.
+                    if (isOwner) Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { renaming = f },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(f.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Filled.Edit, t("Rename family"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    else Text(f.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t("Each person gets their own link: they tap it and sign in with Google."), Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -267,6 +276,18 @@ fun FamilyScreen(onBack: () -> Unit, onSync: () -> Unit, onJoin: () -> Unit = {}
                 }
             }
             Text(t("Changes reach them at the next sync."), Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    renaming?.let { f ->
+        val start = remember(f.id) { f.name }
+        var name by remember(f.id) { mutableStateOf(start) }
+        app.khutru.ui.components.KSheet(t("Family name"), onDismiss = { renaming = null }, primaryLabel = t("Save"),
+            primaryEnabled = name.isNotBlank() && name.trim() != start, unsaved = name != start,
+            onPrimary = { vm.rename(f, name.trim()); renaming = null }) {
+            OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words))
+            Text(t("Everyone in the family sees this name."), Modifier.padding(start = 4.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

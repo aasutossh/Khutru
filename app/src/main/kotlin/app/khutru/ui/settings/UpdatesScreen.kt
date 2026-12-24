@@ -73,8 +73,13 @@ fun UpdateCard(onOpen: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Filled.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {
-                Text(t("Khutru {0} is ready", rel.version), fontWeight = FontWeight.SemiBold)
-                Text(statusLine(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(t("Update available"), fontWeight = FontWeight.SemiBold)
+                // What's new, a few lines of the release notes; while downloading or after a failure, how it is going.
+                val notes = rel.notes.lines().map { it.trim().removePrefix("-").removePrefix("*").trim() }.filter { it.isNotEmpty() }
+                Text(if (s is UpdateState.Available && notes.isNotEmpty()) notes.take(3).joinToString("\n") { "• $it" } +
+                        (if (notes.size > 3) "\n" + t("And {0} more", notes.size - 3) else "")
+                    else statusLine(s),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         val st = s
