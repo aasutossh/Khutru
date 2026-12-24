@@ -157,8 +157,9 @@ data class BalanceSeries(
         const val MAX_POINTS = 120
 
         /** Accounts drawn by default: everyday ones (not cards, loans, locked funds or money held for others). */
-        fun everyday(a: AccountEntity, home: String) =
-            !a.archived && a.kind == AccountKind.NORMAL && !a.locked && !a.excludeFromReports && a.currency == home
+        fun everyday(a: AccountEntity, home: String) = !a.archived && everydayKind(a, home)
+        private fun everydayKind(a: AccountEntity, home: String) =
+            a.kind == AccountKind.NORMAL && !a.locked && !a.excludeFromReports && a.currency == home
 
         /**
          * Running balance per day over [range] for the accounts [opts] picks: the balance before the first day
@@ -170,7 +171,19 @@ data class BalanceSeries(
             home: String, range: DateRange, zone: ZoneId,
         ): BalanceSeries {
             val active = accounts.filter { !it.archived }
-            val chosen = opts.accounts?.let { ids -> active.filter { it.id in ids } } ?: active.filter { everyday(it, home) }
+            // An archived account emptied into others (an account split, a closed bank) still held that money before:
+            // the everyday line counts its past, so moving the money out does not show as a jump. One archived with
+            // money left in it stays out, as it is set aside.
+            val fromMs0 = range.start.atStartOfDay(zone).toInstant().toEpochMilli()
+            val toMs0 = range.endInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            fun endsEmpty(a: AccountEntity): Boolean {
+                val one = setOf(a.id)
+                var b = before[a.id] ?: a.openingBalance
+                for (t in txns) if (t.date in fromMs0 until toMs0) b += signed(t, one)
+                return b == 0L
+            }
+            val chosen = opts.accounts?.let { ids -> active.filter { it.id in ids } }
+                ?: (active.filter { everyday(it, home) } + accounts.filter { it.archived && everydayKind(it, home) && endsEmpty(it) })
             // One currency per line: the home currency when any chosen account uses it.
             val ccy = if (chosen.any { it.currency == home }) home else chosen.firstOrNull()?.currency ?: home
             val ids = chosen.filter { it.currency == ccy }.map { it.id }.toSet()

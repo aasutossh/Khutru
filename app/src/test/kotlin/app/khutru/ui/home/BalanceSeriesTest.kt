@@ -47,6 +47,20 @@ class BalanceSeriesTest {
         assertEquals("NPR", s.currency)
     }
 
+    @Test fun anArchivedAccountEmptiedIntoNewOnesKeepsTheLineSteady() {
+        // "old" held everything, then was split into "nic" and "esewa" on day 2 and archived; "kept" was archived with money in it.
+        val old = acc("old").copy(archived = true); val kept = acc("kept").copy(archived = true)
+        val range = DateRange(start, start.plusDays(3))
+        val txns = listOf(
+            txn(TxnType.EXPENSE, "old", 100, start.plusDays(1)),
+            txn(TxnType.TRANSFER, "old", 600, start.plusDays(2), to = "nic"),
+            txn(TxnType.TRANSFER, "old", 300, start.plusDays(2), to = "esewa"),
+        )
+        val s = BalanceSeries.build(BalanceLineOptions(), listOf(old, kept, acc("nic"), acc("esewa")),
+            mapOf("old" to 1000, "kept" to 5000), txns, "NPR", range, zone)
+        assertEquals(listOf(1000L, 900, 900, 900), s.balances)
+    }
+
     @Test fun oneChosenAccountIsNamedAndUsesItsOwnCurrency() {
         val range = DateRange(start, start)
         val s = BalanceSeries.build(BalanceLineOptions(accounts = setOf("usd")), accounts, emptyMap(),
