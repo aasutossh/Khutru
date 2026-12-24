@@ -137,7 +137,7 @@ class CashewImporter(
         for (e in plan.entries) {
             val ex = db.txns().findAnyBySourceRef(e.sourceRef) ?: continue
             already++
-            when (edit(e, ex, match[e.walletPk]?.id, e.toWalletPk?.let { match[it]?.id })) {
+            when (edit(e, ex)) {
                 Edit.TAKE -> toUpdate++; Edit.KEEP -> keptHere++; Edit.SAME -> Unit
             }
         }
@@ -161,15 +161,18 @@ class CashewImporter(
      * changed here ([Edit.TAKE]), or changed here later ([Edit.KEEP], this app's version wins). An entry deleted here
      * stays deleted, and an entry split here over several categories is kept as it is.
      */
-    private suspend fun edit(e: PlannedEntry, x: TxnEntity, account: String?, toAccount: String?): Edit {
+    private suspend fun edit(e: PlannedEntry, x: TxnEntity): Edit {
         if (x.deleted) return Edit.SAME
+        // Accounts are not compared: an update never moves an entry to another account (it may be someone else's).
         val same = x.type == typeOf(e.kind) && x.amount == e.amount && x.toAmount == e.toAmount && x.date == e.epochMillis &&
-            x.title == e.title.trim() && x.note == e.note?.trim()?.ifEmpty { null } &&
-            (account == null || x.accountId == account) && (toAccount == null || x.toAccountId == toAccount)
+            x.title == e.title.trim() && x.note == e.note?.trim()?.ifEmpty { null }
         if (same) return Edit.SAME
         val changedThere = e.modifiedMillis ?: return Edit.SAME // a row with no edit time: nothing to go by
+        // Only this user's own imported entries are changed (a family member's entry in a shared account is theirs),
+        // and an edit time in the future counts as now, so a backup with a wrong clock cannot always win.
+        if (x.createdBy != session.userId()) return Edit.KEEP
         val split = (db.txns().get(x.id)?.lines?.count { !it.deleted } ?: 0) > 1
-        return if (changedThere > x.updatedAt && !split) Edit.TAKE else Edit.KEEP
+        return if (minOf(changedThere, now()) > x.updatedAt && !split) Edit.TAKE else Edit.KEEP
     }
 
     suspend fun import(b: CashewBackup): CashewResult {
@@ -228,10 +231,10 @@ class CashewImporter(
                 val to = e.toWalletPk?.let { accountOf[it] }
                 db.txns().findAnyBySourceRef(e.sourceRef)?.let { x ->
                     // Imported before: bring across a change made in Cashew since; keep what was changed here later.
-                    if (edit(e, x, from, to) == Edit.TAKE) try {
+                    if (edit(e, x) == Edit.TAKE) try {
                         val line = db.txns().get(x.id)?.lines?.firstOrNull { !it.deleted }
                         val type = typeOf(e.kind)
-                        txns.save(TxnDraft(id = x.id, type = type, accountId = from, toAccountId = to.takeIf { type == TxnType.TRANSFER },
+                        txns.save(TxnDraft(id = x.id, type = type, accountId = x.accountId, toAccountId = x.toAccountId.takeIf { type == TxnType.TRANSFER },
                             amount = e.amount, toAmount = e.toAmount, date = e.epochMillis, title = e.title, payeeId = x.payeeId,
                             note = e.note, spentBy = x.spentBy, status = x.status,
                             lines = if (type == TxnType.TRANSFER) emptyList()
@@ -298,13 +301,14 @@ class CashewImporter(
      * Returns how many entries.
      */
     suspend fun undo(): Int = db.withTransaction {
-        val ids = db.txns().idsBySourcePrefix("cashew:")
+        val user = session.userId()
+        val ids = db.txns().idsBySourcePrefix("cashew:", user)
         val rules = ids.mapNotNull { db.txns().get(it)?.txn }.filter { it.recurringId != null && it.sourceRef != null }
             .filter { ruleId("cashew:rule:" + it.sourceRef!!.removePrefix("cashew:")) == it.recurringId }.mapNotNullTo(HashSet()) { it.recurringId }
         // Undone entries lose their Cashew id, so importing the file again adds them back (a deleted entry otherwise stays deleted).
         val t = now()
         ids.forEach { txns.delete(it) }
-        db.txns().releaseDeletedSourceRefs("cashew:", "undone:", t)
+        db.txns().releaseDeletedSourceRefs("cashew:", "undone:", user, t)
         rules.forEach { recurring.delete(it) }
         ids.size
     }

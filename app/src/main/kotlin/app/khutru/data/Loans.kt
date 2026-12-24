@@ -56,7 +56,9 @@ class LoanRepository(
         val payments = payments(loan, loanTxns, zone)
         val terms = terms(loan)
         val state = terms?.let { runCatching { LoanTracker.evaluate(it, payments, today) }.getOrNull() }
-        val outstanding = state?.let { it.outstandingPrincipal } ?: (loan.principal - principalRepaid(loan, loanTxns)).coerceAtLeast(0)
+        // A closed loan is settled: nothing is left, even when part of the repayment was never recorded.
+        val outstanding = if (loan.closed) 0L
+            else state?.let { it.outstandingPrincipal } ?: (loan.principal - principalRepaid(loan, loanTxns)).coerceAtLeast(0)
         return LoanView(loan, terms, state, state?.let { LoanSummary.of(it) }, payments, outstanding, currency)
     }
 

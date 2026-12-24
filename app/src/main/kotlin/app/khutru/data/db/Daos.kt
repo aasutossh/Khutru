@@ -362,8 +362,9 @@ interface TxnDao {
     @Query("SELECT * FROM txn WHERE deleted = 0 AND status = 'POSTED' AND loanId IS NOT NULL ORDER BY date")
     fun observeLoanTxns(): Flow<List<TxnEntity>>
 
-    @Query("SELECT id FROM txn WHERE deleted = 0 AND sourceRef LIKE :prefix || '%'")
-    suspend fun idsBySourcePrefix(prefix: String): List<String>
+    /** Entries [user] made from a source (an import): never a family member's entries in a shared account. */
+    @Query("SELECT id FROM txn WHERE deleted = 0 AND sourceRef LIKE :prefix || '%' AND createdBy = :user")
+    suspend fun idsBySourcePrefix(prefix: String, user: String): List<String>
 
     @Query("SELECT * FROM txn WHERE deleted = 0 AND sourceRef = :ref LIMIT 1")
     suspend fun findBySourceRef(ref: String): TxnEntity?
@@ -373,8 +374,8 @@ interface TxnDao {
     suspend fun findAnyBySourceRef(ref: String): TxnEntity?
 
     /** Deleted entries from [prefix] give up their source id, so the same source can bring them in again. */
-    @Query("UPDATE txn SET sourceRef = :mark || sourceRef, dirty = 1, updatedAt = :now WHERE deleted = 1 AND sourceRef LIKE :prefix || '%'")
-    suspend fun releaseDeletedSourceRefs(prefix: String, mark: String, now: Long)
+    @Query("UPDATE txn SET sourceRef = :mark || sourceRef, dirty = 1, updatedAt = :now, updatedBy = :user WHERE deleted = 1 AND sourceRef LIKE :prefix || '%' AND createdBy = :user")
+    suspend fun releaseDeletedSourceRefs(prefix: String, mark: String, user: String, now: Long)
 
     @Query("SELECT * FROM txn WHERE deleted = 0 AND sourceRef LIKE :prefix || '%' AND date BETWEEN :from AND :to")
     suspend fun bySourcePrefixBetween(prefix: String, from: Long, to: Long): List<TxnEntity>

@@ -223,6 +223,19 @@ class CashewImporterTest {
         assertEquals(250_50L, db.txns().findBySourceRef("cashew:t2")!!.amount)
     }
 
+    /** A family member's imported entry (in a shared account) is theirs: this user's re-import or undo never touches it. */
+    @Test fun someoneElsesEntryIsLeftAlone() = runBlocking {
+        importer.import(importer.read(Uri.fromFile(cashewFile())))
+        val id = db.txns().findBySourceRef("cashew:t2")!!.id
+        db.openHelper.writableDatabase.execSQL("UPDATE txn SET createdBy = 'family-member' WHERE id = ?", arrayOf<Any?>(id))
+        val again = importer.read(Uri.fromFile(editedFile("t2", -266.5, later)))
+        assertEquals(0, again.toUpdate); assertEquals(1, again.keptHere)
+        importer.import(again)
+        assertEquals(250_50L, db.txns().findBySourceRef("cashew:t2")!!.amount)
+        importer.undo()
+        assertEquals(id, db.txns().findBySourceRef("cashew:t2")!!.id) // undo removes only this user's entries
+    }
+
     /** Deleted here: importing again does not bring it back; after an undo, importing again does. */
     @Test fun deletedHereStaysDeletedUntilUndo() = runBlocking {
         val txns = TxnRepository(db, Session(SettingsRepository(app)))
