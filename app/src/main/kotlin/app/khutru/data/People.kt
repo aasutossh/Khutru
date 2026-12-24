@@ -67,17 +67,16 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
     }
 
     /**
-     * Each other family member's own person ("Me" on their phone) carries their family name here, or is merged into a
-     * person of that name made on this phone before they joined. [members]: user id to family name.
+     * Each other family member's own person ("Me" on their phone) carries their family name here instead of "Me".
+     * Only renamed: a name is chosen by them, so it never merges them into someone of this phone's people (that takes
+     * an invite or Link in People). [members]: user id to family name.
      */
     suspend fun nameMembers(members: Map<String, String>) {
         val me = session.userId()
         for ((uid, name) in members) {
             if (uid == me || name.isBlank()) continue
             val theirs = db.people().forUser(uid) ?: continue
-            if (!theirs.name.equals("Me", ignoreCase = true)) continue
-            val same = db.people().observeAll().first().firstOrNull { !it.deleted && it.userId == null && it.name.equals(name.trim(), ignoreCase = true) }
-            if (same != null) link(same.id, uid) else rename(theirs.id, name)
+            if (theirs.name.equals("Me", ignoreCase = true)) rename(theirs.id, name)
         }
     }
 

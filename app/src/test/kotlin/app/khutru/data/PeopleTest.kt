@@ -75,16 +75,17 @@ class PeopleTest {
         assertEquals(listOf("Me"), people.people.first().map { it.name })
     }
 
-    @Test fun aMemberOwnMeTakesTheirFamilyNameOrMergesIntoTheSameName() = runBlocking {
+    @Test fun aMemberOwnMeTakesTheirFamilyNameButNeverMergesByName() = runBlocking {
         people.ensureMe()
         val ram = people.add("Ram")
+        val t = spend(null, by = ram)
         db.people().upsert(PersonEntity("ram-me", "u-ram", "Me", 0, "u-ram", 0, 0, "u-ram", "u-ram"))
-        db.people().upsert(PersonEntity("hari-me", "u-hari", "Me", 0, "u-hari", 0, 0, "u-hari", "u-hari"))
-        people.nameMembers(mapOf("u-ram" to "Ram", "u-hari" to "Hari"))
-        assertEquals(ram, db.people().forUser("u-ram")!!.id)
-        assertTrue(db.people().get("ram-me")!!.deleted)
-        assertEquals("Hari", db.people().get("hari-me")!!.name)
-        assertEquals(listOf("Hari", "Me", "Ram"), people.people.first().map { it.name }.sorted())
+        people.nameMembers(mapOf("u-ram" to "Ram"))
+        // Renamed only: this phone's Ram keeps its entries and stays unlinked.
+        assertEquals("Ram", db.people().get("ram-me")!!.name)
+        assertEquals("ram-me", db.people().forUser("u-ram")!!.id)
+        assertNull(db.people().get(ram)!!.userId)
+        assertEquals(ram, by(t))
     }
 
     @Test fun assignByCategoryIncludesSubcategoriesAndRespectsOnlyUnset() = runBlocking {
