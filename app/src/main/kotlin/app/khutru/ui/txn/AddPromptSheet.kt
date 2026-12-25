@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.khutru.core.money.CalcInput
 import app.khutru.data.db.AccountKind
@@ -148,7 +149,10 @@ internal fun AddPromptSheet(
             if (first) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 types.forEachIndexed { i, (t, label) ->
                     SegmentedButton(selected = s.type == t, onClick = { vm.setType(t) }, shape = SegmentedButtonDefaults.itemShape(i, types.size),
-                        icon = {}) { Text(label, maxLines = 1, softWrap = false) }
+                        icon = {}) {
+                        Text(label, maxLines = 1, softWrap = false,
+                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp))
+                    }
                 }
             }
 

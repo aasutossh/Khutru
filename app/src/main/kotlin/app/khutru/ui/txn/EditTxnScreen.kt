@@ -312,7 +312,11 @@ fun EditTxnScreen(
                             shape = SegmentedButtonDefaults.itemShape(i, types.size),
                             // No tick: the filled colour shows the choice, and the label keeps its room at large text sizes.
                             icon = {},
-                        ) { Text(label, maxLines = 1, softWrap = false) }
+                        ) {
+                            // Four labels on a narrow phone with big text: each shrinks to fit rather than being cut.
+                            Text(label, maxLines = 1, softWrap = false,
+                                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp))
+                        }
                     }
                 }
                 // Salary and bonus have their own sheets (SSF, CIT and tax split out), opened right here.

@@ -242,10 +242,14 @@ fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
 @Composable
 private fun Tile(e: MoreEntry, modifier: Modifier, open: (String) -> Unit) {
     Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Column(Modifier.combinedClickable { open(e.route) }.heightIn(min = 112.dp).padding(14.dp),
+        // Icon beside the name (not above it): the tile stays short on narrow phones with big text.
+        Column(Modifier.combinedClickable { open(e.route) }.heightIn(min = 88.dp).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            IconBadge(e.icon, MaterialTheme.colorScheme.primary, size = 36.dp)
-            Text(t(e.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconBadge(e.icon, MaterialTheme.colorScheme.primary, size = 28.dp)
+                Text(t(e.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             Text(t(e.subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
