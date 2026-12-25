@@ -116,7 +116,9 @@ class PeopleViewModel(private val c: AppContainer) : ViewModel() {
         val all = categories.value
         val withChildren = categoryIds + all.filter { it.parentId in categoryIds }.map { it.id }
         val n = c.people.assignCategories(withChildren.toList(), personId, onlyUnset, asDefault)
-        message.value = if (asDefault) tCount(n, "Updated {0} expense; new expenses in these categories start with this person",
+        message.value = if (asDefault && personId == app.khutru.data.SpentBy.SHARED) tCount(n, "Updated {0} expense; new expenses in these categories start as Shared",
+            "Updated {0} expenses; new expenses in these categories start as Shared")
+            else if (asDefault) tCount(n, "Updated {0} expense; new expenses in these categories start with this person",
             "Updated {0} expenses; new expenses in these categories start with this person")
             else tCount(n, "Updated {0} expense", "Updated {0} expenses")
     }
@@ -169,7 +171,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
         // Shared spending (kitchen, rent): which categories start as Shared. Only once there is someone to share with.
         if (people.size > 1) item(key = "shared") {
             val shared = remember { app.khutru.data.SpentBy.shared() }
-            val defaults = categories.filter { it.defaultSpentBy == shared.id }
+            val defaults = usual(categories, shared.id)
             KCard {
                 Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { assigning = shared }.padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -193,7 +195,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
             KCard {
                 group.forEachIndexed { i, p ->
                     if (i > 0) KDivider()
-                    val defaults = categories.filter { it.defaultSpentBy == p.id }
+                    val defaults = usual(categories, p.id)
                     Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { actionsFor = p }.padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(Icons.Filled.Person, MaterialTheme.colorScheme.primary, size = 36.dp)
@@ -255,6 +257,13 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
         KConfirmSheet(t("Remove {0}?", p.name), t("Remove"), onConfirm = { vm.remove(p.id); removing = null }, onDismiss = { removing = null },
             body = t("Their entries stay, but will no longer say who spent them."))
     }
+}
+
+/** Categories new expenses of [personId] start in; a subcategory is left out when its parent is listed. */
+private fun usual(categories: List<CategoryEntity>, personId: String): List<CategoryEntity> {
+    val mine = categories.filter { it.defaultSpentBy == personId }
+    val ids = mine.map { it.id }.toSet()
+    return mine.filter { it.parentId == null || it.parentId !in ids }
 }
 
 @Composable

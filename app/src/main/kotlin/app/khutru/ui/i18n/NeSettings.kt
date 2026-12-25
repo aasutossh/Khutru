@@ -433,6 +433,8 @@ internal val NeSettings: Map<String, String> = mapOf(
     "Usually {0}" to "प्रायः {0}",
     "Shared" to "साझा",
     "Shared spending" to "साझा खर्च",
+    "Updated {0} expense; new expenses in these categories start as Shared" to "{0} खर्च अद्यावधिक भयो; यी श्रेणीका नयाँ खर्च साझा भएर सुरु हुन्छन्",
+    "Updated {0} expenses; new expenses in these categories start as Shared" to "{0} खर्च अद्यावधिक भए; यी श्रेणीका नयाँ खर्च साझा भएर सुरु हुन्छन्",
     "For everyone, like groceries and rent. Tap to pick categories." to "सबैका लागि, जस्तै किराना र भाडा। श्रेणी छान्न थिच्नुहोस्।",
     "Pick the categories spent for everyone, like groceries and rent." to "सबैका लागि खर्च हुने श्रेणी छान्नुहोस्, जस्तै किराना र भाडा।",
     "New expenses in these categories start as Shared" to "यी श्रेणीका नयाँ खर्च साझा भएर सुरु हुन्छन्",
