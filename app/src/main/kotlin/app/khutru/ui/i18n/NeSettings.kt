@@ -723,6 +723,9 @@ internal val NeSettings: Map<String, String> = mapOf(
     "Save toward a bike, a trip or Dashain, and see how much to put aside each month." to
         "बाइक, घुमाइ वा दशैंका लागि बचत गर्नुहोस्, र हरेक महिना कति छुट्याउने हेर्नुहोस्।",
     "Finished" to "सकिएका",
+    "Ended" to "सकिएका",
+    "Starting soon" to "छिट्टै सुरु हुने",
+    "Paused & ended" to "रोकिएका र सकिएका",
     "Reached! {0} saved" to "पुग्यो! {0} बचत",
     "{0} to go · was due {1}" to "{0} बाँकी · {1} सम्म पुग्नुपर्ने थियो",
     "{0} a month to reach it by {1}" to "{1} सम्म पुग्न महिनामा {0}",

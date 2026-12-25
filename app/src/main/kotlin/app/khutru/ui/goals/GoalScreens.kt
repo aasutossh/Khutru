@@ -64,7 +64,6 @@ import app.khutru.ui.components.KDivider
 import app.khutru.ui.components.KField
 import app.khutru.ui.components.KNavRow
 import app.khutru.ui.components.KPage
-import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.components.KSheet
 import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
@@ -118,6 +117,7 @@ class GoalsViewModel(c: AppContainer) : ViewModel() {
 @Composable
 fun GoalsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onNew: () -> Unit, vm: GoalsViewModel = viewModel(factory = GoalsViewModel.Factory)) {
     val list by vm.goals.collectAsStateWithLifecycle()
+    var showDone by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val goals = list
     KPage(
         title = t("Savings goals"),
@@ -141,8 +141,8 @@ fun GoalsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onNew: () -> Unit,
         val done = goals.filter { it.goal.archived }
         items(running.size, key = { "g-" + running[it].goal.id }) { i -> GoalCard(running[i]) { onOpen(running[i].goal.id) } }
         if (done.isNotEmpty()) {
-            item(key = "done-label") { KSectionLabel(t("Finished")) }
-            items(done.size, key = { "d-" + done[it].goal.id }) { i -> GoalCard(done[i]) { onOpen(done[i].goal.id) } }
+            item(key = "done-label") { app.khutru.ui.components.KFoldRow(t("Finished"), done.size, showDone) { showDone = !showDone } }
+            if (showDone) items(done.size, key = { "d-" + done[it].goal.id }) { i -> GoalCard(done[i]) { onOpen(done[i].goal.id) } }
         }
     }
 }

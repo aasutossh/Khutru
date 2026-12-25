@@ -105,6 +105,8 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
         val from = db.people().get(fromId) ?: return@withTransaction
         txns.setSpentBy(db.people().txnsOf(fromId), intoId)
         db.people().clearCategoryDefaultsInto(fromId, intoId, now(), session.userId())
+        // My accounts held for them are held for whom they merge into (others' accounts fall back to their owner).
+        db.accounts().moveHolder(fromId, intoId, session.userId(), now())
         val into = db.people().get(intoId)
         if (into != null && into.userId == null && from.userId != null) touch(intoId) { it.copy(userId = from.userId) }
         touch(fromId) { it.copy(deleted = true, userId = null) }
@@ -114,6 +116,7 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
     suspend fun remove(id: String) = db.withTransaction {
         txns.setSpentBy(db.people().txnsOf(id), null)
         db.people().clearCategoryDefaults(id, now(), session.userId())
+        db.accounts().moveHolder(id, null, session.userId(), now())
         touch(id) { it.copy(deleted = true, userId = null) }
     }
 

@@ -151,6 +151,7 @@ internal fun BudgetProgressBody(card: BudgetCard, showName: Boolean = true) {
 fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, onOpen: (String) -> Unit = { onEdit(it) },
                   vm: BudgetsViewModel = viewModel(factory = BudgetsViewModel.Factory)) {
     val cards by vm.cards.collectAsStateWithLifecycle()
+    var showEnded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     KPage(
         title = t("Budgets"),
         onBack = onBack,
@@ -167,7 +168,20 @@ fun BudgetsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, onOpen: (String
                 }
             }
         }
-        items(cards, key = { it.budget.id }) { c -> KCard(onClick = { onOpen(c.budget.id) }) { BudgetProgressBody(c) } }
+        // Running budgets most urgent first (over, at risk, on track); upcoming next; ended ones folded at the bottom.
+        val urgency = listOf(BudgetStatus.OVER, BudgetStatus.AT_RISK, BudgetStatus.ON_TRACK)
+        val running = cards.filter { it.progress.status in urgency }.sortedBy { urgency.indexOf(it.progress.status) }
+        val upcoming = cards.filter { it.progress.status == BudgetStatus.NOT_STARTED }
+        val ended = cards.filter { it.progress.status == BudgetStatus.ENDED }.reversed()
+        items(running, key = { it.budget.id }) { c -> KCard(onClick = { onOpen(c.budget.id) }) { BudgetProgressBody(c) } }
+        if (upcoming.isNotEmpty()) {
+            item(key = "upcoming-label") { app.khutru.ui.components.KSectionLabel(t("Starting soon")) }
+            items(upcoming, key = { it.budget.id }) { c -> KCard(onClick = { onOpen(c.budget.id) }) { BudgetProgressBody(c) } }
+        }
+        if (ended.isNotEmpty()) {
+            item(key = "ended-fold") { app.khutru.ui.components.KFoldRow(t("Ended"), ended.size, showEnded) { showEnded = !showEnded } }
+            if (showEnded) items(ended, key = { it.budget.id }) { c -> KCard(onClick = { onOpen(c.budget.id) }) { BudgetProgressBody(c) } }
+        }
     }
 }
 

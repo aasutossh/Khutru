@@ -72,7 +72,6 @@ import app.khutru.ui.components.KField
 import app.khutru.ui.components.KIcons
 import app.khutru.ui.components.KMoreOptions
 import app.khutru.ui.components.KPage
-import app.khutru.ui.components.KSectionLabel
 import app.khutru.ui.components.colorOf
 import app.khutru.ui.container
 import app.khutru.ui.i18n.t
@@ -122,6 +121,7 @@ private sealed interface Editing {
 fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(factory = CategoriesViewModel.Factory)) {
     val tree by vm.tree.collectAsStateWithLifecycle()
     var tab by remember { mutableStateOf(0) }
+    var showArchived by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Editing?>(null) }
     var merging by remember { mutableStateOf<CategoryEntity?>(null) }
     val type = if (tab == 0) CategoryType.EXPENSE else CategoryType.INCOME
@@ -148,8 +148,8 @@ fun CategoriesScreen(onBack: () -> Unit, vm: CategoriesViewModel = viewModel(fac
         }
         active.forEach { node -> item(key = node.cat.id) { CategoryCard(node, onEdit = { editing = it }, onAddSub = { editing = Editing.New(type, node.cat) }) } }
         if (archived.isNotEmpty()) {
-            item(key = "archived-label") { KSectionLabel(t("Archived")) }
-            archived.forEach { node -> item(key = node.cat.id) { CategoryCard(node, onEdit = { editing = it }, onAddSub = { editing = Editing.New(type, node.cat) }) } }
+            item(key = "archived-label") { app.khutru.ui.components.KFoldRow(t("Archived"), archived.size, showArchived) { showArchived = !showArchived } }
+            if (showArchived) archived.forEach { node -> item(key = node.cat.id) { CategoryCard(node, onEdit = { editing = it }, onAddSub = { editing = Editing.New(type, node.cat) }) } }
         }
     }
 

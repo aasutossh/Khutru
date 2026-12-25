@@ -256,6 +256,25 @@ fun <T> KChoiceChips(options: List<Pair<T, String>>, selected: T?, onSelect: (T)
 }
 
 /**
+ * The head of a folded part of a list (settled loans, ended budgets, finished goals…): "[label] · [count]" with a
+ * chevron, closed by default, so finished things stay one tap away without crowding what needs attention. The page
+ * keeps the open state (rememberSaveable) and lists the rows under it only when open.
+ */
+@Composable
+fun KFoldRow(label: String, count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle)
+            .heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("$label · $count", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) t("Hide") else t("Show"),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
  * Optional settings of a form, folded away so the form shows only what is needed. The closed fold says what is set
  * inside ([summary], e.g. "Account: NIC Asia · Amount over Rs 500"), so nothing is hidden by surprise. Opens by
  * itself when [initiallyOpen] (e.g. editing something that already uses an option).

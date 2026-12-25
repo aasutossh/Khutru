@@ -160,7 +160,12 @@ fun RecurringListScreen(
     var askedOnce by remember { mutableStateOf(false) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> remindersOn = ok; askedOnce = true }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { remindersOn = allowed(); onPauseOrDispose { } }
-    val (subs, others) = rules.partition { it.first.template.subscription }
+    // Paused and ended rules leave both cards for one fold at the bottom; live ones with missing payments come first.
+    val live = rules.filter { it.first.rule.active && it.first.next != null }
+        .sortedByDescending { (status[it.first.rule.id]?.missing ?: 0) > 0 }
+    val stopped = rules.filter { !(it.first.rule.active && it.first.next != null) }
+    val (subs, others) = live.partition { it.first.template.subscription }
+    var showStopped by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     KPage(
         title = t("Bills & subscriptions"),
         onBack = onBack,
@@ -210,6 +215,17 @@ fun RecurringListScreen(
             item(key = "others") {
                 KCard {
                     others.forEachIndexed { i, (v, ccyCode) ->
+                        if (i > 0) KDivider()
+                        RuleRow(v, ccyCode, status[v.rule.id], onEdit, onPay, onOpenEntry)
+                    }
+                }
+            }
+        }
+        if (stopped.isNotEmpty()) {
+            item(key = "stopped-fold") { app.khutru.ui.components.KFoldRow(t("Paused & ended"), stopped.size, showStopped) { showStopped = !showStopped } }
+            if (showStopped) item(key = "stopped") {
+                KCard {
+                    stopped.forEachIndexed { i, (v, ccyCode) ->
                         if (i > 0) KDivider()
                         RuleRow(v, ccyCode, status[v.rule.id], onEdit, onPay, onOpenEntry)
                     }

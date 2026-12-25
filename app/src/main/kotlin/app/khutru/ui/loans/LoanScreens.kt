@@ -103,6 +103,7 @@ fun LoansScreen(onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit,
     val d = LocalDisplay.current
     val borrowed = loans.filter { !it.loan.closed && it.direction == LoanDirection.BORROWED }.sumOf { it.outstanding }
     val lent = loans.filter { !it.loan.closed && it.direction == LoanDirection.LENT }.sumOf { it.outstanding }
+    var showSettled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     KPage(
         title = t("Loans"),
         onBack = onBack,
@@ -131,7 +132,29 @@ fun LoansScreen(onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit,
                 }
             }
         }
-        items(loans, key = { it.loan.id }) { v -> KCard(onClick = { onOpen(v.loan.id) }) { LoanCardBody(v) } }
+        // Live loans by direction; settled ones folded at the bottom, newest first.
+        val open = loans.filter { !it.loan.closed }
+        val settled = loans.filter { it.loan.closed }.sortedByDescending { it.loan.startDate }
+        listOf(LoanDirection.BORROWED to t("You owe"), LoanDirection.LENT to t("Owed to you")).forEach { (dir, label) ->
+            val group = open.filter { it.direction == dir }
+            if (group.isNotEmpty()) {
+                item(key = "label-$dir") { app.khutru.ui.components.KSectionLabel(label) }
+                items(group, key = { it.loan.id }) { v -> KCard(onClick = { onOpen(v.loan.id) }) { LoanCardBody(v) } }
+            }
+        }
+        if (settled.isNotEmpty()) {
+            item(key = "settled-fold") { app.khutru.ui.components.KFoldRow(t("Settled"), settled.size, showSettled) { showSettled = !showSettled } }
+            if (showSettled) item(key = "settled") {
+                KCard {
+                    settled.forEachIndexed { i, v ->
+                        if (i > 0) app.khutru.ui.components.KDivider()
+                        app.khutru.ui.components.KNavRow(v.loan.counterparty,
+                            (if (v.direction == LoanDirection.LENT) t("You lent") else t("You borrowed")) + " · " + d.date(v.loan.startDate),
+                            value = d.money(v.loan.principal, d.currency(v.currency), compact = true)) { onOpen(v.loan.id) }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -144,7 +167,7 @@ private fun LoanCardBody(v: LoanView) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(v.loan.counterparty, style = MaterialTheme.typography.titleMedium)
-            Text((if (v.direction == LoanDirection.LENT) t("You lent") else t("You borrowed")) + (if (v.loan.closed) " · " + t("closed") else ""),
+            Text((if (v.direction == LoanDirection.LENT) t("You lent") else t("You borrowed")) + (if (v.loan.closed) " · " + t("Settled") else ""),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(d.money(v.outstanding, ccy), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
@@ -507,14 +530,14 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
 
     KPage(
         title = loan.loan.counterparty,
-        subtitle = (if (lent) t("You lent") else t("You borrowed")) + (if (closed) " · " + t("closed") else ""),
+        subtitle = (if (lent) t("You lent") else t("You borrowed")) + (if (closed) " · " + t("Settled") else ""),
         onBack = onBack,
         actions = {
             IconButton(onClick = { onEdit(loan.loan.id) }) { Icon(Icons.Filled.Edit, t("Edit loan")) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, t("More actions")) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(if (closed) t("Reopen loan") else t("Mark as closed")) },
+                    DropdownMenuItem(text = { Text(if (closed) t("Reopen loan") else t("Mark as settled")) },
                         onClick = { menu = false; vm.setClosed(!closed) })
                 }
             }

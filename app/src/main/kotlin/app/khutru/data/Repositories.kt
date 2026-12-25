@@ -40,29 +40,38 @@ object AccountOrder {
      * Open accounts before archived ones; among them [defaultId] (this phone's default) first, then [me]'s own, then
      * family members' shared with me. Within each, the saved order ([list] comes sorted by it) stays.
      */
-    fun sort(list: List<AccountEntity>, me: String, defaultId: String?, myPersons: Set<String> = emptySet()): List<AccountEntity> =
-        list.sortedWith(compareBy<AccountEntity>({ it.archived }, { it.id != defaultId }, { !isMine(it, me, myPersons) }))
+    fun sort(list: List<AccountEntity>, me: String, defaultId: String?, myPersons: Set<String> = emptySet(),
+             livePersons: Set<String>? = null): List<AccountEntity> =
+        list.sortedWith(compareBy<AccountEntity>({ it.archived }, { it.id != defaultId }, { !isMine(it, me, myPersons, livePersons) }))
 
-    /** My money: an account held for my person ([myPersons]: people linked to me), or one I own that nobody holds. */
-    fun isMine(a: AccountEntity, me: String, myPersons: Set<String>): Boolean =
-        a.holderPersonId?.let { it in myPersons } ?: (a.ownerId == me)
+    /**
+     * My money: an account held for my person ([myPersons]: people linked to me), or one I own that nobody holds. A
+     * holder that is no longer a person ([livePersons], when known) counts as none: the account is its owner's again.
+     */
+    fun isMine(a: AccountEntity, me: String, myPersons: Set<String>, livePersons: Set<String>? = null): Boolean {
+        val holder = a.holderPersonId?.takeIf { livePersons == null || it in livePersons }
+        return holder?.let { it in myPersons } ?: (a.ownerId == me)
+    }
 }
 
 class AccountRepository(private val db: KhutruDatabase, private val session: Session) {
     /** Every account, in the order every list and picker shows them: see [AccountOrder]. */
     val accounts: kotlinx.coroutines.flow.Flow<List<AccountEntity>> =
-        kotlinx.coroutines.flow.combine(db.accounts().observeAll(), session.settings.defaultAccountId, myPersons()) { l, d, p ->
-            AccountOrder.sort(l, session.userId(), d, p)
+        kotlinx.coroutines.flow.combine(db.accounts().observeAll(), session.settings.defaultAccountId, persons()) { l, d, p ->
+            AccountOrder.sort(l, session.userId(), d, p.first, p.second)
         }
 
     /** Ids of my own money's accounts (see [AccountOrder.isMine]): they make up my totals. */
     val mineIds: kotlinx.coroutines.flow.Flow<Set<String>> =
-        kotlinx.coroutines.flow.combine(db.accounts().observeAll(), myPersons()) { l, p ->
-            val me = session.userId(); l.filter { AccountOrder.isMine(it, me, p) }.mapTo(HashSet()) { it.id }
+        kotlinx.coroutines.flow.combine(db.accounts().observeAll(), persons()) { l, p ->
+            val me = session.userId(); l.filter { AccountOrder.isMine(it, me, p.first, p.second) }.mapTo(HashSet()) { it.id }
         }
 
-    private fun myPersons() = db.people().observeAll().map { ps -> val me = session.userId(); ps.filter { it.userId == me }.mapTo(HashSet()) { it.id } }
-        .distinctUntilChanged()
+    /** People linked to me, and every live person (a holder no longer among them falls back to the owner). */
+    private fun persons() = db.people().observeAll().map { ps ->
+        val me = session.userId()
+        ps.filter { it.userId == me }.mapTo(HashSet()) { it.id } to ps.mapTo(HashSet()) { it.id }
+    }.distinctUntilChanged()
     val balances = db.accounts().observeBalances()
 
     suspend fun get(id: String) = db.accounts().get(id)

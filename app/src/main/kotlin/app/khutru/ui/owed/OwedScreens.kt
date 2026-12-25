@@ -77,6 +77,7 @@ class OwedViewModel(c: AppContainer) : ViewModel() {
 fun OwedScreen(onBack: () -> Unit, onOpen: (key: String, currency: String) -> Unit, vm: OwedViewModel = viewModel(factory = OwedViewModel.Factory)) {
     val list by vm.views.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
+    var showSettled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     KPage(title = t("Owed to me"), onBack = onBack) {
         val all = list ?: return@KPage
         if (all.isEmpty()) {
@@ -116,7 +117,18 @@ fun OwedScreen(onBack: () -> Unit, onOpen: (key: String, currency: String) -> Un
         }
         section("owing", t("Owe you"), owing)
         section("back", t("You owe them back"), back)
-        section("settled", t("Settled"), settled)
+        // Settled people: folded, most recent first, without a Rs 0 next to each.
+        if (settled.isNotEmpty()) {
+            item(key = "settled-fold") { app.khutru.ui.components.KFoldRow(t("Settled"), settled.size, showSettled) { showSettled = !showSettled } }
+            if (showSettled) item(key = "settled-rows") {
+                KCard {
+                    settled.sortedByDescending { it.lastDate }.forEachIndexed { i, v ->
+                        if (i > 0) KDivider()
+                        KNavRow(v.party.name, t("Last on {0}", d.date(day(v.lastDate)))) { onOpen(v.party.key, v.currency) }
+                    }
+                }
+            }
+        }
     }
 }
 

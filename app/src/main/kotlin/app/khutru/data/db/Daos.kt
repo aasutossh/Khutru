@@ -31,6 +31,10 @@ interface AccountDao {
     @Query("SELECT * FROM account WHERE deleted = 0 AND (institution IS NULL OR institution != '$OWED_INSTITUTION') ORDER BY archived, sort, name")
     fun observeAll(): Flow<List<AccountEntity>>
 
+    /** My accounts held for person [from] are held for [to] (null: nobody) instead. */
+    @Query("UPDATE account SET holderPersonId = :to, updatedAt = :at, updatedBy = :me, dirty = 1 WHERE holderPersonId = :from AND ownerId = :me")
+    suspend fun moveHolder(from: String, to: String?, me: String, at: Long)
+
     /** The hidden account that holds what people owe me in [currency], if made yet. */
     // Owner too: only my own account marked as owed counts, never one another user synced (sign-in moves my rows to my id).
     @Query("SELECT * FROM account WHERE deleted = 0 AND institution = '$OWED_INSTITUTION' AND ownerId = :ownerId AND currency = :currency LIMIT 1")

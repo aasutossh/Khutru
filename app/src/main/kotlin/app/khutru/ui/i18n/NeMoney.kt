@@ -356,6 +356,7 @@ internal val NeMoney: Map<String, String> = mapOf(
     "Yearly interest % (blank = none)" to "वार्षिक ब्याज % (खाली = ब्याज छैन)",
     "Reopen loan" to "ऋण फेरि खोल्नुहोस्",
     "Mark as closed" to "बन्द भयो भनी चिनो लगाउनुहोस्",
+    "Mark as settled" to "हिसाब मिल्यो भनी चिनो लगाउनुहोस्",
     "Record repayment" to "फिर्ता पाएको लेख्नुहोस्",
     "Pay EMI / repay" to "किस्ता (EMI) / ऋण तिर्नुहोस्",
     "Still owed to you" to "अझै पाउनुपर्ने",
