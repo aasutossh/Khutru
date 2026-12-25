@@ -642,21 +642,42 @@ private fun ForOthersSection(vm: EditTxnViewModel, s: EditTxnUi, people: List<ap
     val split = vm.shareSplit(s)
     val owed by vm.billOwed.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
-    var settling by remember { mutableStateOf<Pair<app.khutru.data.ShareStatus, String>?>(null) }
-    settling?.let { (st, name) ->
-        val back = app.khutru.core.money.Currencies.find(st.currency) ?: ccy
-        val accounts = remember(st.currency) { vm.paybackAccounts(st.currency) }
-        val start = remember(st.shareId) { vm.majorText(st.left, back) to (accounts.firstOrNull { it.id == s.accountId } ?: accounts.firstOrNull())?.id }
-        var amount by remember(st.shareId) { mutableStateOf(start.first) }
-        var into by remember(st.shareId) { mutableStateOf(start.second) }
-        var error by remember(st.shareId) { mutableStateOf<String?>(null) }
-        KSheet(t("{0} paid you back", name), onDismiss = { settling = null }, primaryLabel = t("Save"),
-            primaryEnabled = amount.isNotBlank() && into != null, unsaved = (amount to into) != start,
-            onPrimary = { if (vm.settleShare(st, name, amount, into!!)) settling = null else error = t("Enter an amount") }) {
-            app.khutru.ui.components.KField(amount, { amount = it; error = null }, t("Amount ({0})", back.code), number = true, error = error,
-                hint = t("{0} to come back on this bill", d.money(st.left, back)))
+    // Each saved share with what is still to come back, paired with the name shown here.
+    fun statusOf(sh: ShareUi) = owed?.shares?.firstOrNull {
+        (sh.personId != null && it.personId == sh.personId) || (sh.payeeId != null && it.personId == null && it.payeeId == sh.payeeId)
+    }
+    val open = s.shares.mapNotNull { sh -> statusOf(sh)?.takeIf { it.left > 0 }?.let { it to sh.name } }
+    var settling by remember { mutableStateOf(false) }
+    if (settling && open.isNotEmpty()) {
+        // One sheet for the whole bill: tick who paid back (their full share), and where the money came in.
+        val back = app.khutru.core.money.Currencies.find(open.first().first.currency) ?: ccy
+        val accounts = remember(back.code) { vm.paybackAccounts(back.code) }
+        var picked by remember { mutableStateOf(open.map { it.first.shareId }.toSet().takeIf { open.size == 1 } ?: emptySet()) }
+        var into by remember { mutableStateOf((accounts.firstOrNull { it.id == s.accountId } ?: accounts.firstOrNull())?.id) }
+        val total = open.filter { it.first.shareId in picked }.sumOf { it.first.left }
+        KSheet(t("Who paid you back?"), onDismiss = { settling = false },
+            primaryLabel = if (total > 0) t("Save · {0}", d.money(total, back)) else t("Save"),
+            primaryEnabled = picked.isNotEmpty() && into != null, unsaved = picked.isNotEmpty(),
+            onPrimary = {
+                open.filter { it.first.shareId in picked }.forEach { (st, name) -> vm.settleShare(st, name, vm.majorText(st.left, back), into!!) }
+                settling = false
+            }) {
+            Column {
+                open.forEach { (st, name) ->
+                    val on = st.shareId in picked
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { picked = if (on) picked - st.shareId else picked + st.shareId },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(on, null)
+                        Text(name, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(d.money(st.left, back), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             Text(t("Received into"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             app.khutru.ui.components.KChoiceChips(accounts.map { it.id to it.name }, into, { into = it })
+            Text(t("Paid back only part? Record it on More → Owed to me."), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -689,8 +710,22 @@ private fun ForOthersSection(vm: EditTxnViewModel, s: EditTxnUi, people: List<ap
                     color = if (split.mine <= 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             }
             s.shares.forEachIndexed { i, sh ->
+                // Name with how much is back under it (saved bills), and the share on the right: one row per person.
+                val st = statusOf(sh)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(sh.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                    Column(Modifier.weight(1f)) {
+                        Text(sh.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (st != null) {
+                            val back = app.khutru.core.money.Currencies.find(st.currency) ?: ccy
+                            Text(when {
+                                st.left == 0L -> "✓ " + t("Paid back")
+                                st.left < st.amount -> t("{0} to come back", d.money(st.left, back))
+                                else -> t("Not paid back")
+                            }, style = MaterialTheme.typography.bodySmall,
+                                color = if (st.left == 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     OutlinedTextField(
                         value = if (s.customShares) sh.expr else vm.majorText(split.others.getOrElse(i) { 0 }, ccy),
                         onValueChange = { vm.setShareExpr(sh.key, it) }, singleLine = true, shape = MaterialTheme.shapes.small,
@@ -700,25 +735,17 @@ private fun ForOthersSection(vm: EditTxnViewModel, s: EditTxnUi, people: List<ap
                             .semantics { contentDescription = t("{0}'s share", sh.name) },
                     )
                 }
-                // A saved share: how much is back, and Settle up right here.
-                owed?.shares?.firstOrNull { (sh.personId != null && it.personId == sh.personId) || (sh.payeeId != null && it.personId == null && it.payeeId == sh.payeeId) }
-                    ?.let { st ->
-                        val back = app.khutru.core.money.Currencies.find(st.currency) ?: ccy
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(when {
-                                st.left == 0L -> t("Paid back")
-                                st.left < st.amount -> t("{0} to come back", d.money(st.left, back))
-                                else -> t("Not paid back")
-                            }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                                color = if (st.left == 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (st.left > 0) TextButton(onClick = { settling = st to sh.name }) { Text(t("Settle up")) }
-                        }
-                    }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Owed to you: {0}", d.money(split.others.sum(), ccy)), Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (s.customShares) TextButton(onClick = vm::equalShares) { Text(t("Split equally")) }
+            }
+            // One Settle up for the bill (not one per person): the sheet asks who paid back.
+            if (open.isNotEmpty()) androidx.compose.material3.FilledTonalButton(onClick = { settling = true },
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(Icons.Filled.Groups, null, Modifier.size(18.dp))
+                Text(t("Settle up"), Modifier.padding(start = 8.dp))
             }
             if (split.mine < 0 || (!s.includeMe && split.mine != 0L))
                 Text(t("Shares add up to {0}; the bill is {1}", d.money(split.others.sum(), ccy), d.money(split.others.sum() + split.mine, ccy)),
