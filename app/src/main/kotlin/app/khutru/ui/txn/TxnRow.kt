@@ -46,14 +46,18 @@ val LocalOwedBook = compositionLocalOf { OwedBook.EMPTY }
  * rides on the bill's row the same way (the row shows what is for others and what is paid back).
  */
 fun withCharges(list: List<TxnWithLines>, book: OwedBook = OwedBook.EMPTY): Pair<List<TxnWithLines>, Map<String, Long>> {
-    val ids = list.mapTo(HashSet()) { it.txn.id }
+    val byId = list.associateBy { it.txn.id }
     val charges = HashMap<String, Long>()
     val rows = list.filter { t ->
         // Only a share my own owed account holds folds into its bill: a synced entry merely marked as one stays a row.
-        book.shares[t.txn.id]?.billId?.let { bill -> if (bill in ids) return@filter false }
+        book.shares[t.txn.id]?.billId?.let { bill -> if (bill in byId) return@filter false }
         val ref = t.txn.sourceRef ?: return@filter true
         val of = ref.takeIf { it.startsWith(app.khutru.data.CHARGE_REF) }?.removePrefix(app.khutru.data.CHARGE_REF)
-        if (of != null && of in ids) { charges[of] = (charges[of] ?: 0) + t.txn.amount; false } else true
+        // A charge is an expense on the same account as its entry; anything else marked as one keeps its own row.
+        val parent = of?.let { byId[it] }
+        if (parent != null && t.txn.type == TxnType.EXPENSE && t.txn.accountId == parent.txn.accountId) {
+            charges[of] = (charges[of] ?: 0) + t.txn.amount; false
+        } else true
     }
     return rows to charges
 }

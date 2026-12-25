@@ -193,15 +193,17 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     private val born = System.nanoTime()
     // Hiding amounts is drawing only (Display masks them): it must not rebuild Home's data.
-    val state: StateFlow<HomeState> = combine(inputs, c.settings.display.map { it.copy(privacyMode = false) }.distinctUntilChanged(), c.sync.state, c.settings.sharedInTotals) { i, display, sync, inTotals -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
+    val state: StateFlow<HomeState> = combine(inputs, c.settings.display.map { it.copy(privacyMode = false) }.distinctUntilChanged(), c.sync.state, c.settings.sharedInTotals, c.accounts.mineIds) { i, display, sync, inTotals, mine -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         val accounts = i.accounts; val balances = i.balances; val due = i.due; val cats = i.cats
         val bal = balances.associate { it.accountId to it.balance }
         val active = accounts.filter { !it.archived }
         // Accounts a family member shared with this user are marked, so they are not mistaken for one's own.
-        // A shared account is its owner's money: it stays out of my totals unless I count it (Edit account, per phone).
+        // Someone else's money (an account held for another person, or a family member's own) stays out of my totals
+        // unless I count it (Edit account, per phone). Signed out, every account here is mine.
         val rows = active.map {
             val shared = sync.signedIn && it.ownerId != sync.userId
-            AccountRow(it, bal[it.id] ?: it.openingBalance, shared = shared, counted = !it.excludeFromReports && (!shared || it.id in inTotals))
+            val mineHere = !sync.signedIn || it.id in mine
+            AccountRow(it, bal[it.id] ?: it.openingBalance, shared = shared, counted = !it.excludeFromReports && (mineHere || it.id in inTotals))
         }
         val home = display.homeCurrency
         val homeRows = rows.filter { it.account.currency == home }
@@ -271,9 +273,10 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             val range = o.range(LocalDate.now(zone), cal)
             val from = ms(range.start)
             combine(c.accounts.accounts, c.db.accounts().observeBalancesBefore(from), c.db.txns().observePostedSince(from),
-                c.sync.state.map { if (it.signedIn) it.userId else null }.distinctUntilChanged(), c.settings.sharedInTotals) { all, before, txns, me, inTotals ->
-                // By default the line is my money: a family member's shared account only if I count it.
-                val accts = if (o.accounts != null || me == null) all else all.filter { it.ownerId == me || it.id in inTotals }
+                c.sync.state.map { it.signedIn }.distinctUntilChanged(),
+                combine(c.settings.sharedInTotals, c.accounts.mineIds) { a, b -> a + b }) { all, before, txns, signedIn, counted ->
+                // By default the line is my money: someone else's account only if I count it.
+                val accts = if (o.accounts != null || !signedIn) all else all.filter { it.id in counted }
                 app.khutru.perf("home balance line ${txns.size} entries") {
                     BalanceSeries.build(o, accts, before.associate { it.accountId to it.balance }, txns, home, range, zone)
                 }

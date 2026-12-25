@@ -146,8 +146,12 @@ internal val NeMoney: Map<String, String> = mapOf(
     "Picked first for your new entries and listed first everywhere. Just for you, on this phone." to
         "नयाँ हिसाबमा पहिले छानिन्छ र जताततै पहिले देखिन्छ। तपाईंको लागि मात्र, यो फोनमा।",
     "Count in my totals" to "मेरो जम्मामा गन्नुहोस्",
-    "A family member shared this account: it stays out of your total money unless you turn this on." to
-        "परिवारको सदस्यले यो खाता सेयर गर्नुभएको हो: यो खोल्नुभएन भने तपाईंको जम्मा पैसामा गनिँदैन।",
+    "Someone else's money: it stays out of your total unless you turn this on. Just for you, on this phone." to
+        "अरूको पैसा: यो खोल्नुभएन भने तपाईंको जम्मामा गनिँदैन। तपाईंको लागि मात्र, यो फोनमा।",
+    "Whose money" to "कसको पैसा",
+    "Account owner" to "खाताको मालिक",
+    "Their phone lists it first, picks it for new entries and counts it in their total. Everyone else leaves it out of theirs." to
+        "उहाँको फोनमा यो पहिले देखिन्छ, नयाँ हिसाबमा छानिन्छ र उहाँको जम्मामा गनिन्छ। अरूको जम्मामा गनिँदैन।",
     "Kept for a family member: left out of your spending, Home and reports" to "परिवारको सदस्यका लागि राखिएको: तपाईंको खर्च, गृहपृष्ठ र रिपोर्टमा गनिँदैन",
     "Archived" to "संग्रहित",
     "Hidden from lists; history stays in reports" to "सूचीमा देखिँदैन; इतिहास रिपोर्टमा रहन्छ",

@@ -123,6 +123,7 @@ internal val NeHome: Map<String, String> = mapOf(
     "Held for others" to "अरूको राखिएको",
     "Shared with you" to "तपाईंसँग सेयर गरिएको",
     "Shared with you · not in your total" to "तपाईंसँग सेयर गरिएको · तपाईंको जम्मामा छैन",
+    "Someone else's · not in your total" to "अरूको · तपाईंको जम्मामा छैन",
     "Locked fund" to "बन्द कोष",
 
     // Budgets

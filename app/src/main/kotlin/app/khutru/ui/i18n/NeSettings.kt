@@ -424,6 +424,7 @@ internal val NeSettings: Map<String, String> = mapOf(
     "Updated {0} expenses" to "{0} खर्च अद्यावधिक भयो",
     "Not linked" to "जोडिएको छैन",
     "This is you" to "यो तपाईं हो",
+    "Change your name" to "आफ्नो नाम बदल्नुहोस्",
     "Linked to a family member" to "परिवारको सदस्यसँग जोडिएको",
     "Add person" to "व्यक्ति थप्नुहोस्",
     "No people yet" to "अहिलेसम्म कोही छैन",

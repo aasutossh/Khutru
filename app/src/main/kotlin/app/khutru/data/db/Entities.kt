@@ -57,6 +57,11 @@ data class AccountEntity(
     /** Last reconciliation with the bank: when (epoch ms, the "as of" date) and the balance agreed. */
     val reconciledAt: Long? = null,
     val reconciledBalance: Long? = null,
+    /**
+     * Whose money it is ([PersonEntity]); null: the owner's. On each phone the accounts of that phone's person come
+     * first, are picked for new entries and make up its totals.
+     */
+    val holderPersonId: String? = null,
 )
 
 @Entity(tableName = "account_share", primaryKeys = ["accountId", "userId"], indices = [Index("userId")])

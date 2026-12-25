@@ -552,6 +552,7 @@ private fun AccountsWidget(state: HomeState, o: AccountsOptions, onOpenAccount: 
                 val sub = when {
                     a.excludeFromReports -> t("Held for others")
                     r.shared && !r.counted -> t("Shared with you · not in your total")
+                    !r.counted -> t("Someone else's · not in your total")
                     r.shared -> t("Shared with you")
                     a.locked -> t("Locked fund")
                     // A card shows what is left to spend; its balance (below zero) is what is owed.

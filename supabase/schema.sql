@@ -228,6 +228,8 @@ alter table public.category add column if not exists default_spent_by uuid;
 -- Last agreement with the bank (reconciliation).
 alter table public.account add column if not exists reconciled_at bigint;
 alter table public.account add column if not exists reconciled_balance bigint;
+-- Whose money an account is (a person); null: the owner's. Decides each member's default account and totals.
+alter table public.account add column if not exists holder_person_id uuid;
 create index if not exists txn_account_date on public.txn(account_id, date);
 create index if not exists txn_updated on public.txn(updated_at);
 

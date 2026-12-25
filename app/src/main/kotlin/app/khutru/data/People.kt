@@ -15,6 +15,12 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
      * Everyone, with the person linked to this phone's user shown as "Me": in a family that person carries the user's
      * name for the others, so each phone calls only its own user "Me".
      */
+    /** The same people with their real names (mine too, not "Me"): for the People page, where names are edited. */
+    val named = db.people().observeAll().map { l ->
+        val me = session.userId()
+        l.filterNot { it.userId == null && it.ownerId != me && it.name.equals("Me", ignoreCase = true) }
+    }
+
     val people = db.people().observeAll().map { l ->
         val me = session.userId()
         // Another member's own "Me" not linked to them yet (made on their phone before joining) is them, not a second

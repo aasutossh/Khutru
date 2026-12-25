@@ -224,7 +224,11 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         val charges = HashMap<String, Long>()
         val shown = rows.filter { e ->
             val of = e.t.txn.sourceRef?.takeIf { it.startsWith(app.khutru.data.CHARGE_REF) }?.removePrefix(app.khutru.data.CHARGE_REF)
-            if (of != null && of in byId) { charges[of] = (charges[of] ?: 0) + e.counted; false } else true
+            // Only an expense on its entry's own account counts as that entry's charge (see withCharges).
+            val parent = of?.let { byId[it] }
+            if (parent != null && e.t.txn.type == app.khutru.data.db.TxnType.EXPENSE && e.t.txn.accountId == parent.t.txn.accountId) {
+                charges[of] = (charges[of] ?: 0) + e.counted; false
+            } else true
         }
         EntriesState(
             ready = true, charges = charges,

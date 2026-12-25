@@ -73,7 +73,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class PeopleViewModel(private val c: AppContainer) : ViewModel() {
-    val people = c.people.people.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    // Real names here (yours too): this is where a name is changed.
+    val people = c.people.named.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val categories = c.categories.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val me = kotlinx.coroutines.flow.MutableStateFlow("")
     val members = kotlinx.coroutines.flow.MutableStateFlow<List<app.khutru.sync.FamilyMember>?>(null)
@@ -195,7 +196,7 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
                 KNavRow(if (p.userId == null) t("Link to a family member") else t("Change link"), icon = Icons.Filled.Link) {
                     linking = p; vm.loadMembers(); actionsFor = null
                 }
-                KNavRow(t("Rename"), icon = Icons.Filled.Edit) { editing = p; actionsFor = null }
+                KNavRow(if (p.userId == me) t("Change your name") else t("Rename"), icon = Icons.Filled.Edit) { editing = p; actionsFor = null }
                 if (people.size > 1) KNavRow(t("Merge into someone else"), icon = Icons.AutoMirrored.Filled.MergeType) { merging = p; actionsFor = null }
                 TextButton(onClick = { removing = p; actionsFor = null }, Modifier.heightIn(min = 48.dp)) {
                     Text(t("Remove {0}", p.name), color = MaterialTheme.colorScheme.error)

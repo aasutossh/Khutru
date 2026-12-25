@@ -54,6 +54,7 @@ import app.khutru.ui.container
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import app.khutru.ui.i18n.t
@@ -90,6 +91,8 @@ data class AccountForm(
     /** A family member's account shared with me: [inMyTotals] counts it in my totals (kept on the phone). */
     val sharedWithMe: Boolean = false,
     val inMyTotals: Boolean = false,
+    /** Whose money it is (a person, synced to everyone); null: the account owner's. */
+    val holder: String? = null,
     val error: String? = null,
     val saved: Boolean = false,
 )
@@ -99,6 +102,8 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
     private var original: AccountEntity? = null
     private val _form = MutableStateFlow(AccountForm())
     val form = _form.asStateFlow()
+    /** People an account can be held for ("Whose money"). */
+    val people = c.people.people.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
     /** The form as it opened: anything else is an unsaved change (a shown error is not). */
     private var baseline: AccountForm? = null
     fun unsaved(f: AccountForm) = baseline.let { it != null && !f.saved && f.copy(error = null) != it }
@@ -114,7 +119,8 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
                     a.institution ?: "", a.accountHint ?: "", fmt(a.creditLimit), a.statementDay?.toString() ?: "",
                     a.dueDay?.toString() ?: "", a.archived, notMine = a.excludeFromReports,
                     isDefault = c.settings.defaultAccountId.first() == a.id,
-                    sharedWithMe = a.ownerId != c.session.userId(), inMyTotals = a.id in c.settings.sharedInTotals.first())
+                    sharedWithMe = a.id !in c.accounts.mineIds.first(), inMyTotals = a.id in c.settings.sharedInTotals.first(),
+                    holder = a.holderPersonId)
             }
             baseline = _form.value
         }
@@ -142,7 +148,7 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
             locked = f.locked, institution = f.institution.trim().ifEmpty { null },
             accountHint = f.accountHint.filter { it.isDigit() }.takeLast(4).ifEmpty { null },
             creditLimit = limit, statementDay = day(f.statementDay), dueDay = day(f.dueDay), archived = f.archived,
-            excludeFromReports = f.notMine,
+            excludeFromReports = f.notMine, holderPersonId = f.holder,
         ))
         // Phone-only choices: never synced, so each family member keeps their own.
         val wasDefault = c.settings.defaultAccountId.first() == f.id
@@ -195,11 +201,19 @@ fun EditAccountScreen(onDone: () -> Unit, vm: EditAccountViewModel = viewModel(f
             }
         }
         item(key = "mine") {
+            val people by vm.people.collectAsStateWithLifecycle()
             KCard {
+                if (people.size > 1 || f.holder != null) {
+                    Text(t("Whose money"), style = MaterialTheme.typography.labelLarge)
+                    app.khutru.ui.components.KChoiceChips(listOf<Pair<String?, String>>(null to t("Account owner")) + people.map { it.id to it.name },
+                        f.holder, { v -> vm.update { it.copy(holder = v) } })
+                    Text(t("Their phone lists it first, picks it for new entries and counts it in their total. Everyone else leaves it out of theirs."),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 KToggleRow(t("Default account"), f.isDefault, { v -> vm.update { it.copy(isDefault = v) } },
                     subtitle = t("Picked first for your new entries and listed first everywhere. Just for you, on this phone."))
                 if (f.sharedWithMe) KToggleRow(t("Count in my totals"), f.inMyTotals, { v -> vm.update { it.copy(inMyTotals = v) } },
-                    subtitle = t("A family member shared this account: it stays out of your total money unless you turn this on."))
+                    subtitle = t("Someone else's money: it stays out of your total unless you turn this on. Just for you, on this phone."))
             }
         }
         item(key = "more") {
