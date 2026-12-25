@@ -25,15 +25,27 @@ fun newId(): String = UUID.randomUUID().toString()
 fun now(): Long = System.currentTimeMillis()
 
 /** Who is acting: the signed-in server user, or this install's local id. */
-class Session(private val settings: SettingsRepository) {
+class Session(internal val settings: SettingsRepository) {
     @Volatile private var cached: String? = null
     suspend fun userId(): String = cached ?: settings.localUserId().also { cached = it }
     /** Switches to the signed-in server user id. */
     suspend fun adopt(id: String) { settings.setLocalUserId(id); cached = id }
 }
 
+/** The order accounts are listed and offered in. */
+object AccountOrder {
+    /**
+     * Open accounts before archived ones; among them [defaultId] (this phone's default) first, then [me]'s own, then
+     * family members' shared with me. Within each, the saved order ([list] comes sorted by it) stays.
+     */
+    fun sort(list: List<AccountEntity>, me: String, defaultId: String?): List<AccountEntity> =
+        list.sortedWith(compareBy<AccountEntity>({ it.archived }, { it.id != defaultId }, { it.ownerId != me }))
+}
+
 class AccountRepository(private val db: KhutruDatabase, private val session: Session) {
-    val accounts = db.accounts().observeAll()
+    /** Every account, in the order every list and picker shows them: see [AccountOrder]. */
+    val accounts: kotlinx.coroutines.flow.Flow<List<AccountEntity>> =
+        kotlinx.coroutines.flow.combine(db.accounts().observeAll(), session.settings.defaultAccountId) { l, d -> AccountOrder.sort(l, session.userId(), d) }
     val balances = db.accounts().observeBalances()
 
     suspend fun get(id: String) = db.accounts().get(id)

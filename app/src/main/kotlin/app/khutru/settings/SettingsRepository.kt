@@ -69,6 +69,8 @@ class SettingsRepository(private val context: Context) {
         val appLock = booleanPreferencesKey("app_lock")
         val secure = booleanPreferencesKey("hide_in_recents")
         val activeTag = stringPreferencesKey("active_tag")
+        val defaultAccount = stringPreferencesKey("default_account")
+        val sharedInTotals = androidx.datastore.preferences.core.stringSetPreferencesKey("shared_in_totals")
         val pendingInvite = stringPreferencesKey("pending_invite")
         val onboarded = booleanPreferencesKey("onboarded")
         val featuresOff = androidx.datastore.preferences.core.stringSetPreferencesKey("features_off")
@@ -202,6 +204,17 @@ class SettingsRepository(private val context: Context) {
     /** Tag added to every new entry while set (e.g. during a trip). */
     val activeTagId: Flow<String?> = context.dataStore.data.map { it[Keys.activeTag] }
     suspend fun setActiveTagId(id: String?) = context.dataStore.edit { if (id == null) it.remove(Keys.activeTag) else it[Keys.activeTag] = id }
+
+    /** The account this phone's person uses most: picked first for new entries and listed first everywhere. */
+    val defaultAccountId: Flow<String?> = context.dataStore.data.map { it[Keys.defaultAccount] }
+    suspend fun setDefaultAccountId(id: String?) = context.dataStore.edit { if (id == null) it.remove(Keys.defaultAccount) else it[Keys.defaultAccount] = id }
+
+    /** Accounts family members shared with me that I still count in my own totals (by default theirs are left out). */
+    val sharedInTotals: Flow<Set<String>> = context.dataStore.data.map { it[Keys.sharedInTotals].orEmpty() }
+    suspend fun setSharedInTotals(id: String, on: Boolean) = context.dataStore.edit {
+        val now = it[Keys.sharedInTotals].orEmpty()
+        it[Keys.sharedInTotals] = if (on) now + id else now - id
+    }
 
     /** First-run setup done (or skipped because the phone already had accounts). */
     val onboarded: Flow<Boolean> = context.dataStore.data.map { it[Keys.onboarded] ?: false }

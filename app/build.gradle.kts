@@ -117,4 +117,8 @@ dependencies {
     testImplementation(libs.mockwebserver)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.coroutines.test)
+    // Screens rendered in Robolectric at big phone text and display sizes (see LayoutScaleTest).
+    testImplementation(platform(libs.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

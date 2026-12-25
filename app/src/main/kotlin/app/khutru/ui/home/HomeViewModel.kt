@@ -29,7 +29,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import app.khutru.ui.i18n.t
 
-data class AccountRow(val account: AccountEntity, val balance: Long, val shared: Boolean = false)
+/** [counted]: in my totals (not someone else's money; a family member's shared account only if I count it). */
+data class AccountRow(val account: AccountEntity, val balance: Long, val shared: Boolean = false, val counted: Boolean = !account.excludeFromReports)
 
 /** One row of Home's spending summary: a top-level category or a person. */
 data class SpendRow(val id: String?, val name: String, val amount: Long, val color: Int? = null)
@@ -192,19 +193,23 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     private val born = System.nanoTime()
     // Hiding amounts is drawing only (Display masks them): it must not rebuild Home's data.
-    val state: StateFlow<HomeState> = combine(inputs, c.settings.display.map { it.copy(privacyMode = false) }.distinctUntilChanged(), c.sync.state) { i, display, sync -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
+    val state: StateFlow<HomeState> = combine(inputs, c.settings.display.map { it.copy(privacyMode = false) }.distinctUntilChanged(), c.sync.state, c.settings.sharedInTotals) { i, display, sync, inTotals -> app.khutru.perf("home ${i.headers.size} headers, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         val accounts = i.accounts; val balances = i.balances; val due = i.due; val cats = i.cats
         val bal = balances.associate { it.accountId to it.balance }
         val active = accounts.filter { !it.archived }
         // Accounts a family member shared with this user are marked, so they are not mistaken for one's own.
-        val rows = active.map { AccountRow(it, bal[it.id] ?: it.openingBalance, shared = sync.signedIn && it.ownerId != sync.userId) }
+        // A shared account is its owner's money: it stays out of my totals unless I count it (Edit account, per phone).
+        val rows = active.map {
+            val shared = sync.signedIn && it.ownerId != sync.userId
+            AccountRow(it, bal[it.id] ?: it.openingBalance, shared = shared, counted = !it.excludeFromReports && (!shared || it.id in inTotals))
+        }
         val home = display.homeCurrency
         val homeRows = rows.filter { it.account.currency == home }
-        val available = homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL }.sumOf { it.balance }
+        val available = homeRows.filter { it.counted && !it.account.locked && it.account.kind == AccountKind.NORMAL }.sumOf { it.balance }
         // Money people owe me sits in the hidden owed account (no row of its own): it is still mine.
         val owedToMe = balances.filter { it.accountId in i.owedIds && app.khutru.data.OwedRepository.currencyOf(it.accountId) == home }
             .sumOf { it.balance }
-        val netWorth = homeRows.sumOf { it.balance } + owedToMe
+        val netWorth = homeRows.filter { it.counted }.sumOf { it.balance } + owedToMe
         val today = LocalDate.now(zone)
         val firstOfMonth = if (display.calendar == app.khutru.core.calendar.CalendarMode.BS)
             app.khutru.core.calendar.BsDate.fromLocalDate(today).firstDayOfMonth().toLocalDate() else today.withDayOfMonth(1)
@@ -218,7 +223,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             val day = java.time.temporal.ChronoUnit.DAYS.between(firstOfMonth, java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()).toInt()
             if (day in 0 until monthDays) daily[day] += t.amount
         }
-        val own = homeRows.filter { !it.account.excludeFromReports }
+        val own = homeRows.filter { it.counted }
         HomeState(
             daily = daily.toList(),
             dayOfMonth = java.time.temporal.ChronoUnit.DAYS.between(firstOfMonth, today).toInt() + 1,
@@ -231,7 +236,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             netWorth = netWorth,
             owedToMe = owedToMe,
             duplicates = findDuplicates(month, zone),
-            loansOwed = -homeRows.filter { it.account.kind == AccountKind.LOAN && it.balance < 0 }.sumOf { it.balance },
+            loansOwed = -homeRows.filter { it.counted && it.account.kind == AccountKind.LOAN && it.balance < 0 }.sumOf { it.balance },
             trend = app.khutru.data.CashFlowTrend.monthly(i.headers,
                 homeRows.filter { !it.account.locked && it.account.kind == AccountKind.NORMAL && !it.account.excludeFromReports }.map { it.account.id }.toSet(),
                 app.khutru.core.calendar.PeriodCalculator(display.calendar), today, zone),
@@ -265,7 +270,10 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             val (cal, home) = cc
             val range = o.range(LocalDate.now(zone), cal)
             val from = ms(range.start)
-            combine(c.accounts.accounts, c.db.accounts().observeBalancesBefore(from), c.db.txns().observePostedSince(from)) { accts, before, txns ->
+            combine(c.accounts.accounts, c.db.accounts().observeBalancesBefore(from), c.db.txns().observePostedSince(from),
+                c.sync.state.map { if (it.signedIn) it.userId else null }.distinctUntilChanged(), c.settings.sharedInTotals) { all, before, txns, me, inTotals ->
+                // By default the line is my money: a family member's shared account only if I count it.
+                val accts = if (o.accounts != null || me == null) all else all.filter { it.ownerId == me || it.id in inTotals }
                 app.khutru.perf("home balance line ${txns.size} entries") {
                     BalanceSeries.build(o, accts, before.associate { it.accountId to it.balance }, txns, home, range, zone)
                 }

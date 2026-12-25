@@ -269,7 +269,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
         }
 
     private val period = combine(anchor, range, allTime, filter, sort) { a, r, all, f, o -> listOf(a, r, all, f, o) }
-    val state: StateFlow<ActivityState> = combine(txns, filters, period, c.accounts.accounts, c.categories.categories) { list, f, per, accs, cats -> app.khutru.perf("activity ${list.size} entries, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
+    val state: StateFlow<ActivityState> = combine(txns, filters, period, combine(c.accounts.accounts, c.owed.book) { x, y -> x to y }, c.categories.categories) { list, f, per, (accs, book), cats -> app.khutru.perf("activity ${list.size} entries, ${(System.nanoTime() - born) / 1_000_000} ms after open") {
         val a = per[0] as LocalDate
         @Suppress("UNCHECKED_CAST") val r = per[1] as Pair<LocalDate, LocalDate>?
         val all = per[2] as Boolean
@@ -295,7 +295,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
                 .any { it.contains(q, ignoreCase = true) }
         }
         val others = othersIds(accs)
-        val (rows, charges) = withCharges(filtered)
+        val (rows, charges) = withCharges(filtered, book)
         ActivityState(
             monthAnchor = a, range = r, query = q, charges = charges,
             days = EntrySort.arrange(rows, order, zone, { it.txn.date }, { amounts[it.txn.id] ?: it.txn.amount }), sort = order,

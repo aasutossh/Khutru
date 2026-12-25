@@ -17,7 +17,10 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
      */
     val people = db.people().observeAll().map { l ->
         val me = session.userId()
-        l.map { if (it.userId == me && !it.name.equals("Me", ignoreCase = true)) it.copy(name = app.khutru.ui.i18n.t("Me")) else it }
+        // Another member's own "Me" not linked to them yet (made on their phone before joining) is them, not a second
+        // me: their phone folds it into their person; until then it stays out of every list here.
+        l.filterNot { it.userId == null && it.ownerId != me && it.name.equals("Me", ignoreCase = true) }
+            .map { if (it.userId == me && !it.name.equals("Me", ignoreCase = true)) it.copy(name = app.khutru.ui.i18n.t("Me")) else it }
     }
 
     suspend fun add(name: String, userId: String? = null): String {

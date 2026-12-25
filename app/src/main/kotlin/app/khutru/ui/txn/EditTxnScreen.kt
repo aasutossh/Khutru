@@ -803,9 +803,9 @@ internal fun AccountChips(accounts: List<AccountEntity>, selected: String?, onAd
         else Text(t("No account yet"), color = MaterialTheme.colorScheme.error)
         return
     }
-    // One scrolling row (your own accounts first, family members' last) instead of rows of chips; it opens scrolled to
-    // the chosen account.
-    val ordered = accounts.sortedBy { it.excludeFromReports }
+    // One scrolling row instead of rows of chips, in the app's account order (the default first, then your own, family
+    // members' last: see AccountOrder); it opens scrolled to the chosen account.
+    val ordered = accounts
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(Unit) { ordered.indexOfFirst { it.id == selected }.takeIf { it > 0 }?.let { state.scrollToItem(it) } }
     androidx.compose.foundation.lazy.LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

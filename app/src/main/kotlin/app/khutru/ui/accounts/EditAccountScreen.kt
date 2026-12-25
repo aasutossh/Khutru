@@ -53,6 +53,7 @@ import app.khutru.ui.components.LocalDisplay
 import app.khutru.ui.container
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import app.khutru.ui.i18n.t
@@ -84,6 +85,11 @@ data class AccountForm(
     val archived: Boolean = false,
     /** Money looked after for someone else (a family member's account): kept out of your spending and reports. */
     val notMine: Boolean = false,
+    /** This phone's default account (kept on the phone: each family member picks their own). */
+    val isDefault: Boolean = false,
+    /** A family member's account shared with me: [inMyTotals] counts it in my totals (kept on the phone). */
+    val sharedWithMe: Boolean = false,
+    val inMyTotals: Boolean = false,
     val error: String? = null,
     val saved: Boolean = false,
 )
@@ -106,7 +112,9 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
                 fun fmt(v: Long?) = v?.toMajorUnits(ccy)?.stripTrailingZeros()?.toPlainString() ?: ""
                 AccountForm(true, false, a.id, a.name, a.kind, a.subtype, a.currency, fmt(a.openingBalance), a.locked,
                     a.institution ?: "", a.accountHint ?: "", fmt(a.creditLimit), a.statementDay?.toString() ?: "",
-                    a.dueDay?.toString() ?: "", a.archived, notMine = a.excludeFromReports)
+                    a.dueDay?.toString() ?: "", a.archived, notMine = a.excludeFromReports,
+                    isDefault = c.settings.defaultAccountId.first() == a.id,
+                    sharedWithMe = a.ownerId != c.session.userId(), inMyTotals = a.id in c.settings.sharedInTotals.first())
             }
             baseline = _form.value
         }
@@ -124,7 +132,10 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
             MoneyParser.parse(f.creditLimit, ccy) ?: return@launch _form.update { it.copy(error = "Credit limit is not a number") } else null
         fun day(s: String) = s.toIntOrNull()?.takeIf { it in 1..31 }
         val base = original ?: AccountEntity(id = f.id, ownerId = "", name = "", createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "")
-        c.accounts.save(base.copy(
+        // Only the phone-only switches changed: the account itself is not touched (nor synced).
+        fun shared(x: AccountForm) = x.copy(isDefault = false, inMyTotals = false, error = null)
+        val accountChanged = original == null || baseline?.let { shared(it) != shared(f) } != false
+        if (accountChanged) c.accounts.save(base.copy(
             name = f.name.trim(), kind = f.kind, subtype = f.subtype, currency = ccy.code,
             // Credit-card opening balance is what you owe, stored as a negative balance.
             openingBalance = if (f.kind == AccountKind.CREDIT_CARD) -kotlin.math.abs(opening) else opening,
@@ -133,6 +144,11 @@ class EditAccountViewModel(private val c: AppContainer, handle: SavedStateHandle
             creditLimit = limit, statementDay = day(f.statementDay), dueDay = day(f.dueDay), archived = f.archived,
             excludeFromReports = f.notMine,
         ))
+        // Phone-only choices: never synced, so each family member keeps their own.
+        val wasDefault = c.settings.defaultAccountId.first() == f.id
+        if (f.isDefault && !wasDefault) c.settings.setDefaultAccountId(f.id)
+        else if (!f.isDefault && wasDefault) c.settings.setDefaultAccountId(null)
+        if (f.sharedWithMe) c.settings.setSharedInTotals(f.id, f.inMyTotals)
         _form.update { it.copy(saved = true) }
     }
 
@@ -176,6 +192,14 @@ fun EditAccountScreen(onDone: () -> Unit, vm: EditAccountViewModel = viewModel(f
                     when { card -> t("Amount currently owed"); f.isNew -> t("Balance right now"); else -> t("Opening balance") }, number = true,
                     hint = when { card -> null; f.isNew -> t("What it holds today; leave empty for 0"); else -> t("The balance before your first entry") })
                 f.error?.let { Text(t(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+        item(key = "mine") {
+            KCard {
+                KToggleRow(t("Default account"), f.isDefault, { v -> vm.update { it.copy(isDefault = v) } },
+                    subtitle = t("Picked first for your new entries and listed first everywhere. Just for you, on this phone."))
+                if (f.sharedWithMe) KToggleRow(t("Count in my totals"), f.inMyTotals, { v -> vm.update { it.copy(inMyTotals = v) } },
+                    subtitle = t("A family member shared this account: it stays out of your total money unless you turn this on."))
             }
         }
         item(key = "more") {

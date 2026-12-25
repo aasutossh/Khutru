@@ -526,7 +526,8 @@ private fun AccountsWidget(state: HomeState, o: AccountsOptions, onOpenAccount: 
     val all = state.accounts.filter { features[Feature.LOANS] || it.account.kind != AccountKind.LOAN }
     val picked = o.accounts?.let { ids -> all.filter { it.account.id in ids } } ?: all
     val rows = when (o.sort) {
-        AccountSort.ORDER -> picked.sortedBy { it.account.excludeFromReports }
+        // The app's account order (default first, then mine, then shared), counted ones before the rest.
+        AccountSort.ORDER -> picked.sortedBy { !it.counted }
         AccountSort.NAME -> picked.sortedBy { it.account.name.lowercase() }
         AccountSort.BALANCE -> picked.sortedByDescending { it.balance }
     }
@@ -543,13 +544,14 @@ private fun AccountsWidget(state: HomeState, o: AccountsOptions, onOpenAccount: 
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                val total = rows.filter { !it.account.excludeFromReports && !it.account.locked && it.account.currency == d.home.code && it.account.kind == AccountKind.NORMAL }.sumOf { it.balance }
-                AccountTile(t("All your money"), d.money(total.rupees()), tCount(rows.count { !it.account.excludeFromReports }, "{0} account", "{0} accounts"), dark = true, onClick = {}, onLong = edit)
+                val total = rows.filter { it.counted && !it.account.locked && it.account.currency == d.home.code && it.account.kind == AccountKind.NORMAL }.sumOf { it.balance }
+                AccountTile(t("All your money"), d.money(total.rupees()), tCount(rows.count { it.counted }, "{0} account", "{0} accounts"), dark = true, onClick = {}, onLong = edit)
             }
             items(rows, key = { it.account.id }) { r ->
                 val a = r.account
                 val sub = when {
                     a.excludeFromReports -> t("Held for others")
+                    r.shared && !r.counted -> t("Shared with you · not in your total")
                     r.shared -> t("Shared with you")
                     a.locked -> t("Locked fund")
                     // A card shows what is left to spend; its balance (below zero) is what is owed.
@@ -742,7 +744,8 @@ private fun RecentWidget(vm: HomeViewModel, state: HomeState, onOpenTxn: (String
             KCardTitle(t("Recent"), if (recent?.isEmpty() == true) t("No entries yet") else null,
                 action = { TextButton(onClick = onSeeAll) { Text(t("See all")) } })
         }
-        val (recentRows, recentCharges) = remember(recent) { app.khutru.ui.txn.withCharges(recent.orEmpty()) }
+        val owedBook = app.khutru.ui.txn.LocalOwedBook.current
+        val (recentRows, recentCharges) = remember(recent, owedBook) { app.khutru.ui.txn.withCharges(recent.orEmpty(), owedBook) }
         recentRows.forEach { t ->
             // Long-press: add it again now (tea, bus fare, the same top-up), or delete it — as in Cashew and YNAB.
             var menu by remember { mutableStateOf(false) }
