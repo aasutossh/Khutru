@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
@@ -69,25 +70,40 @@ fun UpdateCard(onOpen: () -> Unit) {
         is UpdateState.Failed -> st.release
         else -> null
     } ?: return
-    KCard(onClick = onOpen) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Filled.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text(t("Update available"), fontWeight = FontWeight.SemiBold)
-                // What's new, a few lines of the release notes; while downloading or after a failure, how it is going.
-                val notes = rel.notes.lines().map { it.trim().removePrefix("-").removePrefix("*").trim() }.filter { it.isNotEmpty() }
-                Text(if (s is UpdateState.Available && notes.isNotEmpty()) notes.take(3).joinToString("\n") { "• $it" } +
-                        (if (notes.size > 3) "\n" + t("And {0} more", notes.size - 3) else "")
-                    else statusLine(s),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // A tinted banner: the title with a small icon on one line, what's new as full-width bullet lines under it, and
+    // the Update button at the bottom right (opposite "And N more"), so the text uses the whole card.
+    val fg = MaterialTheme.colorScheme.onPrimaryContainer
+    val st = s
+    val notes = rel.notes.lines().map { it.trim().removePrefix("-").removePrefix("*").trim() }.filter { it.isNotEmpty() }
+    androidx.compose.material3.Surface(
+        onClick = onOpen, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer, contentColor = fg,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.SystemUpdate, null, Modifier.size(20.dp))
+                Text(t("Update available"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            if (st is UpdateState.Available && notes.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    notes.take(3).forEach { n ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("•", style = MaterialTheme.typography.bodyMedium)
+                            Text(n, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            } else Text(statusLine(st), style = MaterialTheme.typography.bodyMedium)
+            if (st is UpdateState.Downloading) LinearProgressIndicator(
+                progress = { if (rel.size > 0) (st.done.toFloat() / rel.size).coerceIn(0f, 1f) else 0f },
+                modifier = Modifier.fillMaxWidth())
+            else if (st is UpdateState.Available || st is UpdateState.Failed) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (st is UpdateState.Available && notes.size > 3) t("And {0} more", notes.size - 3) else "",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.75f))
+                Button(onClick = { if (canInstall(context)) startUpdate(context, rel) else onOpen() }) { Text(t("Update")) }
             }
         }
-        val st = s
-        if (st is UpdateState.Downloading) LinearProgressIndicator(
-            progress = { if (rel.size > 0) (st.done.toFloat() / rel.size).coerceIn(0f, 1f) else 0f },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-        else if (st is UpdateState.Available || st is UpdateState.Failed)
-            Button(onClick = { if (canInstall(context)) startUpdate(context, rel) else onOpen() }, modifier = Modifier.padding(top = 4.dp)) { Text(t("Update")) }
     }
 }
 
