@@ -202,8 +202,19 @@ class MainActivity : FragmentActivity() {
                         container.updater.check(everyMs = 0)
                     }
                 }
+                // Which bills paid for others are paid back: every entry list marks them (see TxnRow).
+                val owedBook by remember { container.owed.book }.collectAsStateWithLifecycle(app.khutru.data.OwedBook.EMPTY)
+                // A phone set to very large text or display size blows every screen up past what fits. Keep at least
+                // 360 dp of width (what the layouts are made for) and text at most 1.15× its size.
+                val sysDensity = androidx.compose.ui.platform.LocalDensity.current
+                val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+                val density = remember(sysDensity, widthDp) {
+                    val shrink = if (widthDp in 1 until 360) widthDp / 360f else 1f
+                    androidx.compose.ui.unit.Density(sysDensity.density * shrink, sysDensity.fontScale.coerceAtMost(1.15f))
+                }
                 CompositionLocalProvider(LocalDisplay provides display, app.khutru.settings.LocalFeatures provides features,
-                    app.khutru.ui.components.LocalRefresh provides refresh) {
+                    app.khutru.ui.components.LocalRefresh provides refresh, app.khutru.ui.txn.LocalOwedBook provides owedBook,
+                    androidx.compose.ui.platform.LocalDensity provides density) {
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                         if (!showSetup) {
                             androidx.compose.runtime.SideEffect { startupMark("gates passed, nav composing") }

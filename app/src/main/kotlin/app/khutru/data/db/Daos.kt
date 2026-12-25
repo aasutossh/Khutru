@@ -311,6 +311,12 @@ interface TxnDao {
         ORDER BY t.date DESC""")
     fun observeOwedEntries(personId: String?, payeeId: String?, currency: String, ownerId: String): Flow<List<TxnEntity>>
 
+    /** Every share and payback in my own owed accounts, oldest first (to see which bills are paid back). */
+    @Query("""SELECT t.* FROM account a JOIN txn t ON t.toAccountId = a.id OR t.accountId = a.id
+        WHERE a.institution = '$OWED_INSTITUTION' AND a.ownerId = :ownerId AND a.deleted = 0 AND t.deleted = 0 AND t.status = 'POSTED' AND t.type = 'TRANSFER'
+        ORDER BY t.date, t.createdAt""")
+    fun observeOwedBook(ownerId: String): Flow<List<TxnEntity>>
+
     /** Ids of my own owed accounts (Home adds their balances to net worth). */
     @Query("SELECT id FROM account WHERE deleted = 0 AND institution = '$OWED_INSTITUTION' AND ownerId = :ownerId")
     fun observeOwedAccountIds(ownerId: String): Flow<List<String>>

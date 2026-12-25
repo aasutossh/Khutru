@@ -4,7 +4,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.runtime.compositionLocalOf
+import app.khutru.data.OwedBook
+import app.khutru.data.OwedRepository
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,16 +36,22 @@ import app.khutru.ui.components.colorOf
 import app.khutru.ui.i18n.t
 import app.khutru.ui.i18n.tCount
 
+/** Which bills paid for others are paid back, for every list's rows (provided once, at the top of the app). */
+val LocalOwedBook = compositionLocalOf { OwedBook.EMPTY }
+
 /**
  * Bank charges saved with an entry (its own expense, for the charge reports) ride on that entry's row: a charge whose
  * entry is in [list] is left out, and its amount comes back by entry id for [TxnRow]'s `charge`. A charge whose entry is
- * not in the list (e.g. filtered to "Transfer charges") stays as a row of its own.
+ * not in the list (e.g. filtered to "Transfer charges") stays as a row of its own. A share of a bill paid for others
+ * rides on the bill's row the same way (the row shows what is for others and what is paid back).
  */
 fun withCharges(list: List<TxnWithLines>): Pair<List<TxnWithLines>, Map<String, Long>> {
     val ids = list.mapTo(HashSet()) { it.txn.id }
     val charges = HashMap<String, Long>()
     val rows = list.filter { t ->
-        val of = t.txn.sourceRef?.takeIf { it.startsWith(app.khutru.data.CHARGE_REF) }?.removePrefix(app.khutru.data.CHARGE_REF)
+        val ref = t.txn.sourceRef ?: return@filter true
+        if (ref.startsWith(OwedRepository.REF)) return@filter ref.removePrefix(OwedRepository.REF) !in ids
+        val of = ref.takeIf { it.startsWith(app.khutru.data.CHARGE_REF) }?.removePrefix(app.khutru.data.CHARGE_REF)
         if (of != null && of in ids) { charges[of] = (charges[of] ?: 0) + t.txn.amount; false } else true
     }
     return rows to charges
@@ -71,8 +81,13 @@ fun TxnRow(
     val cat = live.firstOrNull()?.categoryId?.let { categories[it] }
     val parent = cat?.parentId?.let { categories[it] }
     val split = live.size > 1
+    val book = LocalOwedBook.current
+    // Paid for others: the bill's shares, or this row is one share; a payback is money coming back.
+    val bill = book.bills[x.id]
+    val share = if (x.type == TxnType.TRANSFER) book.shares[x.id] else null
+    val owedMove = x.type == TxnType.TRANSFER && (OwedRepository.isOwed(x.toAccountId) || OwedRepository.isOwed(x.accountId))
     val (icon, tint) = when (x.type) {
-        TxnType.TRANSFER -> Icons.Filled.SwapHoriz to MaterialTheme.colorScheme.primary
+        TxnType.TRANSFER -> (if (owedMove) Icons.Filled.Groups else Icons.Filled.SwapHoriz) to MaterialTheme.colorScheme.primary
         TxnType.ADJUSTMENT -> Icons.Filled.Tune to MaterialTheme.colorScheme.outline
         else -> if (split) Icons.AutoMirrored.Filled.CallSplit to MaterialTheme.colorScheme.tertiary
         else KIcons.of(cat?.icon ?: parent?.icon) to colorOf(cat?.color ?: parent?.color, MaterialTheme.colorScheme.secondary)
@@ -124,6 +139,24 @@ fun TxnRow(
             AmountText(shownAmount, x.type, ccy, style = MaterialTheme.typography.titleSmall, perspectiveAccountIsDestination = isDest)
             charge?.takeIf { it > 0 }?.let { Text(t("+{0} charge", d.money(it, ccy)), style = MaterialTheme.typography.labelSmall,
                 color = app.khutru.ui.components.MoneyColors.expense()) }
+            // The amount is my share only: what the bill paid for others, and how much of it is back.
+            bill?.takeIf { it.others > 0 }?.let { b ->
+                val others = d.money(b.others, ccy)
+                Text(when {
+                    b.left == 0L -> t("+{0} for others · paid back", others)
+                    b.left < b.others -> t("+{0} for others · {1} to come back", others, d.money(b.left, ccy))
+                    else -> t("+{0} for others", others)
+                }, style = MaterialTheme.typography.labelSmall,
+                    color = if (b.left == 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary)
+            }
+            share?.let { sh ->
+                Text(when {
+                    sh.left == 0L -> t("Paid back")
+                    sh.left < sh.amount -> t("{0} to come back", d.money(sh.left, ccy))
+                    else -> t("Not paid back")
+                }, style = MaterialTheme.typography.labelSmall,
+                    color = if (sh.left == 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary)
+            }
             Text(d.time(x.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

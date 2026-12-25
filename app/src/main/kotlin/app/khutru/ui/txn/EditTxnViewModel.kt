@@ -527,6 +527,25 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         _ui.update { it.copy(forOthers = true, includeMe = true, shares = ui, customShares = !equal, expr = fmt(total)) }
     }
 
+    /** This bill's saved shares and how much of each is paid back (none until the bill is saved with shares). */
+    val billOwed: StateFlow<app.khutru.data.BillOwed?> = kotlinx.coroutines.flow.combine(c.owed.book, _ui.map { it.id }.distinctUntilChanged()) { b, id -> b.bills[id] }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Accounts a payback can come into: everyday accounts in [currency]. */
+    fun paybackAccounts(currency: String): List<AccountEntity> = accounts.value.filter {
+        !it.archived && !it.locked && it.kind == AccountKind.NORMAL && it.currency == currency && !app.khutru.data.OwedRepository.isOwed(it.id)
+    }
+
+    /** [share]'s person paid back [expr] into [accountId] today; false when the amount is not valid. Saved at once. */
+    fun settleShare(share: app.khutru.data.ShareStatus, name: String, expr: String, accountId: String): Boolean {
+        val minor = evalMinor(expr, currencyOf(accountId))?.takeIf { it > 0 } ?: return false
+        viewModelScope.launch {
+            c.owed.settleShare(share, minor, accountId, System.currentTimeMillis(), t("{0} paid back", name))
+            app.khutru.ui.components.Notices.post(t("Saved"))
+        }
+        return true
+    }
+
     /** People owed money before (anyone, settled too): offered as chips when paying for others. */
     val owedParties: StateFlow<List<app.khutru.data.OwedView>> =
         c.owed.views.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

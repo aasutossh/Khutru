@@ -23,6 +23,57 @@ data class OwedParty(val personId: String?, val payeeId: String?, val name: Stri
 /** What [party] owes me in [currency] (negative: I owe them back), from [n] entries, the last on [lastDate]. */
 data class OwedView(val party: OwedParty, val currency: String, val balance: Long, val lastDate: Long, val n: Int)
 
+/** One share paid for someone ([billId]: the bill it came from, if any) and how much of it is still to come back. */
+data class ShareStatus(val shareId: String, val billId: String?, val personId: String?, val payeeId: String?, val currency: String,
+                       val amount: Long, val left: Long) {
+    val party: OwedParty get() = OwedParty(personId, if (personId == null) payeeId else null, "")
+}
+
+/** A bill's shares for others: [others] in all, [left] of it still to come back. */
+data class BillOwed(val shares: List<ShareStatus>) {
+    val others: Long get() = shares.sumOf { it.amount }
+    val left: Long get() = shares.sumOf { it.left }
+}
+
+/** What is paid back, by bill id and by share entry id. */
+data class OwedBook(val bills: Map<String, BillOwed> = emptyMap(), val shares: Map<String, ShareStatus> = emptyMap()) {
+    companion object {
+        val EMPTY = OwedBook()
+
+        /**
+         * Works out which shares are paid back from [rows] (shares into and paybacks out of owed accounts, oldest first).
+         * Per person and currency, a payback saved on a bill goes to that bill's share first; the rest, and any payback
+         * from Settle up, pays the oldest shares first.
+         */
+        fun of(rows: List<TxnEntity>): OwedBook {
+            data class Pay(val bill: String?, var amount: Long)
+            val shares = HashMap<Pair<String, String>, MutableList<ShareStatus>>()
+            val pays = HashMap<Pair<String, String>, MutableList<Pay>>()
+            for (t in rows) {
+                val who = t.spentBy ?: t.payeeId ?: continue
+                if (OwedRepository.isOwed(t.toAccountId)) {
+                    val bill = t.sourceRef?.takeIf { it.startsWith(OwedRepository.REF) }?.removePrefix(OwedRepository.REF)
+                    val ccy = OwedRepository.currencyOf(t.toAccountId!!)
+                    shares.getOrPut(who to ccy) { ArrayList() } += ShareStatus(t.id, bill, t.spentBy, t.payeeId, ccy, t.amount, t.amount)
+                } else if (OwedRepository.isOwed(t.accountId)) {
+                    val bill = t.sourceRef?.takeIf { it.startsWith(OwedRepository.SETTLE_BILL) }?.removePrefix(OwedRepository.SETTLE_BILL)
+                    pays.getOrPut(who to OwedRepository.currencyOf(t.accountId)) { ArrayList() } += Pay(bill, t.amount)
+                }
+            }
+            val out = ArrayList<ShareStatus>()
+            for ((key, list) in shares) {
+                val left = list.map { it.amount }.toLongArray()
+                val p = pays[key].orEmpty()
+                fun pay(i: Int, x: Pay) { val n = minOf(left[i], x.amount); left[i] -= n; x.amount -= n }
+                p.filter { it.bill != null }.forEach { x -> list.indices.filter { list[it].billId == x.bill }.forEach { pay(it, x) } }
+                p.forEach { x -> for (i in list.indices) { if (x.amount == 0L) break; pay(i, x) } }
+                list.forEachIndexed { i, s -> out += s.copy(left = left[i]) }
+            }
+            return OwedBook(out.filter { it.billId != null }.groupBy { it.billId!! }.mapValues { BillOwed(it.value) }, out.associateBy { it.shareId })
+        }
+    }
+}
+
 /** One share of a bill paid for others: [personId] or a typed [name] (a new or known payee), and its amount. */
 data class ShareDraft(val personId: String?, val payeeId: String?, val name: String, val amount: Long)
 
@@ -51,6 +102,10 @@ class OwedRepository(private val db: KhutruDatabase, private val session: Sessio
             OwedView(OwedParty(r.personId, if (r.personId == null) r.payeeId else null, name), r.currency, r.balance, r.lastDate, r.n)
         }.sortedWith(compareByDescending<OwedView> { it.balance }.thenByDescending { it.lastDate })
     }
+
+    /** Which shares and bills are paid back (see [OwedBook.of]). */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val book: Flow<OwedBook> = me.flatMapLatest { db.txns().observeOwedBook(it) }.map { OwedBook.of(it) }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun entries(party: OwedParty, currency: String): Flow<List<TxnEntity>> =
@@ -119,12 +174,24 @@ class OwedRepository(private val db: KhutruDatabase, private val session: Sessio
         ))
     }
 
+    /** [share]'s person paid back [amount] of it into [intoAccountId] on [date]: a payback tied to that share's bill. */
+    suspend fun settleShare(share: ShareStatus, amount: Long, intoAccountId: String, date: Long, title: String): String {
+        require(amount > 0)
+        return txns.save(TxnDraft(
+            type = TxnType.TRANSFER, accountId = account(share.currency), toAccountId = intoAccountId, amount = amount, date = date,
+            title = title, spentBy = share.personId, payeeId = if (share.personId == null) share.payeeId else null,
+            sourceRef = share.billId?.let { SETTLE_BILL + it } ?: SETTLE_REF,
+        ))
+    }
+
     /** Total owed to me in [currency] across everyone (what still counts toward net worth). */
     suspend fun total(currency: String): Long = views.first().filter { it.currency == currency }.sumOf { it.balance }
 
     companion object {
         const val REF = "owed:"
         const val SETTLE_REF = "owed-paid"
+        /** sourceRef of a payback saved on a bill: this prefix and the bill's id. */
+        const val SETTLE_BILL = "$SETTLE_REF:"
         const val OWED_PREFIX = "owed-"
         /** Whether [accountId] is a hidden "Owed to me" account. */
         fun isOwed(accountId: String?): Boolean = accountId?.startsWith(OWED_PREFIX) == true

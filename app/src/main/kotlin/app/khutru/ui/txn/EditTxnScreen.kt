@@ -636,7 +636,25 @@ private fun ForOthersSection(vm: EditTxnViewModel, s: EditTxnUi, people: List<ap
     val d = LocalDisplay.current
     val known by vm.owedParties.collectAsStateWithLifecycle()
     val split = vm.shareSplit(s)
+    val owed by vm.billOwed.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
+    var settling by remember { mutableStateOf<Pair<app.khutru.data.ShareStatus, String>?>(null) }
+    settling?.let { (st, name) ->
+        val back = app.khutru.core.money.Currencies.find(st.currency) ?: ccy
+        val accounts = remember(st.currency) { vm.paybackAccounts(st.currency) }
+        val start = remember(st.shareId) { vm.majorText(st.left, back) to (accounts.firstOrNull { it.id == s.accountId } ?: accounts.firstOrNull())?.id }
+        var amount by remember(st.shareId) { mutableStateOf(start.first) }
+        var into by remember(st.shareId) { mutableStateOf(start.second) }
+        var error by remember(st.shareId) { mutableStateOf<String?>(null) }
+        KSheet(t("{0} paid you back", name), onDismiss = { settling = null }, primaryLabel = t("Save"),
+            primaryEnabled = amount.isNotBlank() && into != null, unsaved = (amount to into) != start,
+            onPrimary = { if (vm.settleShare(st, name, amount, into!!)) settling = null else error = t("Enter an amount") }) {
+            app.khutru.ui.components.KField(amount, { amount = it; error = null }, t("Amount ({0})", back.code), number = true, error = error,
+                hint = t("{0} to come back on this bill", d.money(st.left, back)))
+            Text(t("Received into"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            app.khutru.ui.components.KChoiceChips(accounts.map { it.id to it.name }, into, { into = it })
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { IconLabel(Icons.Filled.Groups, t("Paid for")) }
         IconButton(onClick = { vm.setForOthers(false) }) { Icon(Icons.Filled.Close, t("Not paid for others")) }
@@ -678,6 +696,20 @@ private fun ForOthersSection(vm: EditTxnViewModel, s: EditTxnUi, people: List<ap
                             .semantics { contentDescription = t("{0}'s share", sh.name) },
                     )
                 }
+                // A saved share: how much is back, and Settle up right here.
+                owed?.shares?.firstOrNull { (sh.personId != null && it.personId == sh.personId) || (sh.payeeId != null && it.personId == null && it.payeeId == sh.payeeId) }
+                    ?.let { st ->
+                        val back = app.khutru.core.money.Currencies.find(st.currency) ?: ccy
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(when {
+                                st.left == 0L -> t("Paid back")
+                                st.left < st.amount -> t("{0} to come back", d.money(st.left, back))
+                                else -> t("Not paid back")
+                            }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                                color = if (st.left == 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (st.left > 0) TextButton(onClick = { settling = st to sh.name }) { Text(t("Settle up")) }
+                        }
+                    }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Owed to you: {0}", d.money(split.others.sum(), ccy)), Modifier.weight(1f),
