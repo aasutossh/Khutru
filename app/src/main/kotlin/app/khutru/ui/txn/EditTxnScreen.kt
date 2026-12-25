@@ -147,6 +147,7 @@ fun EditTxnScreen(
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val loans by vm.loans.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
+    val spenders by vm.spenders.collectAsStateWithLifecycle()
     var addingPerson by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var pickRecurring by remember { mutableStateOf(false) }
@@ -189,7 +190,7 @@ fun EditTxnScreen(
         // Scanning a receipt first: no step sheet over the scanner; the form is filled after.
         if (vm.plainNew && s.isNew && !vm.scanFirst) {
             val cfg = stepsCfg ?: return // read from memory: there in the same moment
-            if (cfg.enabled) promptStep = cfg.next(null) { stepApplies(it, s, features) }?.name
+            if (cfg.enabled) promptStep = cfg.next(null) { stepApplies(it, s, features, vm.spenders.value.isNotEmpty()) }?.name
         }
         promptInit = true
     }
@@ -364,7 +365,7 @@ fun EditTxnScreen(
         val receiptOn = receiptAllowed && (showReceipt || receiptCount > 0)
         val chargeAllowed = extras && vm.chargeAllowed(s) && s.chargeFromTotal == null && (features[app.khutru.settings.Feature.CHARGES] || s.chargeOn)
         val billAllowed = extras && (rules.isNotEmpty() || s.recurringId != null) && (features[app.khutru.settings.Feature.RECURRING] || s.recurringId != null)
-        val spentByOn = extras && s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY]
+        val spentByOn = extras && s.type == TxnType.EXPENSE && features[app.khutru.settings.Feature.SPENT_BY] && spenders.isNotEmpty()
         val owedAllowed = extras && s.type == TxnType.EXPENSE && !s.split && (features[app.khutru.settings.Feature.OWED] || s.forOthers)
         val splitAdd = extras && plain && !s.split && !s.forOthers
         val owedAdd = owedAllowed && !s.forOthers
@@ -468,10 +469,10 @@ fun EditTxnScreen(
                 if (spentByOn) {
                     IconLabel(Icons.Filled.Person, t("Spent by"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        people.forEach { p ->
+                        spenders.forEach { p ->
                             FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) })
                         }
-                        AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(t(if (people.isEmpty()) "Add person" else "Person")) },
+                        AssistChip(onClick = { addingPerson = true; keypadFor = null }, label = { Text(t(if (spenders.isEmpty()) "Add person" else "Person")) },
                             leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
                     }
                 }
@@ -956,7 +957,7 @@ private fun HistorySheet(
     val me by vm.myUserId.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     val accName = accounts.associate { it.id to it.name }
-    val personName = people.associate { it.id to it.name }
+    val personName = (people + app.khutru.data.SpentBy.shared()).associate { it.id to it.name }
     val ccy = vm.currencyOf(vm.ui.value.accountId)
     val names = app.khutru.data.HistoryNames(
         account = { it?.let { id -> accName[id] ?: t("removed account") } ?: "—" },

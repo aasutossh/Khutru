@@ -255,6 +255,9 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
 
     val people: StateFlow<List<app.khutru.data.db.PersonEntity>> =
         c.people.people.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** "Spent by" choices: Shared and the people; empty with one person. */
+    val spenders: StateFlow<List<app.khutru.data.db.PersonEntity>> =
+        c.people.spenders.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** This entry's history, newest first (empty for a new entry). */
     val history: StateFlow<List<app.khutru.data.db.AuditLogEntity>> =

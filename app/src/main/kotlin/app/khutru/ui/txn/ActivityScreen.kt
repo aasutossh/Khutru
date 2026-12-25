@@ -227,7 +227,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
     private val sort = MutableStateFlow(EntrySort.NEWEST)
     /** Entries picked with a long press, for bulk actions. */
     val selected = MutableStateFlow<Set<String>>(emptySet())
-    private val filters = combine(query, personFilter, c.people.people, filterLookups(c, filter), c.tags.tags) { q, p, people, look, tags ->
+    private val filters = combine(query, personFilter, c.people.spenders, filterLookups(c, filter), c.tags.tags) { q, p, people, look, tags ->
         Filters(q, p, people, look.first, look.second, tags)
     }
     private data class Filters(val q: String, val person: String?, val people: List<app.khutru.data.db.PersonEntity>,

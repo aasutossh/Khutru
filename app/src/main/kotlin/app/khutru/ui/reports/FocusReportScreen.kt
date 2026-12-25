@@ -131,7 +131,7 @@ class FocusReportViewModel(private val c: AppContainer, handle: SavedStateHandle
         val periods = PeriodCalculator(disp.calendar)
         val range = rangeFor(ch, periods, LocalDate.now(zone), picked, earliest)
         val from = range.start.atStartOfDay(zone).toInstant().toEpochMilli()
-        combine(c.db.txns().observePostedFrom(from), c.accounts.accounts, c.categories.categories, c.people.people) { txns, accs, cats, people ->
+        combine(c.db.txns().observePostedFrom(from), c.accounts.accounts, c.categories.categories, c.people.spenders) { txns, accs, cats, people ->
             val entries = txns.map { LedgerMapper.entry(it, zone) }
             fun ledgerOf(list: List<app.khutru.core.report.Entry>) =
                 Ledger(accs.map(LedgerMapper::account), cats.map(LedgerMapper::category), list, disp.homeCurrency)

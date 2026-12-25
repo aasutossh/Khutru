@@ -35,4 +35,23 @@ class SpentByTest {
     @Test fun emptyWhenNobodyIsSet() {
         assertTrue(SpentBy.totals(listOf(t("1", 500, null)), listOf(acc("bank")), "NPR", day, day, zone).isEmpty())
     }
+
+    private fun person(id: String) = app.khutru.data.db.PersonEntity(id, "u", id, createdAt = 0, updatedAt = 0, createdBy = "u", updatedBy = "u")
+
+    @Test fun noChoiceWithOnePerson() {
+        assertTrue(SpentBy.choices(emptyList()).isEmpty())
+        assertTrue(SpentBy.choices(listOf(person("me"))).isEmpty())
+    }
+
+    @Test fun sharedComesFirstWithTwoOrMore() {
+        val ids = SpentBy.choices(listOf(person("me"), person("mom"))).map { it.id }
+        assertEquals(listOf(SpentBy.SHARED, "me", "mom"), ids)
+        // Stored in the server's uuid column, so it must parse as one.
+        java.util.UUID.fromString(SpentBy.SHARED)
+    }
+
+    @Test fun sharedIsItsOwnRowInTotals() {
+        val r = SpentBy.totals(listOf(t("1", 500, SpentBy.SHARED), t("2", 200, "me")), listOf(acc("bank")), "NPR", day, day, zone)
+        assertEquals(listOf(PersonTotal(SpentBy.SHARED, 500), PersonTotal("me", 200)), r)
+    }
 }

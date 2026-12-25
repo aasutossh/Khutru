@@ -158,7 +158,7 @@ class AccountDetailViewModel(private val c: AppContainer, handle: SavedStateHand
     } }
 
     // Filtering runs on the rows already built, so typing or tapping a filter does not redo the running balance.
-    val state: StateFlow<AccountDetailState> = combine(base, tools, c.people.people, c.tags.tags) { st, t, people, tags ->
+    val state: StateFlow<AccountDetailState> = combine(base, tools, c.people.spenders, c.tags.tags) { st, t, people, tags ->
         val f = t.f
         val known = st.categories.keys
         val catSet = app.khutru.ui.txn.ActivityFilter.categorySet(f.categories, st.categories.values.toList())

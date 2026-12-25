@@ -29,6 +29,9 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
             .map { if (it.userId == me && !it.name.equals("Me", ignoreCase = true)) it.copy(name = app.khutru.ui.i18n.t("Me")) else it }
     }
 
+    /** What "Spent by" offers: Shared plus [people]; empty while there is only one person (the question means nothing). */
+    val spenders = people.map { SpentBy.choices(it) }
+
     suspend fun add(name: String, userId: String? = null): String {
         val n = name.trim()
         require(n.isNotEmpty()) { app.khutru.ui.i18n.t("Enter a name") }

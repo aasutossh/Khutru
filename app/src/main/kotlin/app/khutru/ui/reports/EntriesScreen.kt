@@ -195,7 +195,7 @@ class EntriesViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     val state: StateFlow<EntriesState> = combine(
         combine(dayShift.flatMapLatest { s -> bounds(s).let { (a, b) -> c.txns.observeRange(query.account, a, b) } },
             c.categories.categories, c.accounts.accounts) { t, cs, a -> Triple(t, cs, a) },
-        c.settings.display, c.people.people, tools, c.tags.tags,
+        c.settings.display, c.people.spenders, tools, c.tags.tags,
     ) { (txns, cats, accs), disp, people, tl, tags ->
         val q = (tl[0] as String).trim()
         val f = tl[1] as app.khutru.ui.txn.ActivityFilter

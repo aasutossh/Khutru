@@ -100,7 +100,7 @@ class BudgetDetailViewModel(c: AppContainer, handle: SavedStateHandle) : ViewMod
         val r = card.progress.range
         val from = r.start.atStartOfDay(zone).toInstant().toEpochMilli()
         val to = r.endInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
-        combine(c.txns.observeRange(null, from, to), c.categories.categories, c.accounts.accounts, c.settings.display, c.people.people) { txns, cats, accs, disp, people ->
+        combine(c.txns.observeRange(null, from, to), c.categories.categories, c.accounts.accounts, c.settings.display, c.people.spenders) { txns, cats, accs, disp, people ->
             val included = accs.filter { it.currency == disp.homeCurrency && !it.excludeFromReports }.mapTo(HashSet()) { it.id }
             val counted = card.spec.categoryIds
             val rows = txns.mapNotNull { t ->

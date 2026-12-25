@@ -184,10 +184,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             val prevTo = minOf(ms(prevFirst.plusDays(days + 1)), nowFrom) - 1
             val dao = c.db.txns()
             combine(dao.observeSpendByCategory(nowFrom, nowTo, ccy), dao.observeSpendByPerson(nowFrom, nowTo, ccy),
-                dao.observeSpendByPerson(ms(prevFirst), prevTo, ccy), c.categories.categories, c.people.people) { cats, ppl, prev, allCats, people ->
+                dao.observeSpendByPerson(ms(prevFirst), prevTo, ccy), c.categories.categories, c.people.spenders) { cats, ppl, prev, allCats, people ->
                 val catRows = topLevelRows(cats, allCats)
                 val names = people.associate { it.id to it.name }
-                val personRows = ppl.map { SpendRow(it.groupId, it.groupId?.let { k -> names[k] ?: t("Removed person") } ?: t("Not set"), it.amount) }
+                // One person: nobody to compare, so no per-person rows.
+                val personRows = if (people.isEmpty()) emptyList() else ppl.map { SpendRow(it.groupId, it.groupId?.let { k -> names[k] ?: t("Removed person") } ?: t("Not set"), it.amount) }
                     .sortedWith(compareBy({ it.id == null }, { -it.amount }))
                 SpendSummary(first, ppl.sumOf { it.amount }, prev.sumOf { it.amount }, catRows, personRows)
             }

@@ -223,7 +223,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Filters on every report (Sort and filter, less the sort); spent by is [personFilter]. */
     val filter = MutableStateFlow(app.khutru.ui.txn.ActivityFilter())
-    val choices: StateFlow<app.khutru.ui.txn.FilterChoices> = combine(c.categories.categories, c.accounts.accounts, c.people.people, c.tags.tags) { cs, a, p, t ->
+    val choices: StateFlow<app.khutru.ui.txn.FilterChoices> = combine(c.categories.categories, c.accounts.accounts, c.people.spenders, c.tags.tags) { cs, a, p, t ->
         app.khutru.ui.txn.FilterChoices(cs.associateBy { it.id }, a.filter { !it.archived }, p, t)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.khutru.ui.txn.FilterChoices(emptyMap(), emptyList(), emptyList(), emptyList()))
     fun clearFilters() { filter.value = app.khutru.ui.txn.ActivityFilter(); personFilter.value = null }
@@ -246,7 +246,7 @@ class ReportsViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     private val inputs = combine(
-        combine(choice, custom, drill, c.people.people, personFilter) { a, b, d, p, f -> Inputs(a, b, d, p, f) },
+        combine(choice, custom, drill, c.people.spenders, personFilter) { a, b, d, p, f -> Inputs(a, b, d, p, f) },
         filter, app.khutru.ui.txn.filterLookups(c, filter), history, earliest,
     ) { inp, f, look, h, first -> inp.copy(filter = f, tagged = look.first, withReceipt = look.second, history = h, earliest = first) }
 

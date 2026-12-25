@@ -66,9 +66,9 @@ import app.khutru.ui.i18n.t
 import kotlinx.coroutines.launch
 
 /** Whether [step] is worth asking for the entry as it is now (a category set from the title skips Category). */
-internal fun stepApplies(step: AddStep, s: EditTxnUi, features: Features): Boolean = when (step) {
+internal fun stepApplies(step: AddStep, s: EditTxnUi, features: Features, spenders: Boolean): Boolean = when (step) {
     AddStep.CATEGORY -> (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME) && s.categoryId == null && !s.split
-    AddStep.SPENT_BY -> s.type == TxnType.EXPENSE && features[Feature.SPENT_BY]
+    AddStep.SPENT_BY -> s.type == TxnType.EXPENSE && features[Feature.SPENT_BY] && spenders
     else -> true
 }
 
@@ -86,14 +86,14 @@ internal fun AddPromptSheet(
     val s by vm.ui.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
-    val people by vm.people.collectAsStateWithLifecycle()
+    val people by vm.spenders.collectAsStateWithLifecycle()
     val quick by vm.quickEntries.collectAsStateWithLifecycle()
     val features = app.khutru.settings.LocalFeatures.current
     val d = LocalDisplay.current
     val scope = rememberCoroutineScope()
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     // Reads the latest state, so an answer given in the same tap (a category from the title) counts.
-    val applies: (AddStep) -> Boolean = { stepApplies(it, vm.ui.value, features) }
+    val applies: (AddStep) -> Boolean = { stepApplies(it, vm.ui.value, features, vm.spenders.value.isNotEmpty()) }
     // Focus leaves the text field first and the next prompt comes a frame later: swapping out a focused field in the
     // same frame crashed Compose ("visitAncestors called on an unattached node").
     fun advance() {
@@ -113,7 +113,7 @@ internal fun AddPromptSheet(
     // it must not say "Select category" and then open the amount.
     val titleCat = s.suggestedCategoryId?.takeIf { step == AddStep.TITLE && s.categoryId == null &&
         (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME) }
-    val nextStep = if (titleCat != null) cfg.next(step) { stepApplies(it, s.copy(categoryId = titleCat), features) }
+    val nextStep = if (titleCat != null) cfg.next(step) { stepApplies(it, s.copy(categoryId = titleCat), features, people.isNotEmpty()) }
         else cfg.next(step, applies)
     val nextLabel = nextStep?.prompt ?: t(if (cfg.addImmediately) "Add" else "Done")
     val first = cfg.steps.firstOrNull() == step
@@ -156,7 +156,7 @@ internal fun AddPromptSheet(
                 }
             }
 
-            if (!stepApplies(step, s, features) && step != AddStep.CATEGORY) {
+            if (!stepApplies(step, s, features, people.isNotEmpty()) && step != AddStep.CATEGORY) {
                 Text(t("Not needed for this kind of entry."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 NextButton()
             } else when (step) {

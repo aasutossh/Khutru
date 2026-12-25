@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MergeType
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -165,6 +166,23 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
                     color = MaterialTheme.colorScheme.primary)
             }
         }
+        // Shared spending (kitchen, rent): which categories start as Shared. Only once there is someone to share with.
+        if (people.size > 1) item(key = "shared") {
+            val shared = remember { app.khutru.data.SpentBy.shared() }
+            val defaults = categories.filter { it.defaultSpentBy == shared.id }
+            KCard {
+                Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { assigning = shared }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(Icons.Filled.Groups, MaterialTheme.colorScheme.tertiary, size = 36.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(shared.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(defaults.takeIf { it.isNotEmpty() }?.let { t("Usually {0}", it.joinToString { c -> c.name }) }
+                            ?: t("For everyone, like groceries and rent. Tap to pick categories."),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    }
+                }
+            }
+        }
         // You and members using the app first; people not in it yet below, each with Invite right on the row.
         val joined = people.filter { it.userId != null }.sortedBy { it.userId != me }
         val notYet = people.filter { it.userId == null }
@@ -257,9 +275,10 @@ private fun AssignSheet(p: PersonEntity, cats: List<CategoryEntity>, onDismiss: 
     var onlyUnset by remember { mutableStateOf(true) }
     var asDefault by remember { mutableStateOf(true) }
     val parents = cats.filter { it.parentId == null }
-    KSheet(t("Spent by {0}", p.name), onDismiss = onDismiss, primaryLabel = t("Assign"), primaryEnabled = picked.isNotEmpty(),
+    val isShared = p.id == app.khutru.data.SpentBy.SHARED
+    KSheet(if (isShared) t("Shared spending") else t("Spent by {0}", p.name), onDismiss = onDismiss, primaryLabel = t("Assign"), primaryEnabled = picked.isNotEmpty(),
         unsaved = picked != start || !onlyUnset || !asDefault, onPrimary = { onAssign(picked, onlyUnset, asDefault) }) {
-            Text(t("Pick the categories {0} usually spends in.", p.name), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium,
+            Text(if (isShared) t("Pick the categories spent for everyone, like groceries and rent.") else t("Pick the categories {0} usually spends in.", p.name), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             KCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                 parents.forEach { c ->
@@ -278,7 +297,7 @@ private fun AssignSheet(p: PersonEntity, cats: List<CategoryEntity>, onDismiss: 
                 ).joinToString(" · "),
             ) {
                 KToggleRow(t("Only expenses with nobody set"), onlyUnset, { onlyUnset = it }, subtitle = t("Off: also change expenses marked for someone else"))
-                KToggleRow(t("Also for new expenses"), asDefault, { asDefault = it }, subtitle = t("New expenses in these categories start as {0}'s", p.name))
+                KToggleRow(t("Also for new expenses"), asDefault, { asDefault = it }, subtitle = if (isShared) t("New expenses in these categories start as Shared") else t("New expenses in these categories start as {0}'s", p.name))
             }
     }
 }
