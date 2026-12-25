@@ -189,6 +189,10 @@ fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
     val moreEntries = moreEntries.filter { on(it.route) }
     val settingHits = settingHits.filter { on(it.route) }
     val q = query.trim()
+    // Room for two tiles side by side: under ~380 dp of text-scaled width they wrap names mid-word.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val widthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    val narrow = widthPx > 0 && widthPx / density.density / density.fontScale < 380f
     KPage(title = t("More"), contentPadding = contentPadding) {
         item(key = "search") {
             CompactSearchField(query, { query = it }, placeholder = t("Search settings and tools"), autoFocus = false,
@@ -199,6 +203,8 @@ fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
                 val tiles = moreEntries.filter { it.section == section }
                 if (tiles.isEmpty()) return@forEach
                 item(key = "label-$section") { KSectionLabel(t(section)) }
+                // Narrow phone or big text: one list per section (icon, name, what it does) instead of cramped tiles.
+                if (narrow) { item(key = "list-$section") { EntryCard(tiles, open) }; return@forEach }
                 tiles.chunked(2).forEachIndexed { i, pair ->
                     item(key = "tiles-$section-$i") {
                         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).padding(horizontal = 16.dp, vertical = 6.dp),
@@ -242,14 +248,10 @@ fun MoreScreen(onNavigate: (String) -> Unit, contentPadding: PaddingValues) {
 @Composable
 private fun Tile(e: MoreEntry, modifier: Modifier, open: (String) -> Unit) {
     Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        // Icon beside the name (not above it): the tile stays short on narrow phones with big text.
-        Column(Modifier.combinedClickable { open(e.route) }.heightIn(min = 88.dp).padding(12.dp),
+        Column(Modifier.combinedClickable { open(e.route) }.heightIn(min = 112.dp).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconBadge(e.icon, MaterialTheme.colorScheme.primary, size = 28.dp)
-                Text(t(e.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            IconBadge(e.icon, MaterialTheme.colorScheme.primary, size = 36.dp)
+            Text(t(e.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(t(e.subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
