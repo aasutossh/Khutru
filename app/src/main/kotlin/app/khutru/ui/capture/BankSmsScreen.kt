@@ -139,9 +139,11 @@ fun BankSmsScreen(onBack: () -> Unit, onTeach: (String, String) -> Unit, onPaste
         }
         item(key = "label-built") { KSectionLabel(t("Built in")) }
         vm.builtIn.forEach { (bank, list) ->
+            // One folded row per bank ("NIC Asia · 6 formats"): open it only to switch a format off.
             item(key = "b-$bank") {
-                KCard {
-                    Text(bank, style = MaterialTheme.typography.titleMedium)
+                val offN = list.count { it.id in disabled }
+                app.khutru.ui.components.KMoreOptions(title = bank,
+                    summary = app.khutru.ui.i18n.tCount(list.size, "{0} format", "{0} formats") + if (offN > 0) " · " + t("{0} off", offN) else "") {
                     list.forEachIndexed { i, p ->
                         if (i > 0) KDivider()
                         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -171,10 +171,15 @@ fun RulesScreen(onBack: () -> Unit, onEdit: (String?) -> Unit, vm: RulesViewMode
             }
         }
         // What the app already knows from bank wording, as templates: each can be switched off (your rules still run first).
+        // Folded: most people never change these, so they do not push your own rules off the screen.
         item(key = "builtin") {
-            KCard {
-                KCardTitle(t("Built-in recognition"), t("What Khutru reads from bank messages by itself. Your rules come first."))
-                app.khutru.core.sms.RemarkHints.Builtin.entries.forEachIndexed { i, b ->
+            val all = app.khutru.core.sms.RemarkHints.Builtin.entries
+            val offCount = all.count { it.name in off }
+            app.khutru.ui.components.KMoreOptions(title = t("Built-in recognition"),
+                summary = if (offCount == 0) t("All {0} on", all.size) else t("{0} on · {1} off", all.size - offCount, offCount)) {
+                Text(t("What Khutru reads from bank messages by itself. Your rules come first."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                all.forEachIndexed { i, b ->
                     if (i > 0) KDivider()
                     val on = b.name !in off
                     Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { vm.setBuiltin(b.name, !on) }.padding(horizontal = 16.dp, vertical = 6.dp),

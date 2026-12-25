@@ -527,7 +527,7 @@ private fun AccountsWidget(state: HomeState, o: AccountsOptions, onOpenAccount: 
     val picked = o.accounts?.let { ids -> all.filter { it.account.id in ids } } ?: all
     val rows = when (o.sort) {
         // The app's account order (default first, then mine, then shared), counted ones before the rest.
-        AccountSort.ORDER -> picked.sortedBy { !it.counted }
+        AccountSort.ORDER -> picked.sortedWith(compareBy({ !it.counted }, { it.account.kind == AccountKind.LOAN || it.balance == 0L }))
         AccountSort.NAME -> picked.sortedBy { it.account.name.lowercase() }
         AccountSort.BALANCE -> picked.sortedByDescending { it.balance }
     }
