@@ -86,6 +86,7 @@ fun TagsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, vm: TagsViewModel =
     val active by vm.active.collectAsStateWithLifecycle()
     val d = LocalDisplay.current
     var creating by remember { mutableStateOf(false) }
+    var showOlder by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val tags = list
     KPage(
         title = t("Tags"),
@@ -113,16 +114,27 @@ fun TagsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, vm: TagsViewModel =
                 KCard { KNavRow("#" + on.name, span(on, d) ?: t("No entries yet"), Icons.Filled.Tag, on.spent.takeIf { it > 0 }?.let { d.money(it) }) { onOpen(on.tagId) } }
             }
         }
+        // Used in the last 90 days first; older ones and unused ones folded under "Older".
+        val cutoff = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
         val rest = tags.filter { it.tagId != active }
-        if (rest.isNotEmpty()) {
-            if (on != null) item(key = "rest-label") { KSectionLabel(t("All tags")) }
-            item(key = "rest") {
-                KCard {
-                    rest.forEachIndexed { i, tg ->
-                        if (i > 0) KDivider()
-                        KNavRow("#" + tg.name, span(tg, d) ?: t("No entries yet"), Icons.Filled.Tag, tg.spent.takeIf { it > 0 }?.let { d.money(it) }) { onOpen(tg.tagId) }
-                    }
-                }
+        val recent = rest.filter { (it.lastDate ?: 0) >= cutoff }
+        val older = rest.filter { (it.lastDate ?: 0) < cutoff }.sortedBy { it.lastDate == null }
+        @Composable fun TagRows(list: List<app.khutru.data.db.TagSummary>) = KCard {
+            list.forEachIndexed { i, tg ->
+                if (i > 0) KDivider()
+                KNavRow("#" + tg.name, span(tg, d) ?: t("No entries yet"), Icons.Filled.Tag, tg.spent.takeIf { it > 0 }?.let { d.money(it) }) { onOpen(tg.tagId) }
+            }
+        }
+        if (recent.isNotEmpty()) {
+            if (on != null) item(key = "rest-label") { KSectionLabel(t("Recent")) }
+            item(key = "rest") { TagRows(recent) }
+        }
+        if (older.isNotEmpty()) {
+            // Nothing recent: show them open, as they are all there is.
+            if (recent.isEmpty() && on == null) item(key = "older") { TagRows(older) }
+            else {
+                item(key = "older-fold") { app.khutru.ui.components.KFoldRow(t("Older"), older.size, showOlder) { showOlder = !showOlder } }
+                if (showOlder) item(key = "older") { TagRows(older) }
             }
         }
     }

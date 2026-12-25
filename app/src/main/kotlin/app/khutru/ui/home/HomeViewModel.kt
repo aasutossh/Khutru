@@ -41,6 +41,8 @@ data class SpendSummary(val monthStart: java.time.LocalDate, val spent: Long, va
 
 data class HomeState(
     val accounts: List<AccountRow> = emptyList(),
+    /** Archived accounts (not loans: those are under Loans → Settled), to open and restore. */
+    val archived: List<AccountEntity> = emptyList(),
     val available: Long = 0,
     val netWorth: Long = 0,
     /** Owed on borrowed loans (positive). Home shows net worth without it first, as a home loan with no house recorded
@@ -234,6 +236,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             owe = -own.filter { !it.account.locked && it.balance < 0 }.sumOf { it.balance },
             anyEntries = i.headers.isNotEmpty(),
             accounts = rows,
+            archived = accounts.filter { it.archived && it.kind != AccountKind.LOAN },
             available = available,
             netWorth = netWorth,
             owedToMe = owedToMe,

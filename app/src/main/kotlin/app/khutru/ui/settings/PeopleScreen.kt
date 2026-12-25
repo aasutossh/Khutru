@@ -165,9 +165,15 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
                     color = MaterialTheme.colorScheme.primary)
             }
         }
-        item(key = "people") {
+        // You and members using the app first; people not in it yet below, each with Invite right on the row.
+        val joined = people.filter { it.userId != null }.sortedBy { it.userId != me }
+        val notYet = people.filter { it.userId == null }
+        listOf("joined" to joined, "notyet" to notYet).forEach { (key, group) ->
+        if (group.isEmpty()) return@forEach
+        if (key == "notyet" && joined.isNotEmpty()) item(key = "notyet-label") { app.khutru.ui.components.KSectionLabel(t("Not in the app yet")) }
+        item(key = "people-$key") {
             KCard {
-                people.forEachIndexed { i, p ->
+                group.forEachIndexed { i, p ->
                     if (i > 0) KDivider()
                     val defaults = categories.filter { it.defaultSpentBy == p.id }
                     Row(Modifier.fillMaxWidth().cardRow().heightIn(min = 56.dp).clickable { actionsFor = p }.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -178,9 +184,11 @@ fun PeopleScreen(onBack: () -> Unit, vm: PeopleViewModel = viewModel(factory = P
                             Text(listOfNotNull(status(p), defaults.takeIf { it.isNotEmpty() }?.let { t("Usually {0}", it.joinToString { c -> c.name }) })
                                 .joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                         }
+                        if (p.userId == null) TextButton(onClick = { vm.startInvite(p) }) { Text(t("Invite")) }
                     }
                 }
             }
+        }
         }
     }
 

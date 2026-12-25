@@ -531,6 +531,7 @@ private fun AccountsWidget(state: HomeState, o: AccountsOptions, onOpenAccount: 
         AccountSort.NAME -> picked.sortedBy { it.account.name.lowercase() }
         AccountSort.BALANCE -> picked.sortedByDescending { it.balance }
     }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(t("Accounts"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -562,6 +563,19 @@ private fun AccountsWidget(state: HomeState, o: AccountsOptions, onOpenAccount: 
                 }
                 AccountTile(a.name, d.money(r.balance, d.currency(a.currency)), sub, dark = false, onClick = { onOpenAccount(a.id) }, onLong = edit,
                     negative = r.balance < 0)
+            }
+            // Archived accounts: one tile at the end, opening their list (open one, then Edit → Archived off to restore).
+            if (state.archived.isNotEmpty()) item(key = "archived") {
+                AccountTile(t("Archived"), state.archived.size.toString(), t("Hidden accounts"), dark = false, onClick = { showArchived = true }, onLong = null)
+            }
+        }
+    }
+    if (showArchived) app.khutru.ui.components.KSheet(t("Archived accounts"), onDismiss = { showArchived = false }) {
+        Text(t("Open one and turn Archived off to bring it back."), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column {
+            state.archived.forEach { a ->
+                app.khutru.ui.components.KNavRow(a.name, a.institution) { showArchived = false; onOpenAccount(a.id) }
             }
         }
     }
