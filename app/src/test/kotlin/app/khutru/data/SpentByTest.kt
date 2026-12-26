@@ -50,6 +50,12 @@ class SpentByTest {
         java.util.UUID.fromString(SpentBy.SHARED)
     }
 
+    @Test fun myOwnPersonComesRightAfterShared() {
+        val people = listOf(person("a"), person("b").copy(userId = "u2"), person("c"), person("d").copy(userId = "u1"))
+        assertEquals(listOf(SpentBy.SHARED, "d", "a", "b", "c"), SpentBy.choices(SpentBy.meFirst(people, "u1")).map { it.id })
+        assertEquals(listOf(SpentBy.SHARED, "b", "a", "c", "d"), SpentBy.choices(SpentBy.meFirst(people, "u2")).map { it.id })
+    }
+
     @Test fun sharedIsItsOwnRowInTotals() {
         val r = SpentBy.totals(listOf(t("1", 500, SpentBy.SHARED), t("2", 200, "me")), listOf(acc("bank")), "NPR", day, day, zone)
         assertEquals(listOf(PersonTotal(SpentBy.SHARED, 500), PersonTotal("me", 200)), r)

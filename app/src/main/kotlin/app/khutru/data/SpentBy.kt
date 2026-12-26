@@ -22,6 +22,9 @@ object SpentBy {
     /** Who an expense can be spent by: Shared first, then the people. Empty with one person: nobody to tell apart. */
     fun choices(people: List<app.khutru.data.db.PersonEntity>) = if (people.size < 2) emptyList() else listOf(shared()) + people
 
+    /** This phone's own person ([me] is its user id) leads every list, right after Shared, so nobody hunts for themselves. */
+    fun meFirst(people: List<app.khutru.data.db.PersonEntity>, me: String) = people.sortedBy { it.userId != me }
+
     /**
      * Posted expenses in [from]..[to] per person, biggest first, over the same accounts the other reports use (home
      * currency, not excluded). Entries without a person are one row with a null id. Empty when nobody is set at all.

@@ -18,7 +18,7 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
     /** The same people with their real names (mine too, not "Me"): for the People page, where names are edited. */
     val named = db.people().observeAll().map { l ->
         val me = session.userId()
-        l.filterNot { it.userId == null && it.ownerId != me && it.name.equals("Me", ignoreCase = true) }
+        l.filterNot { it.userId == null && it.ownerId != me && it.name.equals("Me", ignoreCase = true) }.let { SpentBy.meFirst(it, me) }
     }
 
     val people = db.people().observeAll().map { l ->
@@ -27,6 +27,7 @@ class PeopleRepository(private val db: KhutruDatabase, private val session: Sess
         // me: their phone folds it into their person; until then it stays out of every list here.
         l.filterNot { it.userId == null && it.ownerId != me && it.name.equals("Me", ignoreCase = true) }
             .map { if (it.userId == me && !it.name.equals("Me", ignoreCase = true)) it.copy(name = app.khutru.ui.i18n.t("Me")) else it }
+            .let { SpentBy.meFirst(it, me) }
     }
 
     /** What "Spent by" offers: Shared plus [people]; empty while there is only one person (the question means nothing). */

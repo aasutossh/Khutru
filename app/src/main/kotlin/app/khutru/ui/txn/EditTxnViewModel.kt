@@ -287,7 +287,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         viewModelScope.launch {
             myUserId.value = c.session.userId()
             mePersonId = c.people.me()?.id
-            if (editId == null) quietly { _ui.update { if (it.spentBy == null) it.copy(spentBy = mePersonId) else it } }
+            if (editId == null) quietly { _ui.update { if (it.spentBy == null && !spentByTouched) it.copy(spentBy = defaultPersonFor(it.categoryId)) else it } }
         }
         // The suggester loads separately: the form shows at once and suggestions start when it is ready.
         viewModelScope.launch {
@@ -471,18 +471,22 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
     }
     fun setExpr(e: String) = _ui.update { it.copy(expr = e, error = null) }
     fun setToExpr(e: String) = _ui.update { it.copy(toExpr = e, error = null) }
-    fun setAccount(id: String) = _ui.update { it.copy(accountId = id, toAccountId = if (it.toAccountId == id) null else it.toAccountId) }
+    fun setAccount(id: String) = _ui.update {
+        it.copy(accountId = id, toAccountId = if (it.toAccountId == id) null else it.toAccountId,
+            spentBy = if (it.isNew && !spentByTouched && it.type == TxnType.EXPENSE) defaultPersonFor(it.categoryId, id) else it.spentBy)
+    }
     fun setToAccount(id: String) = _ui.update { it.copy(toAccountId = id) }
     fun setCategory(id: String?) = _ui.update {
         it.copy(categoryId = id, suggestedCategoryId = null, error = null,
             spentBy = if (it.isNew && !spentByTouched) defaultPersonFor(id) else it.spentBy)
     }
 
-    /** Category's default person (or its parent's), else the person linked to me. */
-    private fun defaultPersonFor(categoryId: String?): String? {
+    /** Category's default person (or its parent's), else whoever holds the account (their account, their spending), else me. */
+    private fun defaultPersonFor(categoryId: String?, accountId: String? = _ui.value.accountId): String? {
         val all = categories.value
         val cat = all.firstOrNull { it.id == categoryId }
-        return cat?.defaultSpentBy ?: cat?.parentId?.let { p -> all.firstOrNull { it.id == p }?.defaultSpentBy } ?: mePersonId
+        return cat?.defaultSpentBy ?: cat?.parentId?.let { p -> all.firstOrNull { it.id == p }?.defaultSpentBy }
+            ?: accounts.value.firstOrNull { it.id == accountId }?.holderPersonId?.takeIf { h -> people.value.any { it.id == h } } ?: mePersonId
     }
     fun setDate(d: LocalDate) = _ui.update { it.copy(date = d) }
     fun setTime(t: LocalTime) = _ui.update { it.copy(time = t) }
