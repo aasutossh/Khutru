@@ -297,13 +297,16 @@ private fun titleNext(vm: EditTxnViewModel) {
 @Composable
 private fun PromptAccounts(vm: EditTxnViewModel, s: EditTxnUi, accounts: List<app.khutru.data.db.AccountEntity>) {
     val active = accounts.filter { !it.archived }
+    // Spending and income: everyday accounts. Transfers may also reach locked savings (FD, SSF), but loans are worked
+    // from the Loan tab; either way an account this entry already uses stays.
     val everyday = if (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)
-        active.filter { (it.kind != AccountKind.LOAN && !it.locked) || it.id == s.accountId } else active
+        active.filter { (it.kind != AccountKind.LOAN && !it.locked) || it.id == s.accountId }
+    else active.filter { it.kind != AccountKind.LOAN || it.id == s.accountId || it.id == s.toAccountId }
     Text(t(when (s.type) { TxnType.TRANSFER -> "From"; TxnType.INCOME -> "Received into"; else -> "Paid from" }),
         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     AccountChips(everyday, s.accountId, onPick = vm::setAccount)
     if (s.type == TxnType.TRANSFER) {
         Text(t("To"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
+        AccountChips(everyday.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
     }
 }

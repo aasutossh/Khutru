@@ -448,10 +448,13 @@ fun EditTxnScreen(
 
                 // The account the money left or came into; a transfer shows both.
                 if (transfer) {
+                    // Loans are worked from the Loan tab (lend, borrow, repay with interest), not moved into by hand: a
+                    // transfer lists them only when this entry already uses one.
+                    val movable = active.filter { it.kind != app.khutru.data.db.AccountKind.LOAN || it.id == s.accountId || it.id == s.toAccountId }
                     Label(t("From"))
-                    AccountChips(active, s.accountId, onPick = vm::setAccount)
+                    AccountChips(movable, s.accountId, onPick = vm::setAccount)
                     Label(t("To"))
-                    AccountChips(active.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
+                    AccountChips(movable.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
                 } else {
                     Label(t(when {
                         loanMode != null -> if (lentSide) (if (loanMode == LoanMode.LEND) "Paid from" else "Received into") else (if (loanMode == LoanMode.BORROW) "Received into" else "Paid from")

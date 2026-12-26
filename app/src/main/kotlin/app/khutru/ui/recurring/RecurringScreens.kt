@@ -469,12 +469,13 @@ fun EditRecurringScreen(
                 Text(if (transfer) t("From") else t("Paid from"), style = MaterialTheme.typography.labelLarge)
                 // Bills are paid from everyday accounts: loan and locked accounts (SSF, FD) only clutter the choice, unless
                 // this bill already uses one, or it is a transfer (e.g. a monthly saving into an FD).
-                val everyday = if (transfer) accounts else accounts.filter {
+                // Loans keep their own EMI schedule on the loan's page, so no transfer lists them (unless this one uses one).
+                val everyday = if (transfer) accounts.filter { it.kind != app.khutru.data.db.AccountKind.LOAN || it.id == f.accountId || it.id == f.toAccountId } else accounts.filter {
                     (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == f.accountId }
                 AccountChips(everyday, f.accountId) { id -> vm.update { it.copy(accountId = id) } }
                 if (transfer) {
                     Text(t("To"), style = MaterialTheme.typography.labelLarge)
-                    AccountChips(accounts.filter { it.id != f.accountId }, f.toAccountId) { id -> vm.update { it.copy(toAccountId = id) } }
+                    AccountChips(everyday.filter { it.id != f.accountId }, f.toAccountId) { id -> vm.update { it.copy(toAccountId = id) } }
                 }
                 f.error?.let { Text(t(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
