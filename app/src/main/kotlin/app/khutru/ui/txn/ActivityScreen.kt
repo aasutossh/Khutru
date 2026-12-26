@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
@@ -336,10 +338,11 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
     fun setPersonFilter(p: String?) { personFilter.value = p }
     fun toggleSelect(id: String) = selected.update { if (id in it) it - id else it + id }
     fun clearSelection() { selected.value = emptySet() }
-    /** Selects every expense currently shown (spent-by applies to expenses only). */
+    /** Selects every entry shown (each bulk change skips the entries it does not fit). */
     fun selectAllShown() {
-        selected.value = state.value.days.flatMap { it.second }.filter { it.txn.type == TxnType.EXPENSE }.map { it.txn.id }.toSet()
+        selected.value = state.value.days.flatMap { it.second }.map { it.txn.id }.toSet()
     }
+    val bulk = BulkActions(c, viewModelScope, selected)
     val bulkMessage = MutableStateFlow<String?>(null)
     fun assignSelected(personId: String?) = viewModelScope.launch {
         val n = c.txns.setSpentBy(selected.value, personId)
@@ -375,13 +378,14 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
     androidx.activity.compose.BackHandler(enabled = !selecting && (searching || searchOpen)) { closeSearch() }
     val personNames = s.people.associate { it.id to it.name }
     KPage(
-        title = t("Activity"),
+        // Picking entries: the title says how many, so the bar has room for All, Edit and ✕.
+        title = if (selecting) t("{0} selected", selected.size) else t("Activity"),
+        oneLineTitle = selecting,
         contentPadding = contentPadding,
         actions = {
             if (selecting) {
-                Text(t("{0} selected", selected.size), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 4.dp))
-                TextButton(onClick = vm::selectAllShown) { Text(t("All")) }
-                TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Person, null); Text(" " + t("Spent by")) }
+                IconButton(onClick = vm::selectAllShown) { Icon(androidx.compose.material.icons.Icons.Filled.SelectAll, t("Select all")) }
+                TextButton(onClick = { pickPerson = true }) { Icon(Icons.Filled.Edit, null); Text(" " + t("Edit")) }
                 IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, t("Cancel selection")) }
             } else {
                 SearchToggle(searchOpen, onOpen = { searchOpen = true }, onClose = ::closeSearch, label = t("Search all entries"))
@@ -502,18 +506,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
     }
     if (filtering) EntryFilterSheet(s.filter, s.personFilter, s.sort, choices, onDismiss = { filtering = false },
         onFilter = vm::setFilter, onPerson = vm::setPersonFilter, onSort = vm::setSort, onClear = vm::clearFilters)
-    if (pickPerson) app.khutru.ui.components.KSheet(t("Spent by"), onDismiss = { pickPerson = false },
-        secondaryLabel = t("Nobody (clear)"), onSecondary = { vm.assignSelected(null); pickPerson = false }) {
-        Text(tCount(selected.size, "For the {0} selected entry (expenses only).", "For the {0} selected entries (expenses only)."), Modifier.padding(start = 4.dp),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (s.people.isEmpty()) Text(t("Add people first: More → People."), Modifier.padding(start = 4.dp))
-        app.khutru.ui.components.KSheetOptions {
-            s.people.forEach { p ->
-                app.khutru.ui.components.KSheetOption(p.name, false, onClick = { vm.assignSelected(p.id); pickPerson = false },
-                    icon = Icons.Filled.Person)
-            }
-        }
-    }
+    if (pickPerson) BulkEditSheet(selected.size, choices, vm.bulk, onDismiss = { pickPerson = false })
 }
 
 internal fun typeLabel(type: TxnType) = t(when (type) {

@@ -334,4 +334,25 @@ internal val NeTxn: Map<String, String> = mapOf(
     "Previous day" to "अघिल्लो दिन",
     "Next day" to "अर्को दिन",
     "Future date: it counts from that day, not today." to "भविष्यको मिति: आजबाट होइन, त्यो दिनबाट गनिन्छ।",
+    // Bulk edit
+    "Select all" to "सबै छान्नुहोस्",
+    "{0} left as it was" to "{0} जस्ताको तस्तै छोडियो",
+    "{0} left as they were" to "{0} जस्ताको तस्तै छोडिए",
+    "Deleted {0} entry" to "{0} इन्ट्री मेटियो",
+    "Deleted {0} entries" to "{0} इन्ट्री मेटिए",
+    "Edit {0} entry" to "{0} इन्ट्री सम्पादन",
+    "Edit {0} entries" to "{0} इन्ट्री सम्पादन",
+    "Entries a change does not fit (a split, a transfer, a loan payment) are left as they were." to
+        "परिवर्तन नमिल्ने इन्ट्री (बाँडिएको, ट्रान्सफर, ऋण भुक्तानी) जस्ताको तस्तै रहन्छन्।",
+    "Move to account" to "खातामा सार्नुहोस्",
+    "Only entries in the same currency move." to "उही मुद्राका इन्ट्री मात्र सर्छन्।",
+    "Rename all" to "सबैको नाम फेर्नुहोस्",
+    "Set note" to "नोट राख्नुहोस्",
+    "Set amount" to "रकम राख्नुहोस्",
+    "Every picked entry gets this amount. Splits and bills shared with others are left as they were." to
+        "छानिएका सबै इन्ट्रीमा यही रकम हुन्छ। बाँडिएका र अरूसँग साझा बिल जस्ताको तस्तै रहन्छन्।",
+    "Only expenses have a person." to "खर्चमा मात्र व्यक्ति हुन्छ।",
+    "Delete {0} entry?" to "{0} इन्ट्री मेटाउने?",
+    "Delete {0} entries?" to "{0} इन्ट्री मेटाउने?",
+    "You can undo this right after." to "तुरुन्तै पूर्ववत गर्न सकिन्छ।",
 )

@@ -321,6 +321,74 @@ class TxnRepository(private val db: KhutruDatabase, private val session: Session
     }
 
     /**
+     * Bulk edit: [edit] gives each of [ids] its new header and, if they change, its new lines (null skips the entry).
+     * One history record per changed entry. Returns how many changed.
+     */
+    private suspend fun bulk(ids: Collection<String>, edit: suspend (TxnWithLines, List<TxnLineEntity>) -> Pair<TxnEntity, List<TxnLineEntity>?>?): Int = db.withTransaction {
+        var n = 0
+        val user = session.userId(); val at = now()
+        for (id in ids) {
+            val t = db.txns().get(id) ?: continue
+            if (t.txn.deleted) continue
+            val (txn, lines) = edit(t, t.lines.filter { !it.deleted }) ?: continue
+            val newTxn = txn.copy(updatedAt = at, updatedBy = user, dirty = true)
+            val newLines = lines?.map { it.copy(updatedAt = at, updatedBy = user, dirty = true) }
+            if (newTxn.copy(updatedAt = t.txn.updatedAt, updatedBy = t.txn.updatedBy, dirty = t.txn.dirty) == t.txn && newLines == null) continue
+            changed(id) { db.txns().upsertTxn(newTxn); newLines?.let { db.txns().upsertLines(it) } }
+            n++
+        }
+        n
+    }
+
+    /** Whether entry [t] is a plain income or expense in one category: a loan payment, transfer or split is not. */
+    private suspend fun plain(t: TxnWithLines, lines: List<TxnLineEntity>) =
+        (t.txn.type == TxnType.EXPENSE || t.txn.type == TxnType.INCOME) && t.txn.loanId == null && lines.size <= 1 &&
+            !OwedRepository.isOwed(t.txn.accountId)
+
+    /** Puts plain entries of a fitting kind into [category]. Splits, transfers and loan payments are skipped. */
+    suspend fun setCategory(ids: Collection<String>, category: CategoryEntity): Int = bulk(ids) { t, lines ->
+        val kind = if (t.txn.type == TxnType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
+        if (!plain(t, lines) || !category.type.fits(kind)) return@bulk null
+        val line = lines.firstOrNull() ?: TxnLineEntity(newId(), t.txn.id, null, t.txn.amount, createdAt = now(), updatedAt = now(),
+            createdBy = session.userId(), updatedBy = session.userId())
+        if (line.categoryId == category.id) null else t.txn to listOf(line.copy(categoryId = category.id))
+    }
+
+    /** Moves plain entries to [account] when it is in the same currency (the amount would mean something else otherwise). */
+    suspend fun setAccount(ids: Collection<String>, account: AccountEntity): Int {
+        val currency = HashMap<String, String?>()
+        return bulk(ids) { t, lines ->
+            val from = currency.getOrPut(t.txn.accountId) { db.accounts().get(t.txn.accountId)?.currency }
+            if (!plain(t, lines) || t.txn.accountId == account.id || from != account.currency) null
+            else t.txn.copy(accountId = account.id) to null
+        }
+    }
+
+    /** Moves entries to [day], each keeping its time of day. */
+    suspend fun setDay(ids: Collection<String>, day: java.time.LocalDate, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Int = bulk(ids) { t, _ ->
+        val time = java.time.Instant.ofEpochMilli(t.txn.date).atZone(zone).toLocalTime()
+        t.txn.copy(date = day.atTime(time).atZone(zone).toInstant().toEpochMilli()) to null
+    }
+
+    suspend fun setTitle(ids: Collection<String>, title: String): Int = bulk(ids) { t, _ -> t.txn.copy(title = title.trim()) to null }
+
+    suspend fun setNote(ids: Collection<String>, note: String?): Int = bulk(ids) { t, _ -> t.txn.copy(note = note?.trim()?.ifEmpty { null }) to null }
+
+    /** Sets the amount of plain entries; a bill shared with others is skipped (its shares were split from the old amount). */
+    suspend fun setAmount(ids: Collection<String>, amount: Long): Int = bulk(ids) { t, lines ->
+        if (amount <= 0 || !plain(t, lines) || db.txns().bySourceRef(OwedRepository.REF + t.txn.id) != null) return@bulk null
+        t.txn.copy(amount = amount) to lines.map { it.copy(amount = amount) }
+    }
+
+    /** Adds [tagId] to each of [ids] that lacks it. Returns how many got it. */
+    suspend fun addTag(ids: Collection<String>, tagId: String): Int = db.withTransaction {
+        val user = session.userId(); val at = now()
+        val rows = ids.filter { tagId !in db.tags().tagIdsFor(it) }.map { TxnTagEntity(it, tagId, at, at, user, user) }
+        if (rows.isNotEmpty()) db.txns().upsertTags(rows)
+        rows.size
+    }
+
+    /**
      * Links an entry to the scheduled payment [occurrence] of rule [ruleId] (or unlinks with nulls). A DUE entry the
      * schedule created for that same payment is removed, since this entry now pays it. Recorded in history.
      */

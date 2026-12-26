@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.consumeWindowInsets
 import app.khutru.ui.i18n.t
 
@@ -94,6 +95,8 @@ fun KPage(
     listState: LazyListState? = null,
     /** Unsaved changes: the back arrow and system back ask "Discard changes?" before leaving. */
     unsaved: Boolean = false,
+    /** Keep the title on one line, shrinking it to fit (a selection bar: "3 selected" beside its actions). */
+    oneLineTitle: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     var askDiscard by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
@@ -127,7 +130,9 @@ fun KPage(
                 item(key = "k-title") {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(title, style = MaterialTheme.typography.headlineLarge)
+                            if (oneLineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, maxLines = 1,
+                                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = MaterialTheme.typography.headlineLarge.fontSize))
+                            else Text(title, style = MaterialTheme.typography.headlineLarge)
                             subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                         if (onBack == null) actions()
