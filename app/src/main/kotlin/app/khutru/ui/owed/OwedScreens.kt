@@ -1,5 +1,7 @@
 package app.khutru.ui.owed
 
+import app.khutru.data.everydayAccountId
+
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -208,7 +210,7 @@ fun OwedDetailScreen(onBack: () -> Unit, onOpenEntry: (String) -> Unit, vm: Owed
     if (settling) {
         val view = v
         if (view == null) { settling = false; return }
-        val start = remember { vm.majorText(view.balance) to accounts.firstOrNull()?.id }
+        val start = remember { vm.majorText(view.balance) to accounts.everydayAccountId() }
         var amount by remember { mutableStateOf(start.first) }
         var into by remember { mutableStateOf(start.second) }
         var error by remember { mutableStateOf<String?>(null) }

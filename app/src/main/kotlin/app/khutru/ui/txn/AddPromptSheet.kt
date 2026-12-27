@@ -137,7 +137,9 @@ internal fun AddPromptSheet(
     val lastTyping = remember { booleanArrayOf(typing) }
     val sameKind = lastTyping[0] == typing
     androidx.compose.runtime.SideEffect { lastTyping[0] = typing }
-    app.khutru.ui.components.KOverlaySheet(onDismiss = onClose, followKeyboard = typing) {
+    // Searching categories opens the keyboard too: the sheet then rides on it, or the matches sat behind it.
+    var catSearch by remember(step) { mutableStateOf(false) }
+    app.khutru.ui.components.KOverlaySheet(onDismiss = onClose, followKeyboard = typing || catSearch) {
         Column(Modifier.fillMaxWidth()
             .then(if (sameKind) Modifier.animateContentSize(androidx.compose.animation.core.tween(180)) else Modifier).stepEnter(step)
             .padding(horizontal = 16.dp).padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -199,7 +201,8 @@ internal fun AddPromptSheet(
                     } else {
                         val type = vm.categoryTypeFor(s.type)
                         val list = remember(categories, type) { categories.filter { it.type.fits(type) && !it.archived } }
-                        CategoryPickerContent(list, onPick = { id -> vm.setCategory(id); advance() }, showTitle = false)
+                        CategoryPickerContent(list, onPick = { id -> vm.setCategory(id); advance() }, showTitle = false,
+                            onSearchFocus = { catSearch = it })
                     }
                 }
                 AddStep.AMOUNT -> {
@@ -298,10 +301,10 @@ private fun titleNext(vm: EditTxnViewModel) {
 private fun PromptAccounts(vm: EditTxnViewModel, s: EditTxnUi, accounts: List<app.khutru.data.db.AccountEntity>) {
     val active = accounts.filter { !it.archived }
     // Spending and income: everyday accounts. Transfers may also reach locked savings (FD, SSF), but loans are worked
-    // from the Loan tab; either way an account this entry already uses stays.
+    // from the Loan tab. Only new entries ask here, so a loan account never shows.
     val everyday = if (s.type == TxnType.EXPENSE || s.type == TxnType.INCOME)
-        active.filter { (it.kind != AccountKind.LOAN && !it.locked) || it.id == s.accountId }
-    else active.filter { it.kind != AccountKind.LOAN || it.id == s.accountId || it.id == s.toAccountId }
+        active.filter { it.kind != AccountKind.LOAN && !it.locked }
+    else active.filter { it.kind != AccountKind.LOAN }
     Text(t(when (s.type) { TxnType.TRANSFER -> "From"; TxnType.INCOME -> "Received into"; else -> "Paid from" }),
         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     AccountChips(everyday, s.accountId, onPick = vm::setAccount)

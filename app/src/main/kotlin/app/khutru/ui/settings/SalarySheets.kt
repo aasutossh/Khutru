@@ -1,5 +1,7 @@
 package app.khutru.ui.settings
 
+import app.khutru.data.everydayAccountId
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -176,7 +178,7 @@ fun RecordBonusSheet(
     var title by remember { mutableStateOf(t("Dashain bonus")) }
     var account by remember { mutableStateOf<String?>(null) }
     // The salary account once the setup and accounts have loaded, else the first account.
-    LaunchedEffect(p, accounts) { if (account == null && p != null) account = p.bankAccountId ?: accounts.firstOrNull()?.id }
+    LaunchedEffect(p, accounts) { if (account == null && p != null) account = p.bankAccountId ?: accounts.everydayAccountId() }
     var taxText by remember { mutableStateOf<String?>(null) } // null = use the worked-out tax
     val amount = MoneyParser.parse(amountText, ccy) ?: 0
     val worked by produceState(0L, amount, p) { value = vm.bonusTax(amount) }
@@ -191,7 +193,7 @@ fun RecordBonusSheet(
         primaryEnabled = !busy && bonusReady(amount, tax, account),
         // The account filled in by itself above is not a change.
         unsaved = amountText.isNotEmpty() || title != t("Dashain bonus") || taxText != null ||
-            account != (p?.bankAccountId ?: accounts.firstOrNull()?.id),
+            account != (p?.bankAccountId ?: accounts.everydayAccountId()),
         onPrimary = {
             val a = account ?: return@KSheet
             busy = true; error = null

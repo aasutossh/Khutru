@@ -154,6 +154,8 @@ fun KCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     padding: PaddingValues = PaddingValues(16.dp),
+    /** Picked in a selection: the card takes the selection tint. */
+    selected: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val click = if (onClick != null || onLongClick != null)
@@ -161,7 +163,7 @@ fun KCard(
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {
         Column(Modifier.fillMaxWidth().then(click).padding(padding), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }

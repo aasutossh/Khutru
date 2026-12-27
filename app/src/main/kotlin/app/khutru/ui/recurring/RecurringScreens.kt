@@ -1,5 +1,7 @@
 package app.khutru.ui.recurring
 
+import app.khutru.data.everydayAccountId
+
 import app.khutru.ui.components.cardRow
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.foundation.layout.Spacer
@@ -322,7 +324,7 @@ class EditRecurringViewModel(private val c: AppContainer, handle: SavedStateHand
             val r = editId?.let { c.recurring.get(it) }
             original = r
             val t = r?.let { c.recurring.template(it) }
-            _form.value = if (r == null || t == null) RecurringForm(loaded = true, accountId = accs.firstOrNull()?.id, calendar = cal)
+            _form.value = if (r == null || t == null) RecurringForm(loaded = true, accountId = accs.everydayAccountId(), calendar = cal)
             else {
                 val ccy = Currencies.find(accs.firstOrNull { it.id == t.accountId }?.currency ?: "NPR") ?: Currencies.NPR
                 RecurringForm(
@@ -467,11 +469,10 @@ fun EditRecurringScreen(
                 KField(f.name, { v -> vm.update { it.copy(name = v) } }, t("Name"), placeholder = t("e.g. Rent, Internet, Netflix"))
                 KField(f.amount, { v -> vm.update { it.copy(amount = v) } }, t("Amount"), number = true)
                 Text(if (transfer) t("From") else t("Paid from"), style = MaterialTheme.typography.labelLarge)
-                // Bills are paid from everyday accounts: loan and locked accounts (SSF, FD) only clutter the choice, unless
-                // this bill already uses one, or it is a transfer (e.g. a monthly saving into an FD).
-                // Loans keep their own EMI schedule on the loan's page, so no transfer lists them (unless this one uses one).
-                val everyday = if (transfer) accounts.filter { it.kind != app.khutru.data.db.AccountKind.LOAN || it.id == f.accountId || it.id == f.toAccountId } else accounts.filter {
-                    (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == f.accountId }
+                // Bills are paid from everyday accounts: locked accounts (SSF, FD) only show for a transfer (e.g. a monthly
+                // saving into an FD). Loan accounts never show: loans keep their own EMI schedule on the loan's page.
+                val everyday = if (transfer) accounts.filter { it.kind != app.khutru.data.db.AccountKind.LOAN } else accounts.filter {
+                    it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked }
                 AccountChips(everyday, f.accountId) { id -> vm.update { it.copy(accountId = id) } }
                 if (transfer) {
                     Text(t("To"), style = MaterialTheme.typography.labelLarge)

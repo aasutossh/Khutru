@@ -1,5 +1,7 @@
 package app.khutru.ui.txn
 
+import app.khutru.data.everydayAccountId
+
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.lifecycle.SavedStateHandle
@@ -104,7 +106,11 @@ data class EditTxnUi(
 class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : ViewModel() {
     private val editId: String? = handle.get<String>("id")
     private val presetAccount: String? = handle.get<String>("accountId")
-    private val inboxId: String? = handle.get<String>("inboxId")
+    /** Captured messages this entry is made from: one, or several payments added as one split entry. */
+    private val inboxIds: List<String> = handle.get<String>("inboxId")?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+    private val inboxId: String? = inboxIds.firstOrNull()
+    private suspend fun markInboxPosted(txnId: String) = inboxIds.forEach { c.capture.markPosted(it, txnId) }
+    private fun everydayAccount(accs: List<AccountEntity>): String? = accs.everydayAccountId()
     private val payTo: String? = handle.get<String>("payTo")
     private val presetAmount: Long? = handle.get<String>("amount")?.toLongOrNull()
     private val presetLoan: String? = handle.get<String>("loanId")
@@ -309,7 +315,9 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 parent?.let { c.txns.get(it) }?.takeIf { !it.txn.deleted } ?: e
             }
             if (existing != null && existing.txn.type == TxnType.TRANSFER) keptParty = existing.txn.spentBy to existing.txn.payeeId
-            val fromInbox = if (existing == null) inboxId?.let { prefillFromInbox(it, accs) } else null
+            val fromInbox = if (existing != null) null
+                else if (inboxIds.size > 1) prefillCombined(inboxIds, accs)
+                else inboxId?.let { prefillFromInbox(it, accs) }
             if (fromInbox != null) {
                 _ui.value = fromInbox
                 setTitle(fromInbox.title)
@@ -323,16 +331,16 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                 }
             } else if (existing == null && presetRecurring != null) {
                 // "Pay" / "Pay early" / "Add payment" from a recurring rule.
-                _ui.update { it.copy(accountId = accs.firstOrNull()?.id) }
+                _ui.update { it.copy(accountId = everydayAccount(accs)) }
                 c.recurring.get(presetRecurring)?.let { fillFromRule(it, presetOccurrence) }
                 _ui.update { it.copy(loaded = true) }
             } else if (existing == null && presetLoan != null) {
                 // "Pay EMI" from a loan page: open on the loan payment, filled in.
-                _ui.update { it.copy(accountId = accs.firstOrNull()?.id, loanMode = LoanMode.REPAY) }
+                _ui.update { it.copy(accountId = everydayAccount(accs), loanMode = LoanMode.REPAY) }
                 setLoan(presetLoan, c.loans.views.first())
                 _ui.update { it.copy(loaded = true) }
             } else if (existing == null) {
-                _ui.update { it.copy(loaded = true, accountId = presetAccount ?: accs.firstOrNull()?.id, type = presetType ?: it.type) }
+                _ui.update { it.copy(loaded = true, accountId = presetAccount?.takeIf { id -> accs.any { it.id == id && it.kind != AccountKind.LOAN } } ?: everydayAccount(accs), type = presetType ?: it.type) }
             } else {
                 val t = existing.txn
                 val ccy = currencyOf(t.accountId)
@@ -384,7 +392,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             // No single match (e.g. two accounts with the same last digits): an account with those digits is a better
             // guess than the first account, which is often Cash.
             else -> (account?.id ?: p.accountHint?.let { h -> accs.firstOrNull { a -> a.accountHint?.let { it.endsWith(h) || h.endsWith(it) } == true }?.id }
-                ?: accs.firstOrNull()?.id) to counter?.id
+                ?: everydayAccount(accs)) to counter?.id
         }
         val title = p.merchant ?: p.hint?.note ?: when (p.hint?.kind) {
             HintKind.LOAN_INSTALLMENT -> "Loan EMI"
@@ -431,6 +439,38 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             note = item.raw.trim(),
             date = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalDate(),
             time = java.time.Instant.ofEpochMilli(p.occurredAt).atZone(zone).toLocalTime().withSecond(0).withNano(0),
+        )
+    }
+
+    /**
+     * Several captured payments as one entry: a split with a line per message (its amount, its own guess at a
+     * category, and who was paid as the line's note), dated at the last one, with every message kept in the note.
+     */
+    private suspend fun prefillCombined(ids: List<String>, accs: List<AccountEntity>): EditTxnUi? {
+        val parts = ids.mapNotNull { id ->
+            val item = c.capture.get(id) ?: return@mapNotNull null
+            val p = c.capture.decode(item) ?: return@mapNotNull null
+            Triple(item, p, prefillFromInbox(id, accs))
+        }.sortedBy { it.second.occurredAt }
+        if (parts.isEmpty()) return null
+        val base = parts.first().third ?: return null
+        val accountId = base.accountId
+        val ccy = accs.firstOrNull { it.id == accountId }?.currency?.let { Currencies.find(it) } ?: Currencies.NPR
+        fun fmt(minor: Long) = minor.toMajorUnits(ccy).stripTrailingZeros().toPlainString()
+        val lines = parts.map { (item, p, ui) ->
+            SplitLineUi(categoryId = ui?.categoryId?.takeIf { ui.loanMode == null }, expr = fmt(p.amountMinor),
+                note = (ui?.title?.takeIf { ui.loanMode == null } ?: p.merchant).orEmpty().ifBlank { item.sender })
+        }
+        val names = lines.map { it.note }.distinct()
+        val last = java.time.Instant.ofEpochMilli(parts.last().second.occurredAt).atZone(zone)
+        return EditTxnUi(
+            loaded = true, isNew = true,
+            type = if (parts.all { it.second.direction == Direction.CREDIT }) TxnType.INCOME else TxnType.EXPENSE,
+            expr = fmt(parts.sumOf { it.second.amountMinor }), accountId = accountId,
+            split = true, lines = lines,
+            title = if (names.size == 1) names.single() else names.take(3).joinToString(", ") + if (names.size > 3) "…" else "",
+            note = parts.joinToString("\n\n") { it.first.raw.trim() },
+            date = last.toLocalDate(), time = last.toLocalTime().withSecond(0).withNano(0),
         )
     }
 
@@ -669,7 +709,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
             if (s.recurringId to s.occurrence != linkedAtOpen)
                 c.txns.linkRecurring(s.id, s.recurringId, s.occurrence?.toEpochDay())
             c.txns.saveCharge(s.id, charge?.let { it to c.categories.chargeCategories().getValue(s.chargeKind) }, s.chargeKind.label)
-            if (inboxId != null && s.isNew) c.capture.markPosted(inboxId, s.id)
+            if (s.isNew) markInboxPosted(s.id)
             pendingReceipts.value.forEach { c.receipts.attach(s.id, it) }
             pendingReceipts.value = emptyList()
             // A new hand-made entry can be taken back at once (not one from a bank SMS: that would leave the message
@@ -711,7 +751,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
                     val src = inboxId?.let { c.capture.get(it)?.source }
                     val first = c.loans.recordPayment(loanId, account, s.date, principal = entered, interest = interest,
                         source = src ?: app.khutru.data.db.TxnSource.MANUAL, sourceRef = inboxId, note = s.note.trim().ifBlank { null })
-                    if (inboxId != null && first != null) c.capture.markPosted(inboxId, first)
+                    if (first != null) markInboxPosted(first)
                 }
                 null -> {}
             }

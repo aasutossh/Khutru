@@ -230,6 +230,17 @@
       "source": "Plausible guess, no real sample found"
     },
     {
+      "id": "esewa_service_payment",
+      "institution": "eSewa",
+      "kind": "WALLET",
+      "senderRegex": "esewa",
+      "packageRegex": "com\\.f1soft\\.esewa",
+      "fixedDirection": "DEBIT",
+      "bodyRegex": "Your\\s+transaction\\s+of\\s+(?:NPR|Rs\\.?)\\s*(?<amount>[0-9,]+(?:\\.[0-9]{1,2})?)\\s+for\\s+(?<merchant>.+?)\\s+has\\s+been\\s+successfully\\s+completed",
+      "verified": true,
+      "source": "Real SMS format provided by a user of this project (Dec 2026): eSewa app notification for a Fonepay QR payment; name replaced in tests"
+    },
+    {
       "id": "khalti_load",
       "institution": "Khalti",
       "kind": "WALLET",

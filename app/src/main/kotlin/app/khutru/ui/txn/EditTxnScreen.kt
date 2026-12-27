@@ -450,7 +450,7 @@ fun EditTxnScreen(
                 if (transfer) {
                     // Loans are worked from the Loan tab (lend, borrow, repay with interest), not moved into by hand: a
                     // transfer lists them only when this entry already uses one.
-                    val movable = active.filter { it.kind != app.khutru.data.db.AccountKind.LOAN || it.id == s.accountId || it.id == s.toAccountId }
+                    val movable = active.filter { it.kind != app.khutru.data.db.AccountKind.LOAN }
                     Label(t("From"))
                     AccountChips(movable, s.accountId, onPick = vm::setAccount)
                     Label(t("To"))
@@ -463,8 +463,8 @@ fun EditTxnScreen(
                         else -> "Account"
                     }))
                     // Spending and income happen in everyday accounts: loan and locked accounts (SSF, FD) only clutter the
-                    // choice there; they stay available for transfers, and an entry already in one keeps showing it.
-                    val everyday = if (plain) active.filter { (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) || it.id == s.accountId } else active
+                    // choice there; locked ones stay available for transfers. Loan accounts never show: loans are worked from the Loan tab.
+                    val everyday = if (plain) active.filter { (it.kind != app.khutru.data.db.AccountKind.LOAN && !it.locked) } else active
                     AccountChips(everyday, s.accountId, onPick = vm::setAccount)
                 }
 
@@ -916,9 +916,14 @@ private fun SplitEditor(
                     IconBadge(KIcons.of(cat?.icon), colorOf(cat?.color ?: parent?.color, MaterialTheme.colorScheme.outline), size = 32.dp)
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(cat?.name ?: t("Item {0}: choose category", i + 1), style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, color = if (cat == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                        parent?.let { Text(it.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        // The line's note (e.g. who was paid, from a combined SMS) shows too, so lines can be told apart.
+                        val note = l.note.trim()
+                        Text(cat?.name ?: note.ifEmpty { t("Item {0}: choose category", i + 1) }, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, color = if (cat == null && note.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                        val sub = if (cat == null) note.takeIf { it.isNotEmpty() }?.let { t("Choose category") }
+                            else listOfNotNull(parent?.name, note.takeIf { it.isNotEmpty() }).joinToString(" · ").ifEmpty { null }
+                        sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
                 // Amount: tap to type it on the calculator keypad.

@@ -78,6 +78,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.CallMerge
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SouthWest
 import androidx.compose.material3.Surface
@@ -189,12 +193,44 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
         walletAccess = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
         onPauseOrDispose { }
     }
+    // Long-press picks messages; several payments of one day can then be added as one entry, split line by line.
+    var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val liveIds = remember(rows) { rows.map { it.entry.item.id }.toSet() }
+    val chosen = picked.filter { it in liveIds }
+    val selecting = chosen.isNotEmpty() && query.isBlank()
+    fun toggle(id: String) { picked = if (id in chosen) chosen - id else chosen + id }
+    androidx.activity.compose.BackHandler(enabled = selecting) { picked = emptyList() }
+    val d = LocalDisplay.current
+    val chosenRows = remember(chosen, rows) { rows.filter { it.entry.item.id in chosen } }
+    fun combine() {
+        val dirs = chosenRows.map { it.entry.parsed.direction }.toSet()
+        val accs = chosenRows.map { it.account?.id }.toSet()
+        status = when {
+            chosenRows.size < 2 -> t("Pick two or more messages to add them as one entry.")
+            dirs.size > 1 -> t("Pick only payments, or only money in, to add them as one entry.")
+            accs.size > 1 -> t("Pick messages from one account to add them as one entry.")
+            else -> null
+        }
+        if (status == null) {
+            // Oldest first, so the split lines read in the order the money went.
+            onReview(chosenRows.sortedBy { it.entry.parsed.occurredAt }.joinToString(",") { it.entry.item.id })
+            picked = emptyList()
+        }
+    }
     KPage(
-        title = t("SMS inbox"),
+        title = if (selecting) t("{0} selected", chosen.size) else t("SMS inbox"),
+        oneLineTitle = selecting,
         onBack = onBack,
-        subtitle = if (query.isBlank() && rows.isNotEmpty()) tCount(rows.size, "{0} bank message to check", "{0} bank messages to check") else null,
+        subtitle = if (selecting) d.money(chosenRows.sumOf { it.entry.parsed.amountMinor })
+            else if (query.isBlank() && rows.isNotEmpty()) tCount(rows.size, "{0} bank message to check", "{0} bank messages to check") else null,
         actions = {
-            if (hasPermission) Box {
+            if (selecting) {
+                TextButton(onClick = ::combine, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.CallMerge, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Add as one"))
+                }
+                IconButton(onClick = { chosen.forEach(vm::dismiss); picked = emptyList() }) { Icon(Icons.Filled.Delete, t("Dismiss")) }
+                IconButton(onClick = { picked = emptyList() }) { Icon(Icons.Filled.Close, t("Cancel selection")) }
+            } else if (hasPermission) Box {
                 TextButton(onClick = { scanMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Scan"))
                 }
@@ -244,10 +280,17 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
         if (hasPermission && rows.isEmpty()) item(key = "empty") {
             EmptyState(Icons.Filled.Inbox, t("All caught up"), t("New bank SMS show here."))
         }
+        if (rows.size >= 2 && !selecting) item(key = "combine-hint") {
+            Text(t("Tip: long-press messages to add several payments as one entry."),
+                Modifier.padding(horizontal = 24.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         items(rows, key = { it.entry.item.id }) { r ->
+            val id = r.entry.item.id
             Box(Modifier.animateItem()) {
-                InboxCard(r, onReview = { onReview(r.entry.item.id) }, onDismiss = { vm.dismiss(r.entry.item.id) },
-                    onTeach = { onTeach(r.entry.item.sender, r.entry.item.raw) })
+                InboxCard(r, onReview = { onReview(id) }, onDismiss = { vm.dismiss(id) },
+                    onTeach = { onTeach(r.entry.item.sender, r.entry.item.raw) },
+                    selecting = selecting, selected = id in chosen, onToggle = { toggle(id) })
             }
         }
     }
@@ -291,16 +334,19 @@ private fun PermissionCard(blocked: Boolean, onAllow: () -> Unit, onOpenSettings
 }
 
 @Composable
-private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit, onTeach: () -> Unit) {
+private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit, onTeach: () -> Unit,
+                      selecting: Boolean = false, selected: Boolean = false, onToggle: () -> Unit = {}) {
     val d = LocalDisplay.current
     val p = r.entry.parsed
     val ccy = r.account?.currency?.let { Currencies.find(it) } ?: Currencies.NPR
     val debit = p.direction == Direction.DEBIT
     val tint = if (debit) MoneyColors.expense() else MoneyColors.income()
-    KCard {
+    // Picking: a tap toggles the card and its buttons step aside; a long-press starts picking.
+    KCard(onClick = if (selecting) onToggle else null, onLongClick = onToggle, selected = selected) {
         // Who, from which account, when — and how much, big on the right.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(if (debit) Icons.Filled.NorthEast else Icons.Filled.SouthWest, tint)
+            if (selected) IconBadge(Icons.Filled.Check, MaterialTheme.colorScheme.primary)
+            else IconBadge(if (debit) Icons.Filled.NorthEast else Icons.Filled.SouthWest, tint)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(p.merchant ?: p.hint?.note ?: p.remarks ?: p.institution, style = MaterialTheme.typography.titleMedium,
@@ -328,6 +374,7 @@ private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit, 
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         // Read by the general guess or an unconfirmed format: offer to teach it (bank SMS only; ordinary numbers cannot be taught).
+        if (selecting) return@KCard
         if ((p.patternId == null || p.confidence < 0.9) && r.entry.item.source == app.khutru.data.db.TxnSource.SMS &&
             !app.khutru.core.sms.SmsParser.isPhoneNumber(r.entry.item.sender)) {
             TextButton(onClick = onTeach, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("Read wrong? Teach this SMS")) }

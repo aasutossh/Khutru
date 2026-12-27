@@ -187,6 +187,15 @@ class SmsParserTest {
         assertEquals(200_000L, load.amountMinor)
     }
 
+    @Test fun esewaServicePaymentNotification() {
+        val t = parser.parseNotification("com.f1soft.esewa", "Fonepay Payment",
+            "Dear Customer,\nYour transaction of Rs. 576.0 for Fonepay Payment has been successfully completed.\nThank you.\neSewa.", now)!!
+        assertEquals("esewa_service_payment", t.patternId)
+        assertEquals(Direction.DEBIT, t.direction)
+        assertEquals(57_600L, t.amountMinor)
+        assertEquals("Fonepay Payment", t.merchant)
+    }
+
     @Test fun walletSmsSenderAlsoMatches() {
         val t = parser.parse("eSewa", "You have paid Rs. 50 to Ncell.", now)!!
         assertEquals("eSewa", t.institution)

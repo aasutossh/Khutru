@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.onFocusChanged
 import app.khutru.ui.components.IconBadge
 import app.khutru.ui.components.KIcons
 import app.khutru.ui.components.colorOf
@@ -73,7 +74,8 @@ private fun CategoryCell(name: String, icon: androidx.compose.ui.graphics.vector
 /** The picker itself (grid of top-level categories, then a parent's subcategories), for a sheet or a step. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) -> Unit, showTitle: Boolean = true) {
+fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) -> Unit, showTitle: Boolean = true,
+                          onSearchFocus: (Boolean) -> Unit = {}) {
     var parent by remember { mutableStateOf<CategoryEntity?>(null) }
     var query by remember { mutableStateOf("") }
     val tops = remember(categories) { categories.filter { it.parentId == null }.sortedBy { it.sort } }
@@ -99,7 +101,8 @@ fun CategoryPickerContent(categories: List<CategoryEntity>, onPick: (String?) ->
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { found.firstOrNull()?.let { onPick(it.id) } }),
                 shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                    .onFocusChanged { onSearchFocus(it.isFocused) },
             )
             LazyVerticalGrid(
                 modifier = Modifier.weight(1f, fill = false),
