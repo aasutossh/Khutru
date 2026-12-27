@@ -25,9 +25,9 @@ object Schedule {
     }
 
     /** Effective monthly rate as a fraction (0.01 = 1%). */
-    fun monthlyRate(terms: LoanTerms): BigDecimal {
-        if (terms.interestType == InterestType.NONE || terms.annualRateBp == 0) return BigDecimal.ZERO
-        val annual = BigDecimal(terms.annualRateBp).divide(BigDecimal(10000), MC)
+    fun monthlyRate(terms: LoanTerms, annualRateBp: Int = terms.annualRateBp): BigDecimal {
+        if (terms.interestType == InterestType.NONE || annualRateBp == 0) return BigDecimal.ZERO
+        val annual = BigDecimal(annualRateBp).divide(BigDecimal(10000), MC)
         return when (terms.compounding) {
             Compounding.MONTHLY -> annual.divide(BigDecimal(12), MC)
             // Fractional powers via double precision (~1e-16 relative), then back to BigDecimal.

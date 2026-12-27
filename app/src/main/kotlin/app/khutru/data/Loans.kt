@@ -80,6 +80,7 @@ class LoanRepository(
                 annualRateBp = l.annualRateBp, tenureMonths = l.tenureMonths, emi = l.emiAmount,
                 compounding = runCatching { Compounding.valueOf(l.compounding) }.getOrDefault(Compounding.MONTHLY),
                 direction = if (l.direction == "LENT") LoanDirection.LENT else LoanDirection.BORROWED,
+                rateChanges = LoanRates.parse(l.rateChanges),
             )
         }.getOrNull()
     }
@@ -119,7 +120,14 @@ class LoanRepository(
     suspend fun update(loan: LoanEntity) {
         val existing = db.loans().get(loan.id) ?: return
         db.loans().upsert(loan.copy(accountId = existing.accountId, createdAt = existing.createdAt, createdBy = existing.createdBy,
+            closed = existing.closed, rateChanges = existing.rateChanges,
             updatedAt = now(), updatedBy = session.userId(), dirty = true))
+    }
+
+    /** Replaces the loan's later rates ([LoanRates]); the starting rate stays the loan's own. */
+    suspend fun setRates(id: String, changes: List<app.khutru.core.loan.RateChange>) {
+        val l = db.loans().get(id) ?: return
+        db.loans().upsert(l.copy(rateChanges = LoanRates.format(changes), updatedAt = now(), updatedBy = session.userId(), dirty = true))
     }
 
     suspend fun setClosed(id: String, closed: Boolean) {
@@ -181,6 +189,8 @@ class LoanRepository(
          */
         fun payments(loan: LoanEntity, loanTxns: List<TxnEntity>, zone: ZoneId): List<Payment> {
             val lent = loan.direction == "LENT"
+            // Where the interest was typed in too, the payment carries the lender's own split.
+            val splits = paidSplits(loan, loanTxns, zone).associateBy { it.date }
             return loanTxns.filter { t ->
                 when (t.type) {
                     TxnType.TRANSFER -> if (lent) t.accountId == loan.accountId else t.toAccountId == loan.accountId
@@ -189,7 +199,10 @@ class LoanRepository(
                     TxnType.ADJUSTMENT -> false
                 }
             }.groupBy { Instant.ofEpochMilli(it.date).atZone(zone).toLocalDate() }
-                .map { (d, list) -> Payment(d, list.sumOf { it.amount }) }
+                .map { (d, list) ->
+                    val s = splits[d]?.takeIf { it.interest > 0 }
+                    Payment(d, list.sumOf { it.amount }, s?.principal, s?.interest)
+                }
                 .sortedBy { it.date }
         }
 

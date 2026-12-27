@@ -198,6 +198,8 @@ data class LoanForm(
     val firstDue: LocalDate = LocalDate.now().plusMonths(1),
     val interest: InterestType = InterestType.NONE,
     val rate: String = "",
+    /** Fixed premium over the lender's base rate (%), blank for a fixed-rate loan. */
+    val premium: String = "",
     val planBy: String = "TENURE", // TENURE | EMI | NONE
     val tenure: String = "",
     val emi: String = "",
@@ -235,6 +237,7 @@ class EditLoanViewModel(private val c: AppContainer, handle: SavedStateHandle) :
                     start = date(l.startDate), firstDue = l.firstDueDate?.let(::date) ?: date(l.startDate).plusMonths(1),
                     interest = runCatching { InterestType.valueOf(l.interestType) }.getOrDefault(InterestType.NONE),
                     rate = if (l.annualRateBp > 0) BigDecimal(l.annualRateBp).movePointLeft(2).stripTrailingZeros().toPlainString() else "",
+                    premium = l.premiumBp?.let { app.khutru.data.LoanRates.percent(it) } ?: "",
                     planBy = when { l.tenureMonths != null -> "TENURE"; l.emiAmount != null -> "EMI"; else -> "NONE" },
                     tenure = l.tenureMonths?.toString() ?: "", emi = l.emiAmount?.let(::fmt) ?: "",
                     linkedAccountId = l.linkedAccountId, recordDisbursement = false,
@@ -257,12 +260,14 @@ class EditLoanViewModel(private val c: AppContainer, handle: SavedStateHandle) :
         val tenure = if (f.planBy == "TENURE") f.tenure.toIntOrNull()?.takeIf { it in 1..1200 } ?: run { fail("Tenure must be 1–1200 months"); return null } else null
         val emi = if (f.planBy == "EMI") parseMinor(f.emi, f.currency)?.takeIf { it > 0 } ?: run { fail("Enter the EMI amount"); return null } else null
         if (f.firstDue.isBefore(f.start)) { fail("First EMI date is before the loan start"); return null }
+        val premium = if (f.interest == InterestType.NONE || f.premium.isBlank()) null
+            else app.khutru.data.LoanRates.bp(f.premium)?.takeIf { it <= rateBp } ?: run { fail("The premium over the base rate must be a % no bigger than the rate"); return null }
         fun ms(d: LocalDate) = d.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         val e = LoanEntity(
             id = f.id, accountId = "", direction = f.direction.name, counterparty = name, principal = principal,
             startDate = ms(f.start), firstDueDate = if (f.planBy == "NONE") null else ms(f.firstDue),
             interestType = f.interest.name, annualRateBp = rateBp, tenureMonths = tenure, emiAmount = emi,
-            linkedAccountId = f.linkedAccountId, createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "",
+            linkedAccountId = f.linkedAccountId, premiumBp = premium, createdAt = 0, updatedAt = 0, createdBy = "", updatedBy = "",
         )
         // Validate the plan the same way the tracker will (e.g. an EMI too small to cover interest).
         if (tenure != null || emi != null) {
@@ -353,6 +358,8 @@ fun EditLoanScreen(onDone: () -> Unit, vm: EditLoanViewModel = viewModel(factory
                     f.interest, { ty -> vm.update { it.copy(interest = ty) } })
                 if (f.interest != InterestType.NONE) KField(f.rate, { v -> vm.update { it.copy(rate = v) } }, t("Yearly rate %"), number = true,
                     hint = if (f.interest == InterestType.REDUCING) t("Bank loans: interest on the balance still owed") else t("Interest on the full amount for the whole term"))
+                if (f.interest != InterestType.NONE) KField(f.premium, { v -> vm.update { it.copy(premium = v) } }, t("Premium over base rate % (optional)"), number = true,
+                    hint = t("For a base rate + premium loan, e.g. 3: new base rates can then be typed as the bank publishes them"))
                 KDivider()
                 Text(t("Repayment"), style = MaterialTheme.typography.labelLarge)
                 KChoiceChips(listOf("NONE" to t("Whenever"), "TENURE" to t("EMI by months"), "EMI" to t("Fixed EMI amount")), f.planBy,
@@ -509,6 +516,7 @@ class LoanDetailViewModel(private val c: AppContainer, handle: SavedStateHandle)
     val view: StateFlow<LoanView?> = c.loans.views.map { l -> l.firstOrNull { it.loan.id == loanId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     fun setClosed(closed: Boolean) = viewModelScope.launch { c.loans.setClosed(loanId, closed) }
+    fun setRates(changes: List<app.khutru.core.loan.RateChange>) = viewModelScope.launch { c.loans.setRates(loanId, changes) }
     /** "Add EMI automatically": this loan's EMI from a bank SMS is recorded without asking. */
     val autoEmi: StateFlow<Boolean> = c.settings.autoEmiLoans.map { loanId in it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     fun setAutoEmi(on: Boolean) = viewModelScope.launch { c.settings.setAutoEmi(loanId, on) }
@@ -569,6 +577,8 @@ fun LoanDetailScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onPay: (Strin
                 }
             }
         }
+        // A floating rate moves: each change from its day, so every month's interest uses the rate then in force.
+        if (loan.loan.interestType != InterestType.NONE.name) item(key = "rate") { LoanRateCard(loan, vm::setRates) }
         // EMIs the bank takes: recognised in its SMS (with Bank SMS on) and, if wanted, recorded without asking.
         if (!lent && !closed && smsOn) item(key = "auto-emi") {
             val auto by vm.autoEmi.collectAsStateWithLifecycle()

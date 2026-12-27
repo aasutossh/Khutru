@@ -10,6 +10,9 @@ enum class LoanDirection { LENT, BORROWED }
 
 enum class PrepaymentMode { REDUCE_TENURE, REDUCE_EMI }
 
+/** A floating loan's rate from [from] on (annual, basis points): until the next change, interest is charged at it. */
+data class RateChange(val from: LocalDate, val annualRateBp: Int)
+
 /**
  * Loan definition. Amounts are minor units (paisa), the rate is annual in basis points.
  *
@@ -33,7 +36,12 @@ data class LoanTerms(
     val compounding: Compounding = Compounding.MONTHLY,
     val direction: LoanDirection = LoanDirection.BORROWED,
     val anchorDay: Int = firstDueDate.dayOfMonth,
+    /** Later rates of a floating loan; [annualRateBp] holds until the first. The plan itself stays at [annualRateBp]. */
+    val rateChanges: List<RateChange> = emptyList(),
 ) {
+    /** The rate interest is charged at on [date]: the last change on or before it, else the starting rate. */
+    fun rateOn(date: LocalDate): Int = rateChanges.filter { !it.from.isAfter(date) }.maxByOrNull { it.from }?.annualRateBp ?: annualRateBp
+
     init {
         require(principal > 0) { "principal must be positive" }
         require(annualRateBp >= 0) { "annualRateBp must not be negative" }

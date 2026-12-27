@@ -301,6 +301,10 @@ data class LoanEntity(
     val emiAmount: Long? = null,
     val linkedAccountId: String? = null,
     val closed: Boolean = false,
+    /** A floating loan's fixed premium over the lender's base rate (basis points): lets a new base rate be typed as is. */
+    val premiumBp: Int? = null,
+    /** Later rates, oldest first: "2026-12-16=739;..." (from that day, annual basis points). See [app.khutru.data.LoanRates]. */
+    val rateChanges: String? = null,
     val createdAt: Long, val updatedAt: Long,
     val createdBy: String, val updatedBy: String,
     val deleted: Boolean = false, val dirty: Boolean = true,

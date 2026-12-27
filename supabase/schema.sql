@@ -267,6 +267,9 @@ create table if not exists public.loan (
   created_at bigint not null, updated_at bigint not null, created_by uuid, updated_by uuid,
   deleted boolean not null default false
 );
+-- A floating loan: fixed premium over the lender's base rate (bp), and later rates "2026-12-16=739;..." (from that day).
+alter table public.loan add column if not exists premium_bp int;
+alter table public.loan add column if not exists rate_changes text;
 
 create table if not exists public.audit_log (
   id uuid primary key, entity text not null, entity_id uuid not null, account_id uuid,

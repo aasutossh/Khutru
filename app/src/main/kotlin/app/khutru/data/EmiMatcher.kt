@@ -27,8 +27,8 @@ object EmiMatcher {
 
     /** The whole instalment due now (arrears first), or the loan's set EMI when no plan is known. */
     private fun dueTotal(v: LoanView): Long? = v.state?.let { s -> if (s.arrears > 0) s.arrears else s.nextDueAmount }?.takeIf { it > 0 } ?: v.loan.emiAmount
-    /** Interest due now: what is unpaid, else this instalment's interest. */
-    private fun dueInterest(v: LoanView): Long? = v.state?.let { s -> if (s.unpaidInterest > 0) s.unpaidInterest else s.nextDue?.interest }?.takeIf { it > 0 }
+    /** Interest due now: what is unpaid, else the next due date's, on what is owed at the rate then in force. */
+    private fun dueInterest(v: LoanView): Long? = v.state?.let { s -> if (s.unpaidInterest > 0) s.unpaidInterest else s.nextInterest }?.takeIf { it > 0 }
     private fun duePrincipal(v: LoanView): Long? = dueTotal(v)?.let { t -> dueInterest(v)?.let { t - it } }?.takeIf { it > 0 }
 
     /**

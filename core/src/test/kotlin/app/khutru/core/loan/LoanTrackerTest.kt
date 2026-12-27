@@ -232,4 +232,27 @@ class LoanTrackerTest {
         assertEquals(plan[5].closingBalance, sum.remainingPrincipal)
         assertNotNull(sum.payoffDate)
     }
+
+    @Test
+    fun rateChangeAppliesFromItsDayOn() {
+        // From 2027-03-15 the rate is 15%: the 1 Mar charge stays at 12%, the 1 Apr one is at 15%.
+        val floating = terms.copy(rateChanges = listOf(RateChange(d(2027, 3, 15), 1500)))
+        assertEquals(1200, floating.rateOn(d(2027, 3, 14)))
+        assertEquals(1500, floating.rateOn(d(2027, 3, 15)))
+        val pays = plan.take(2).map { Payment(it.dueDate, it.emi) }
+        val s = LoanTracker.evaluate(floating, pays, d(2027, 3, 20))
+        assertEquals(plan[1].closingBalance, s.outstandingPrincipal)
+        // Next charge (1 Apr): what is owed × 15% / 12.
+        assertEquals(java.math.BigDecimal(plan[1].closingBalance).multiply(java.math.BigDecimal("0.0125")).setScale(0, java.math.RoundingMode.HALF_EVEN).toLong(),
+            s.nextInterest)
+    }
+
+    @Test
+    fun recordedSplitWinsOverTheFormula() {
+        // The bank took 1,200 interest (formula: 1,000) and 8,000 principal: the balance follows the bank.
+        val s = LoanTracker.evaluate(terms, listOf(Payment(d(2027, 2, 1), 920_000, principal = 800_000, interest = 120_000)), d(2027, 2, 2))
+        assertEquals(10_000_000 - 800_000, s.outstandingPrincipal)
+        assertEquals(0L, s.unpaidInterest)
+        assertEquals(120_000L, s.interestPaid)
+    }
 }

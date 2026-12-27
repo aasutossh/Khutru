@@ -3,7 +3,12 @@ package app.khutru.core.loan
 import java.math.BigDecimal
 import java.time.LocalDate
 
-data class Payment(val date: LocalDate, val amount: Long)
+/**
+ * A payment on [date]. [principal] and [interest], when given, are the split the lender actually made (as typed from
+ * the bank's statement): they win over the formula, so the balance follows the bank even when its rate or day count
+ * differs from the plan's.
+ */
+data class Payment(val date: LocalDate, val amount: Long, val principal: Long? = null, val interest: Long? = null)
 
 /** How one payment was split. [excess] is the part above interest due plus outstanding principal. */
 data class PaymentAllocation(val date: LocalDate, val amount: Long, val interest: Long, val principal: Long, val excess: Long)
@@ -32,6 +37,8 @@ data class LoanState(
     val arrears: Long,
     val nextDue: Installment?,
     val nextDueAmount: Long,
+    /** Interest the next due date charges on what is owed now, at the rate in force then (0 when nothing is left). */
+    val nextInterest: Long = 0,
 ) {
     val isClosed: Boolean get() = outstandingPrincipal == 0L && unpaidInterest == 0L
     val totalPaid: Long get() = payments.sumOf { it.amount }
@@ -60,7 +67,6 @@ object LoanTracker {
         carry: Carry = Carry(),
     ): LoanState {
         val plan = Schedule.generate(terms, carry.installmentsDone + 1)
-        val rate = Schedule.monthlyRate(terms)
         val pays = payments.filter { it.amount > 0 && !it.date.isAfter(asOf) }.sortedBy { it.date }
         val extend = terms.interestType != InterestType.FLAT
 
@@ -72,15 +78,26 @@ object LoanTracker {
         val allocations = ArrayList<PaymentAllocation>()
 
         fun apply(p: Payment) {
-            val toInterest = minOf(p.amount, unpaid)
-            val toPrincipal = minOf(p.amount - toInterest, outstanding)
+            // A recorded split is the lender's own: its interest settles whatever interest was charged so far (the
+            // lender's figure stands for the formula's), its principal comes off the balance.
+            val recorded = p.principal != null && p.interest != null
+            val toInterest = if (recorded) p.interest!! else minOf(p.amount, unpaid)
+            val toPrincipal = if (recorded) minOf(p.principal!!, outstanding) else minOf(p.amount - toInterest, outstanding)
+            if (recorded) unpaid = 0
             val over = p.amount - toInterest - toPrincipal
-            unpaid -= toInterest
+            if (!recorded) unpaid -= toInterest
             outstanding -= toPrincipal
             interestPaid += toInterest
             principalPaid += toPrincipal
             excess += over
             allocations += PaymentAllocation(p.date, p.amount, toInterest, toPrincipal, over)
+        }
+
+        /** Interest due date [n] charges: REDUCING on what is owed then, at the rate in force that day. */
+        fun charge(n: Int): Long = when (terms.interestType) {
+            InterestType.REDUCING -> BigDecimal(outstanding).multiply(Schedule.monthlyRate(terms, terms.rateOn(terms.dueDate(n)))).toMinor()
+            InterestType.FLAT -> plan.getOrNull(n - 1)?.interest ?: 0L
+            InterestType.NONE -> 0L
         }
 
         var pi = 0
@@ -90,13 +107,10 @@ object LoanTracker {
             val charge = due != null && !due.isAfter(asOf)
             while (pi < pays.size && (!charge || pays[pi].date.isBefore(due))) apply(pays[pi++])
             if (!charge) break
-            unpaid += when (terms.interestType) {
-                InterestType.REDUCING -> BigDecimal(outstanding).multiply(rate).toMinor()
-                InterestType.FLAT -> plan.getOrNull(i - 1)?.interest ?: 0L
-                InterestType.NONE -> 0L
-            }
+            unpaid += charge(i)
             i++
         }
+        val nextInterest = if (outstanding > 0) charge(i) else 0L
 
         val paid = pays.sumOf { it.amount }
         var cumulative = 0L
@@ -137,6 +151,7 @@ object LoanTracker {
             arrears = overdue.sumOf { it.amountDue },
             nextDue = nextDue,
             nextDueAmount = nextDueAmount,
+            nextInterest = nextInterest,
         )
     }
 

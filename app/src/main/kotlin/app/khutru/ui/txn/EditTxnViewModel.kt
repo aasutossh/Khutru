@@ -449,7 +449,7 @@ class EditTxnViewModel(private val c: AppContainer, handle: SavedStateHandle) : 
         fun fmt(x: Long) = if (x > 0) x.toMajorUnits(ccy).stripTrailingZeros().toPlainString() else ""
         val st = v.state
         val total = st?.let { if (it.arrears > 0) it.arrears else it.nextDueAmount } ?: v.outstanding
-        val interest = st?.let { if (it.unpaidInterest > 0) it.unpaidInterest else it.nextDue?.interest ?: 0 } ?: 0
+        val interest = st?.let { if (it.unpaidInterest > 0) it.unpaidInterest else it.nextInterest } ?: 0
         val sameCcy = accounts.value.filter { it.currency == v.currency && !it.archived && it.kind != AccountKind.LOAN }
         _ui.update {
             // Principal and interest are entered separately; the total paid is their sum.
