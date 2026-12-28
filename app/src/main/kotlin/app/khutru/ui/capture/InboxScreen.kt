@@ -31,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -101,20 +102,26 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 
-data class InboxRow(val entry: InboxEntry, val account: AccountEntity?, val existing: TxnEntity? = null)
+/** [paybacks]: money in that matches what someone owes you (see [app.khutru.data.Paybacks]). */
+data class InboxRow(val entry: InboxEntry, val account: AccountEntity?, val existing: TxnEntity? = null,
+                    val paybacks: List<app.khutru.data.PaybackGuess> = emptyList())
 
 class InboxViewModel(private val c: AppContainer) : ViewModel() {
     // Entries from the last ~13 months (scans go back a year), to flag messages that are already recorded.
     private val recent = c.db.txns().observePostedSince(System.currentTimeMillis() - 400 * 86_400_000L)
 
-    val rows: StateFlow<List<InboxRow>> = combine(c.capture.inbox, c.accounts.accounts, recent) { items, accs, txns ->
+    val rows: StateFlow<List<InboxRow>> = combine(c.capture.inbox, c.accounts.accounts, recent, c.owed.book, c.owed.views) { items, accs, txns, book, owed ->
         items.mapNotNull { i ->
             c.capture.decode(i)?.let { p ->
                 val acc = CaptureRepository.matchAccount(p, accs)
-                InboxRow(InboxEntry(i, p), acc, CaptureRepository.alreadyRecorded(p, acc?.id, txns))
+                val existing = CaptureRepository.alreadyRecorded(p, acc?.id, txns)
+                // Money into a bank or wallet account of exactly what someone owes you: offer it as their payback.
+                val back = if (p.direction == Direction.CREDIT && existing == null && acc != null && acc.kind == app.khutru.data.db.AccountKind.NORMAL)
+                    app.khutru.data.Paybacks.guess(p.amountMinor, acc.currency, book, owed, p.hint?.counterparty ?: p.merchant) else emptyList()
+                InboxRow(InboxEntry(i, p), acc, existing, back)
             }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val query = kotlinx.coroutines.flow.MutableStateFlow("")
     /** Search over every captured SMS (new, added, dismissed): sender, text, amount. */
@@ -132,6 +139,15 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
 
     fun restore(id: String) = viewModelScope.launch { c.db.inbox().setStatus(id, "NEW") }
     fun dismiss(id: String) = viewModelScope.launch { c.capture.dismiss(id) }
+
+    /** [r]'s money is [g] paying you back: the payback goes into the account the message is for. */
+    fun paidBack(r: InboxRow, g: app.khutru.data.PaybackGuess) = viewModelScope.launch {
+        val acc = r.account ?: return@launch
+        val p = r.entry.parsed
+        val txn = c.owed.settle(g, acc.currency, p.amountMinor, acc.id, p.occurredAt, t("{0} paid back", g.label))
+        c.capture.markPosted(r.entry.item.id, txn)
+        app.khutru.ui.components.Notices.post(t("Saved"))
+    }
     suspend fun backfill(context: android.content.Context, days: Int = 30) = c.capture.backfill(context, days)
 
     companion object {
@@ -288,7 +304,7 @@ fun InboxScreen(onBack: () -> Unit, onReview: (String) -> Unit, onOpenTxn: (Stri
         items(rows, key = { it.entry.item.id }) { r ->
             val id = r.entry.item.id
             Box(Modifier.animateItem()) {
-                InboxCard(r, onReview = { onReview(id) }, onDismiss = { vm.dismiss(id) },
+                InboxCard(r, onReview = { onReview(id) }, onDismiss = { vm.dismiss(id) }, onPaidBack = { vm.paidBack(r, it) },
                     onTeach = { onTeach(r.entry.item.sender, r.entry.item.raw) },
                     selecting = selecting, selected = id in chosen, onToggle = { toggle(id) })
             }
@@ -335,7 +351,7 @@ private fun PermissionCard(blocked: Boolean, onAllow: () -> Unit, onOpenSettings
 
 @Composable
 private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit, onTeach: () -> Unit,
-                      selecting: Boolean = false, selected: Boolean = false, onToggle: () -> Unit = {}) {
+                      onPaidBack: (app.khutru.data.PaybackGuess) -> Unit = {}, selecting: Boolean = false, selected: Boolean = false, onToggle: () -> Unit = {}) {
     val d = LocalDisplay.current
     val p = r.entry.parsed
     val ccy = r.account?.currency?.let { Currencies.find(it) } ?: Currencies.NPR
@@ -378,6 +394,16 @@ private fun InboxCard(r: InboxRow, onReview: () -> Unit, onDismiss: () -> Unit, 
         if ((p.patternId == null || p.confidence < 0.9) && r.entry.item.source == app.khutru.data.db.TxnSource.SMS &&
             !app.khutru.core.sms.SmsParser.isPhoneNumber(r.entry.item.sender)) {
             TextButton(onClick = onTeach, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("Read wrong? Teach this SMS")) }
+        }
+        // Exactly what someone owes you: one tap records their payback into this account.
+        if (r.paybacks.isNotEmpty()) {
+            Text(t("Matches what is owed to you. Paid back?"), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
+            r.paybacks.forEach { g ->
+                FilledTonalButton(onClick = { onPaidBack(g) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(t("Paid back by {0}", g.label), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.existing != null) {

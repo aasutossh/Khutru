@@ -22,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Sample data and "Owed to me" rows (non-UUID ids) stay on the phone; the rest still goes up, and the sync carries on. */
+/** Sample data (non-UUID ids) stays on the phone; the rest still goes up, and the sync carries on. */
 @RunWith(RobolectricTestRunner::class)
 class LocalOnlyPushTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
@@ -42,18 +42,20 @@ class LocalOnlyPushTest {
     @Test fun nonUuidRowsStayLocal() = runBlocking {
         val me = "11111111-1111-4111-8111-111111111111"
         val real = "22222222-2222-4222-8222-222222222222"
-        fun acc(id: String) = AccountEntity(id = id, ownerId = me, name = id, createdAt = 0, updatedAt = 0, createdBy = me, updatedBy = me)
+        fun acc(id: String, name: String = id) = AccountEntity(id = id, ownerId = me, name = name, createdAt = 0, updatedAt = 0, createdBy = me, updatedBy = me)
         db.accounts().upsert(acc(real))
         db.accounts().upsert(acc("sample-cash"))
-        db.accounts().upsert(acc("owed-NPR-33333333-3333-4333-8333-333333333333"))
+        db.accounts().upsert(acc("owed-NPR-33333333-3333-4333-8333-333333333333", "Owed to me"))
         val schema = mapOf("account" to mapOf("id" to "uuid", "owner_id" to "uuid", "name" to "text", "created_at" to "bigint",
             "updated_at" to "bigint", "created_by" to "uuid", "updated_by" to "uuid"))
 
         val n = SyncEngine(db).push(SupabaseApi("https://x.supabase.co", "sb_publishable_x", client), "tok", schema, me)
 
-        assertEquals(1, n)
+        // The old "owed-NPR-…" account is given a UUID id and goes up too.
+        assertEquals(2, n)
         val body = sent.joinToString()
         assertTrue(body.contains(real))
+        assertTrue(body.contains("\"00000eed-4e50-0052-"))
         assertFalse(body.contains("sample-cash") || body.contains("owed-NPR") || body.contains("null"))
         // Skipped rows are no longer pending, so the next sync doesn't pick them up again.
         val dirty = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM account WHERE dirty = 1").use { it.moveToFirst(); it.getInt(0) }

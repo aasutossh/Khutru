@@ -74,6 +74,37 @@ data class OwedBook(val bills: Map<String, BillOwed> = emptyMap(), val shares: M
     }
 }
 
+/**
+ * Money coming in that matches what someone owes me: one share, a whole bill's shares, or a person's whole balance.
+ * [shares] are paid back one by one; with none, [party]'s balance is settled. [label] names who.
+ */
+data class PaybackGuess(val label: String, val shares: List<ShareStatus>, val party: OwedParty?)
+
+object Paybacks {
+    /**
+     * Up to three guesses for [amount] in [currency] coming in, by exact amount only (a share, a bill, or a balance
+     * still to come back). A guess whose name is in [counterparty] (the bank's "from") comes first.
+     */
+    fun guess(amount: Long, currency: String, book: OwedBook, views: List<OwedView>, counterparty: String? = null): List<PaybackGuess> {
+        if (amount <= 0) return emptyList()
+        val names = views.associate { it.party.key to it.party.name }
+        fun name(s: ShareStatus) = names[s.party.key]
+        val out = ArrayList<PaybackGuess>()
+        book.shares.values.filter { it.currency == currency && it.left == amount }
+            .forEach { s -> name(s)?.let { out += PaybackGuess(it, listOf(s), null) } }
+        book.bills.values.filter { b -> b.shares.size > 1 && b.left == amount && b.shares.all { it.currency == currency } }.forEach { b ->
+            val open = b.shares.filter { it.left > 0 }
+            val who = open.mapNotNull(::name).distinct()
+            if (who.isNotEmpty()) out += PaybackGuess(who.joinToString(", "), open, null)
+        }
+        views.filter { it.currency == currency && it.balance == amount }.forEach { v -> out += PaybackGuess(v.party.name, emptyList(), v.party) }
+        val from = counterparty?.lowercase()?.split(Regex("""\s+"""))?.filter { it.length >= 3 }.orEmpty()
+        return out.distinctBy { it.label }
+            .sortedByDescending { g -> from.any { w -> g.label.lowercase().contains(w) } }
+            .take(3)
+    }
+}
+
 /** One share of a bill paid for others: [personId] or a typed [name] (a new or known payee), and its amount. */
 data class ShareDraft(val personId: String?, val payeeId: String?, val name: String, val amount: Long)
 
@@ -115,7 +146,7 @@ class OwedRepository(private val db: KhutruDatabase, private val session: Sessio
     suspend fun account(currency: String): String {
         val user = session.userId(); val t = now()
         db.accounts().owedAccount(currency, user)?.let { return it.id }
-        val a = AccountEntity(id = "$OWED_PREFIX$currency-${newId()}", ownerId = user, name = "Owed to me", subtype = AccountSubtype.OTHER,
+        val a = AccountEntity(id = owedId(currency), ownerId = user, name = "Owed to me", subtype = AccountSubtype.OTHER,
             currency = currency, institution = OWED_INSTITUTION, excludeFromReports = true,
             createdAt = t, updatedAt = t, createdBy = user, updatedBy = user)
         db.accounts().upsert(a)
@@ -184,6 +215,13 @@ class OwedRepository(private val db: KhutruDatabase, private val session: Sessio
         ))
     }
 
+    /** Records [g] as paid back into [intoAccountId] on [date]; returns the first entry's id. */
+    suspend fun settle(g: PaybackGuess, currency: String, amount: Long, intoAccountId: String, date: Long, title: String): String =
+        db.withTransaction {
+            if (g.shares.isEmpty()) settle(g.party!!, currency, amount, intoAccountId, date, title)
+            else g.shares.map { settleShare(it, it.left, intoAccountId, date, title) }.first()
+        }
+
     /** Total owed to me in [currency] across everyone (what still counts toward net worth). */
     suspend fun total(currency: String): Long = views.first().filter { it.currency == currency }.sumOf { it.balance }
 
@@ -192,10 +230,25 @@ class OwedRepository(private val db: KhutruDatabase, private val session: Sessio
         const val SETTLE_REF = "owed-paid"
         /** sourceRef of a payback saved on a bill: this prefix and the bill's id. */
         const val SETTLE_BILL = "$SETTLE_REF:"
+        /** Ids before 0.3.35 ("owed-NPR-<uuid>"): not UUIDs, so sync kept them and every share on the phone. */
         const val OWED_PREFIX = "owed-"
+        private const val MARK = "00000eed-"
+        /** 00000eed-HHHH-00HH-…: a valid UUID carrying the currency's letters in hex; never a v4 UUID (third group starts 4). */
+        private val OWED_UUID = Regex("""^00000eed-[0-9a-f]{4}-00[0-9a-f]{2}-[0-9a-f]{4}-[0-9a-f]{12}$""")
+
+        /** A new owed account id for [currency] (three letters), unique by its random tail. */
+        fun owedId(currency: String): String {
+            val h = currency.uppercase().padEnd(3, 'X').take(3).map { "%02x".format(it.code and 0xff) }
+            val r = java.util.UUID.randomUUID().toString().replace("-", "").takeLast(16)
+            return "$MARK${h[0]}${h[1]}-00${h[2]}-${r.take(4)}-${r.drop(4)}"
+        }
+
         /** Whether [accountId] is a hidden "Owed to me" account. */
-        fun isOwed(accountId: String?): Boolean = accountId?.startsWith(OWED_PREFIX) == true
+        fun isOwed(accountId: String?): Boolean = accountId != null && (OWED_UUID.matches(accountId) || accountId.startsWith(OWED_PREFIX))
+
         /** "NPR" from an owed account id. */
-        fun currencyOf(accountId: String): String = accountId.removePrefix(OWED_PREFIX).substringBefore('-')
+        fun currencyOf(accountId: String): String =
+            if (accountId.startsWith(OWED_PREFIX)) accountId.removePrefix(OWED_PREFIX).substringBefore('-')
+            else (accountId.substring(9, 13) + accountId.substring(16, 18)).chunked(2).map { it.toInt(16).toChar() }.joinToString("")
     }
 }

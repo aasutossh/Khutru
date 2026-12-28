@@ -388,6 +388,8 @@ internal val NeOther: Map<String, String> = mapOf(
     "Account credits" to "खातामा आएको रकम",
     "Account debits and credits" to "खाताबाट गएको र आएको रकम",
     "Add as one" to "एउटैमा थप्नुहोस्",
+    "Matches what is owed to you. Paid back?" to "तपाईंलाई तिर्नुपर्ने रकमसँग मिल्छ। फिर्ता आयो?",
+    "Paid back by {0}" to "{0} ले फिर्ता गर्नुभयो",
     "Pick two or more messages to add them as one entry." to "एउटै प्रविष्टि बनाउन दुई वा बढी सन्देश छान्नुहोस्।",
     "Pick only payments, or only money in, to add them as one entry." to "एउटै प्रविष्टि बनाउन भुक्तानी मात्र, वा आम्दानी मात्र छान्नुहोस्।",
     "Pick messages from one account to add them as one entry." to "एउटै प्रविष्टि बनाउन एउटै खाताका सन्देश छान्नुहोस्।",

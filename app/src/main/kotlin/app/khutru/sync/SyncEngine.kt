@@ -5,6 +5,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.khutru.data.OwedRepository
 import app.khutru.data.db.KhutruDatabase
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -44,6 +45,7 @@ class SyncEngine(private val db: KhutruDatabase) {
     // ---------- push ----------
 
     suspend fun push(api: SupabaseApi, token: String, schema: Map<String, TableColumns>, userId: String): Int {
+        rekeyOwedAccounts()
         alignSharedCategories(sql())
         var total = 0
         for (t in TABLES) {
@@ -224,6 +226,31 @@ class SyncEngine(private val db: KhutruDatabase) {
                 if (col !in cols) continue
                 s.execSQL("UPDATE `$t` SET `$col` = ? WHERE `$col` = ? OR `$col` = ''", arrayOf<Any>(newId, oldId))
             }
+        }
+    }
+
+    /**
+     * "Owed to me" accounts made before 0.3.35 had ids like "owed-NPR-<uuid>", which the server refuses, so push kept
+     * them, and every share and payback tied to them, on this phone. Gives each a UUID id (see [OwedRepository.owedId])
+     * everywhere it is used and marks the rows to send. Runs before each push; a no-op once done.
+     */
+    suspend fun rekeyOwedAccounts() = db.withTransaction {
+        val s = sql()
+        val old = s.query("SELECT id, currency FROM account WHERE id LIKE '${OwedRepository.OWED_PREFIX}%'")
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
+        if (old.isEmpty()) return@withTransaction
+        val now = System.currentTimeMillis()
+        val tables = s.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('android_metadata','room_master_table')")
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+        for ((id, ccy) in old) {
+            val new = OwedRepository.owedId(ccy)
+            for (t in tables) {
+                val cols = localColumns(s, t).map { it.name }
+                val stamp = (if ("dirty" in cols) ", dirty = 1" else "") + (if ("updatedAt" in cols) ", updatedAt = $now" else "")
+                for (col in cols.filter { it == "accountId" || it == "toAccountId" })
+                    s.execSQL("UPDATE `$t` SET `$col` = ?$stamp WHERE `$col` = ?", arrayOf<Any>(new, id))
+            }
+            s.execSQL("UPDATE account SET id = ?, dirty = 1, updatedAt = ? WHERE id = ?", arrayOf<Any>(new, now, id))
         }
     }
 
