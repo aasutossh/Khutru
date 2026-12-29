@@ -351,7 +351,7 @@ fun EntriesScreen(onBack: () -> Unit, onOpenTxn: (String) -> Unit, vm: EntriesVi
                     Text(if (day == today || day == today.minusDays(1)) "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val sum = list.sumOf { it.counted + (s.charges[it.t.txn.id] ?: 0) }
-                    if (sum != 0L) Text(d.money(sum, compact = true), style = MaterialTheme.typography.labelLarge,
+                    if (sum != 0L) Text(d.money(sum, compact = true), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -414,8 +414,8 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                             Icon(Icons.Filled.ArrowDropDown, null)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text(t("In {0}", d.money(s.income, compact = true)), color = MoneyColors.income(), style = MaterialTheme.typography.labelLarge)
-                            Text(t("Out {0}", d.money(s.expense, compact = true)), color = MoneyColors.expense(), style = MaterialTheme.typography.labelLarge)
+                            Text(t("In {0}", d.money(s.income, compact = true)), color = MoneyColors.income(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(t("Out {0}", d.money(s.expense, compact = true)), color = MoneyColors.expense(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                     if (!s.allTime) IconButton(onClick = { vm.shift(1, d.settings.calendar) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, t("Next")) }
@@ -466,7 +466,7 @@ fun ActivityScreen(onOpenTxn: (String) -> Unit, contentPadding: PaddingValues, v
                 }.heightIn(min = 48.dp).padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
                     Text(if (day == today || day == today.minusDays(1)) "$head · ${d.shortDate(day)}" else head, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (net != 0L) Text((if (net > 0) "+" else "−") + d.money(kotlin.math.abs(net), compact = true), style = MaterialTheme.typography.labelLarge,
+                    if (net != 0L) Text((if (net > 0) "+" else "−") + d.money(kotlin.math.abs(net), compact = true), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                         color = if (net > 0) MoneyColors.income() else MoneyColors.expense())
                 }
             }

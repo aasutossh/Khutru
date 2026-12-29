@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.khutru.data.db.CategoryEntity
 import app.khutru.data.db.TxnType
 import app.khutru.data.db.TxnWithLines
@@ -135,13 +137,15 @@ fun TxnRow(
     ) {
         if (selected) IconBadge(Icons.Filled.Check, MaterialTheme.colorScheme.primary) else IconBadge(icon, tint)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // Time under the amount: the subtitle is already full, and it explains the order within a day.
-        Column(horizontalAlignment = Alignment.End) {
-            AmountText(shownAmount, x.type, ccy, style = MaterialTheme.typography.titleSmall, perspectiveAccountIsDestination = isDest)
+        // Capped, so a long "for others" note wraps instead of squeezing the title to nothing.
+        Column(Modifier.widthIn(max = 168.dp), horizontalAlignment = Alignment.End) {
+            AmountText(shownAmount, x.type, ccy, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), perspectiveAccountIsDestination = isDest)
             charge?.takeIf { it > 0 }?.let { Text(t("+{0} charge", d.money(it, ccy)), style = MaterialTheme.typography.labelSmall,
                 color = app.khutru.ui.components.MoneyColors.expense()) }
             // The amount is my share only: what the bill paid for others, and how much of it is back.
@@ -151,7 +155,7 @@ fun TxnRow(
                     b.left == 0L -> t("+{0} for others · paid back", others)
                     b.left < b.others -> t("+{0} for others · {1} to come back", others, d.money(b.left, ccy))
                     else -> t("+{0} for others", others)
-                }, style = MaterialTheme.typography.labelSmall,
+                }, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.End,
                     color = if (b.left == 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary)
             }
             share?.let { sh ->
