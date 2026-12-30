@@ -117,6 +117,17 @@ class CategoryLearnerTest {
         assertEquals("", CategoryLearner.normalize("123 456"))
     }
 
+    @Test fun pluralAndSingularMatch() {
+        val l = CategoryLearner(listOf("Egg" to "groceries", "Tomatoes" to "veg", "Batteries" to "home"))
+        assertEquals("groceries", l.suggest("Eggs")!!.categoryId)
+        assertEquals(CategorySuggestion.Basis.EXACT, l.suggest("eggs")!!.basis)
+        assertEquals("veg", l.suggest("tomato")!!.categoryId)
+        assertEquals("home", l.suggest("battery")!!.categoryId)
+        assertEquals("bus", CategoryLearner.singular("bus"))
+        assertEquals("glass", CategoryLearner.singular("glass"))
+        assertEquals("groceries", l.suggest("Eggs dozen")!!.takeIf { it.confidence >= 0.5 }?.categoryId)
+    }
+
     @Test fun exactMatchSuggestsLearnedCategory() {
         val l = CategoryLearner(listOf("Foodmandu order 123" to "food", "Foodmandu Order 987" to "food"))
         val s = l.suggest("FOODMANDU order 555")!!

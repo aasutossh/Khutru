@@ -18,14 +18,14 @@ class CategoryLearner(history: List<Pair<String, String>> = emptyList()) {
     }
 
     fun learn(text: String, categoryId: String) {
-        val norm = normalize(text)
+        val norm = key(text)
         if (norm.isEmpty()) return
         exact.getOrPut(norm) { HashMap() }.merge(categoryId, 1, Int::plus)
         tokenSets += tokens(norm) to categoryId
     }
 
     fun suggest(text: String): CategorySuggestion? {
-        val norm = normalize(text)
+        val norm = key(text)
         if (norm.isEmpty()) return null
 
         exact[norm]?.let { votes ->
@@ -42,7 +42,9 @@ class CategoryLearner(history: List<Pair<String, String>> = emptyList()) {
         for ((set, category) in tokenSets) {
             val common = set.intersect(query).size
             if (common == 0) continue
-            val j = common.toDouble() / set.union(query).size
+            // A past title wholly inside the typed one ("Egg" in "Eggs dozen") counts nearly as much as an exact one.
+            val j = if (common == set.size) maxOf(0.85, common.toDouble() / set.union(query).size)
+                else common.toDouble() / set.union(query).size
             score.merge(category, j, Double::plus)
             maxJaccard.merge(category, j, ::maxOf)
         }
@@ -68,6 +70,18 @@ class CategoryLearner(history: List<Pair<String, String>> = emptyList()) {
                 .replace(Regex("""[^\p{L}\s]"""), " ")
                 .trim().split(Regex("""\s+""")).filter { it.length > 1 }
                 .joinToString(" ")
+
+        /** [normalize] with each word made singular, so "Eggs" finds what "Egg" was filed under, and back. */
+        fun key(text: String): String = normalize(text).split(' ').joinToString(" ") { singular(it) }
+
+        /** English plural endings only: "eggs" → "egg", "tomatoes" → "tomato", "batteries" → "battery". */
+        fun singular(w: String): String = when {
+            w.length <= 3 -> w
+            w.endsWith("ies") -> w.dropLast(3) + "y"
+            w.endsWith("oes") || w.endsWith("ches") || w.endsWith("shes") || w.endsWith("xes") || w.endsWith("sses") -> w.dropLast(2)
+            w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is") -> w.dropLast(1)
+            else -> w
+        }
 
         private fun tokens(normalized: String): Set<String> =
             normalized.split(' ').filter { it.isNotEmpty() && it !in STOP }.toSet()

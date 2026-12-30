@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -117,6 +118,9 @@ internal fun AddPromptSheet(
         else cfg.next(step, applies)
     val nextLabel = nextStep?.prompt ?: t(if (cfg.addImmediately) "Add" else "Done")
     val first = cfg.steps.firstOrNull() == step
+    // Who spent it, under the account: no need to close the sheet to change the person. Left out when the steps
+    // already ask it on its own.
+    val spenders = people.takeIf { s.type == TxnType.EXPENSE && features[Feature.SPENT_BY] && AddStep.SPENT_BY !in cfg.steps }.orEmpty()
     val typeColor = when (s.type) { TxnType.INCOME -> MoneyColors.income(); TxnType.EXPENSE -> MoneyColors.expense(); else -> MaterialTheme.colorScheme.primary }
 
     // The step's button is the sheet's bottom edge (as on every page and sheet). Steps without one (amount has its
@@ -210,7 +214,7 @@ internal fun AddPromptSheet(
                     var error by remember { mutableStateOf(false) }
                     AmountDisplay(label = ccy.code, expr = s.expr, preview = vm.amountMinor(s)?.let { d.money(it, ccy) },
                         color = typeColor, focused = true, onClick = {})
-                    PromptAccounts(vm, s, accounts)
+                    PromptAccounts(vm, s, accounts, spenders)
                     if (error) Text(t("Enter the amount"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     CalculatorPad(
                         onKey = { k -> error = false; vm.setExpr(CalcInput.apply(vm.ui.value.expr, k, ccy.decimals)) },
@@ -222,7 +226,7 @@ internal fun AddPromptSheet(
                         doneLabel = nextLabel,
                     )
                 }
-                AddStep.ACCOUNT -> { PromptAccounts(vm, s, accounts); NextButton() }
+                AddStep.ACCOUNT -> { PromptAccounts(vm, s, accounts, spenders); NextButton() }
                 AddStep.DATE -> {
                     var picking by remember { mutableStateOf(false) }
                     val today = java.time.LocalDate.now()
@@ -285,8 +289,11 @@ internal fun SuggestedCategoryPill(text: String, action: String? = null, onClick
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp), tint = fg)
-        Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = fg)
-        if (action != null) Text("  ·  $action", style = MaterialTheme.typography.labelLarge, color = fg, fontWeight = FontWeight.SemiBold)
+        // A long category name shortens with "…"; the action stays whole on one line.
+        Text(text, Modifier.padding(start = 8.dp).weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = fg,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (action != null) Text("  ·  $action", style = MaterialTheme.typography.labelLarge, color = fg, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, softWrap = false)
     }
 }
 
@@ -298,7 +305,8 @@ private fun titleNext(vm: EditTxnViewModel) {
 
 /** The account (and for a transfer, where it goes), as on the form. */
 @Composable
-private fun PromptAccounts(vm: EditTxnViewModel, s: EditTxnUi, accounts: List<app.khutru.data.db.AccountEntity>) {
+private fun PromptAccounts(vm: EditTxnViewModel, s: EditTxnUi, accounts: List<app.khutru.data.db.AccountEntity>,
+    spenders: List<app.khutru.data.db.PersonEntity> = emptyList()) {
     val active = accounts.filter { !it.archived }
     // Spending and income: everyday accounts. Transfers may also reach locked savings (FD, SSF), but loans are worked
     // from the Loan tab. Only new entries ask here, so a loan account never shows.
@@ -311,5 +319,12 @@ private fun PromptAccounts(vm: EditTxnViewModel, s: EditTxnUi, accounts: List<ap
     if (s.type == TxnType.TRANSFER) {
         Text(t("To"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         AccountChips(everyday.filter { it.id != s.accountId }, s.toAccountId, onPick = vm::setToAccount)
+    }
+    if (spenders.isNotEmpty()) {
+        Text(t("Spent by"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // One scrolling line, like the accounts above, so the keypad keeps its place.
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            spenders.forEach { p -> FilterChip(selected = s.spentBy == p.id, onClick = { vm.toggleSpentBy(p.id) }, label = { Text(p.name) }) }
+        }
     }
 }
